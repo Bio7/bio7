@@ -73,6 +73,22 @@ import com.eco.bio7.rffm.RTypeException;
  */
 public class RTools {
 
+	/**
+	 * The options of the source command (preferences: R > Options for the source
+	 * command) with T and F written as TRUE and FALSE: T and F are variables in R,
+	 * a script which assigns them (e.g., F <- fft(x)) would break the next
+	 * source(..., echo = F).
+	 *
+	 * @return the options, e.g., "echo=FALSE"
+	 */
+	public static String sourceOptions() {
+		String options = Bio7Plugin.getDefault().getPreferenceStore().getString("R_SOURCE_OPTIONS");
+		if (options == null) {
+			return "echo=FALSE";
+		}
+		return options.replaceAll("(=\\s*)T\\b", "$1TRUE").replaceAll("(=\\s*)F\\b", "$1FALSE");
+	}
+
 	private static String rout; // The output to the console
 
 	private static boolean Rrunning = false;
@@ -550,7 +566,7 @@ public class RTools {
 			String rout = null;
 			/*
 			 * try { rout = RBridge.getBackend().eval("" +
-			 * "try(paste(capture.output(source(fileroot,echo=T)),collapse=\"\\n\"))").
+			 * "try(paste(capture.output(source(fileroot,echo=TRUE)),collapse=\"\\n\"))").
 			 * asString(); } catch (RTypeException e) {
 			 * 
 			 * e.printStackTrace(); }
@@ -559,7 +575,7 @@ public class RTools {
 			/* First write a message which file is sourced! */
 			IPreferenceStore store = Bio7Plugin.getDefault().getPreferenceStore();
 			RBridge.getBackend().eval("message(paste0(\"> source('\",fileroot),\"')\",sep=\"\")");
-			String options = store.getString("R_SOURCE_OPTIONS");
+			String options = sourceOptions();
 			String rCommand = "" + "paste(capture.output(tryCatch(source(fileroot," + options
 					+ "),error = function(e) {message(paste0(\"\n\",e))})),collapse=\"\\n\")";
 			try {
@@ -607,7 +623,7 @@ public class RTools {
 			/* Call the custom Rscript ! */
 
 			RBridge.getBackend()
-					.eval("tryCatch(source(fileroot,echo=F),error = function(e) {message(paste0(\"\n\",e))})");
+					.eval("tryCatch(source(fileroot,echo=FALSE),error = function(e) {message(paste0(\"\n\",e))})");
 
 		} catch (RException e) {
 			// TODO Auto-generated catch block

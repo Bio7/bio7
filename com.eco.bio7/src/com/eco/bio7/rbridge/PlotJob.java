@@ -381,7 +381,7 @@ public class PlotJob extends WorkspaceJob {
 			/* Call the custom Rscript ! */
 			String rout = null;
 			try {
-				rout = RBridge.getBackend().eval("" + "try(paste(capture.output(source(fileroot,echo=T)),collapse=\"\\n\"))").firstString();
+				rout = RBridge.getBackend().eval("" + "try(paste(capture.output(source(fileroot,echo=TRUE)),collapse=\"\\n\"))").firstString();
 			} catch (RTypeException e) {
 				// TODO Auto-generated catch block
 				e.printStackTrace();

@@ -41,7 +41,7 @@ public class ClipboardRScipt extends Action {
 		if (RBridge.getBackend() == null && !com.eco.bio7.rcp.AutoStart.startROnUse()) {
 			String selectionConsole = ConsolePageParticipant.getInterpreterSelection();
 			if (selectionConsole.equals("R")) {
-				ConsolePageParticipant.pipeInputToConsole("fileClipboardTemp<-file(\"clipboard\", open=\"r\");source(fileClipboardTemp,echo=T);close(fileClipboardTemp);remove(fileClipboardTemp)", true, true);
+				ConsolePageParticipant.pipeInputToConsole("fileClipboardTemp<-file(\"clipboard\", open=\"r\");source(fileClipboardTemp,echo=TRUE);close(fileClipboardTemp);remove(fileClipboardTemp)", true, true);
 				System.out.println();
 			} else {
 				Bio7Dialog.message(com.eco.bio7.rcp.AutoStart.NOT_RUNNING_R);

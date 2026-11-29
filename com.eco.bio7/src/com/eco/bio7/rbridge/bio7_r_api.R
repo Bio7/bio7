@@ -196,6 +196,14 @@ local({
     jcall("java_new", class, list(args = jargs(list(...))))
   }
 
+  env$bio7_java_source <- function(file) {
+    "Compiles a Java source file (e.g., a composite designed with the WindowBuilder)
+    with the compiler of Bio7: the class of the file (static methods and fields with $,
+    $new(...); for a widget bio7_java_ui(cls)$new(parent, SWT$NONE)). A changed file
+    is compiled again by the next call."
+    jclass(call("java_source", normalizePath(file, mustWork = TRUE), NULL))
+  }
+
   env$bio7_java_ui <- function(x) {
     "The methods of a Java object or class called in the UI thread (SWT widgets)."
     if (inherits(x, "bio7JavaClass")) jclass(slot(x, "name"), ui = TRUE)
@@ -677,6 +685,7 @@ local({
   roi <- J(\"ij.gui.OvalRoi\")$new(10, 10, 50, 50)   # constructors (also bio7_java_new)
   bio7_java_ui(obj)$setText(\"Title\")     # methods in the UI thread (SWT widgets)
   bio7_java_listen(button, \"Selection\", function(e) print(e$text))   # events of widgets
+  Panel <- bio7_java_source(\"Panel.java\")  # a class compiled from a Java file (e.g., of the WindowBuilder)
   as.list(J(\"java.util.List\")$of(1, 2))  # the elements of a collection
 
   bio7_plot3d(bio7_scatter3d(iris[, 1:3], label = \"Iris\"), title = \"Scatter\")   # 3D plots in the 3D view

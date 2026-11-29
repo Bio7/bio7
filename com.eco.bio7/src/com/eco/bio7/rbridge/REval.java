@@ -390,7 +390,7 @@ public class REval {
 								if (printCommand) {
 									cscript.eval("message(paste0(\"> source('\",.bio7TempRScriptFile),\"')\",sep=\"\")");
 								}
-								String options = store.getString("R_SOURCE_OPTIONS");
+								String options = RTools.sourceOptions();
 								String rCommand = "" + "paste(capture.output(tryCatch(source(.bio7TempRScriptFile," + options + "),error = function(e) {message(paste0(\"\n\",e))})),collapse=\"\\n\")";
 								rout = cscript.eval(rCommand).firstString();
 
@@ -424,7 +424,7 @@ public class REval {
 								if (printCommand) {
 									cscript.eval("message(paste0(\"> source('\",.bio7TempRScriptFile),\"')\",sep=\"\")");
 								}
-								String options = store.getString("R_SOURCE_OPTIONS");
+								String options = RTools.sourceOptions();
 								String rCommand = "" + "paste(capture.output(tryCatch(source(.bio7TempRScriptFile," + options + "),error = function(e) {message(paste0(\"\n\",e))})),collapse=\"\\n\")";
 								rout = cscript.eval(rCommand).firstString();
 							} catch (RTypeException e) {

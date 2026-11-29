@@ -52,7 +52,7 @@ final class PythonJava {
 	/** The functions java_* of PythonCalls. */
 	/* The functions of the Java API (bio7.java): reserved for bio7.call */
 	static final java.util.Set<String> NAMES = java.util.Set.of("java_type", "java_members", "java_new", "java_call", "java_get", "java_set", "java_iter",
-			"java_release", "java_listen", "java_unlisten", "java_event");
+			"java_release", "java_listen", "java_unlisten", "java_event", "java_source");
 
 	static PyValue call(String function, String[] args, PyValue value) throws Exception {
 		switch (function) {
@@ -111,6 +111,8 @@ final class PythonJava {
 		case "java_listen":
 			listen(args, value);
 			return null;
+		case "java_source":
+			return PyValue.of(source(args[0]).getName());
 		case "java_unlisten":
 			unlisten(args[0] + ":" + args[1]);
 			return null;
@@ -271,6 +273,25 @@ final class PythonJava {
 	/* ---------------- Classes and members ---------------- */
 
 	static Class<?> type(String name) throws ClassNotFoundException {
+		/* A class compiled from a source file (java_source), the latest compilation */
+		synchronized (SOURCE_LOADERS) {
+			Class<?> compiled = SOURCE_CLASSES.get(name);
+			if (compiled != null) {
+				return compiled;
+			}
+			/* Another class of a compiled source folder (e.g., a class used by the compiled class) */
+			for (int i = SOURCE_LOADERS.size() - 1; i >= 0; i--) {
+				ClassLoader loader = SOURCE_LOADERS.get(i);
+				try {
+					Class<?> found = Class.forName(name, true, loader);
+					if (found.getClassLoader() == loader) {
+						return found;
+					}
+				} catch (ClassNotFoundException e) {
+					/* Not in this compilation */
+				}
+			}
+		}
 		ClassNotFoundException first = null;
 		for (ClassLoader loader : new ClassLoader[] { PythonJava.class.getClassLoader(), ij.IJ.getClassLoader(), Thread.currentThread().getContextClassLoader() }) {
 			if (loader == null) {
@@ -294,6 +315,59 @@ final class PythonJava {
 			}
 		}
 		throw new ClassNotFoundException("Java class not found: " + name);
+	}
+
+	/* ---------------- Classes compiled from source files ---------------- */
+
+	/* The class loaders of the compilations (the latest last) and the compiled main classes */
+	private static final List<ClassLoader> SOURCE_LOADERS = new ArrayList<>();
+	private static final Map<String, Class<?>> SOURCE_CLASSES = new java.util.HashMap<>();
+
+	/*
+	 * Compiles a Java source file (e.g., a composite designed with the
+	 * WindowBuilder) with the dynamic compiler of Bio7 and returns its class (the
+	 * class of the file name in the package of the file). The other classes of the
+	 * source folder (the folder of the package root) are compiled as needed. A
+	 * compilation of the same file again gives the changed class.
+	 */
+	private static Class<?> source(String file) throws Exception {
+		java.io.File f = new java.io.File(file).getAbsoluteFile();
+		if (!f.isFile()) {
+			throw new java.io.FileNotFoundException("Java file not found: " + file);
+		}
+		String code = java.nio.file.Files.readString(f.toPath());
+		java.util.regex.Matcher m = java.util.regex.Pattern.compile("(?m)^\\s*package\\s+([\\w.]+)\\s*;").matcher(code);
+		String pkg = m.find() ? m.group(1) : "";
+		String simple = f.getName().replaceFirst("\\.java$", "");
+		String className = pkg.isEmpty() ? simple : pkg + "." + simple;
+		/* The source folder: the folder of the file without the folders of the package */
+		java.io.File root = f.getParentFile();
+		for (int i = 0; !pkg.isEmpty() && i < pkg.split("\\.").length; i++) {
+			root = root.getParentFile();
+		}
+		java.io.File out = java.nio.file.Files.createTempDirectory("bio7-java-source").toFile();
+		out.deleteOnExit();
+		ClassLoader parent = libraryLoader() != null ? libraryLoader() : PythonJava.class.getClassLoader();
+		/*
+		 * The compiler of Bio7 (JavaSourceClassLoader of the javaedit plugin) by
+		 * reflection: its superclass is in a library of that plugin which is not
+		 * visible for the compilation of this plugin
+		 */
+		Class<?> compiler = Class.forName("org.codehaus.commons.compiler.jdk.JavaSourceClassLoader");
+		ClassLoader loader = (ClassLoader) compiler.getConstructor(ClassLoader.class).newInstance(parent);
+		compiler.getMethod("setSourcePath", java.io.File[].class).invoke(loader, (Object) new java.io.File[] { root });
+		compiler.getMethod("setBinaryPath", java.io.File[].class).invoke(loader, (Object) new java.io.File[] { out });
+		Class<?> c;
+		try {
+			c = Class.forName(className, true, loader);
+		} catch (ClassNotFoundException e) {
+			throw new IllegalArgumentException("The Java file could not be compiled: " + f + (e.getMessage() != null ? " (" + e.getMessage() + ")" : ""), e);
+		}
+		synchronized (SOURCE_LOADERS) {
+			SOURCE_LOADERS.add(loader);
+			SOURCE_CLASSES.put(className, c);
+		}
+		return c;
 	}
 
 	/* The class loader of the libraries of the dynamic compiler (made again when the list changes) */

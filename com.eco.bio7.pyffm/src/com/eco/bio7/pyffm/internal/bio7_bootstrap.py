@@ -574,6 +574,7 @@ class _Java(_JavaPackage):
         pixels = imp.getProcessor().getPixels()             # arrays as numpy
         java.ui(shell).setText("Title")     # in the UI thread (SWT widgets)
         java.listen(button, "Selection", lambda event: print(event["text"]))   # events of widgets
+        Panel = java.source("Panel.java")  # a class compiled from a Java file (e.g., of the WindowBuilder)
     """
     __slots__ = ()
 
@@ -583,6 +584,14 @@ class _Java(_JavaPackage):
     def type(self, name):
         """The Java class (a proxy: static methods and fields, call it for a new object)."""
         return _JavaClass(_call("java_type", name))
+
+    def source(self, file):
+        """Compiles a Java source file (e.g., a composite designed with the WindowBuilder)
+        with the compiler of Bio7: the class of the file (a proxy; call it for a new
+        object, e.g., java.ui(cls)(parent, SWT.NONE) for a widget). A changed file is
+        compiled again by the next call."""
+        import os
+        return _JavaClass(_call("java_source", os.path.abspath(str(file))))
 
     def new(self, name, *args):
         """A new Java object of a class (the constructor is chosen by the arguments)."""

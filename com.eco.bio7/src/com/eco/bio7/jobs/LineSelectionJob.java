@@ -44,7 +44,7 @@ public class LineSelectionJob extends WorkspaceJob {
 					try {
 						cscript.eval("try(f <- file(\"clipboard\", open=\"r\"))");
 					
-					cscript.eval("try(source(f, echo=T))");
+					cscript.eval("try(source(f, echo=TRUE))");
 					cscript.eval("try(close(f))");
 					cscript.eval("try(rm(f))");
 					} catch (RException e) {
@@ -59,7 +59,7 @@ public class LineSelectionJob extends WorkspaceJob {
 					try {
 						cscript.eval("try(f <- file(\"clipboard\", open=\"r\"))");
 					
-					cscript.eval("try(source(f, echo=T))");
+					cscript.eval("try(source(f, echo=TRUE))");
 					cscript.eval("try(close(f))");
 					cscript.eval("try(rm(f))");
 					//writeToConsole();
