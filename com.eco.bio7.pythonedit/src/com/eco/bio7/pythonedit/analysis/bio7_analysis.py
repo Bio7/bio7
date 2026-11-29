@@ -105,6 +105,7 @@ class Scope:
         self.nonlocals = set()
         self.uses = []       # (name, node)
         self.children = []
+        self.node = None     # the function, lambda, class or comprehension (its lines)
         if parent is not None:
             parent.children.append(self)
 
@@ -171,6 +172,7 @@ class Checker(ast.NodeVisitor):
             self.define(name, "def", node)
         parent = self.scope
         self.scope = Scope("lambda" if name is None else "function", parent)
+        self.scope.node = node
         for a in args.posonlyargs + args.args + args.kwonlyargs + ([args.vararg] if args.vararg else []) + ([args.kwarg] if args.kwarg else []):
             self.define(a.arg, "param", a)
         if isinstance(node.body, list):
@@ -193,6 +195,7 @@ class Checker(ast.NodeVisitor):
         self.define(node.name, "class", node)
         parent = self.scope
         self.scope = Scope("class", parent)
+        self.scope.node = node
         self.visit_stmt_body(node.body)
         self.scope = parent
 
@@ -477,7 +480,8 @@ def analyze(source_text, path, known, options=None):
         if m and 0 <= col < len(text) and text[col] == m.group(1):
             fixes.append({"title": "Replace '" + m.group(1) + "' with '" + closers[m.group(2)] + "'", "edits": [edit(line, col, line, col + 1, closers[m.group(2)])]})
         diags.append(diag("error", "syntax", msg, (line, col, end_line, end_col), fixes))
-        return {"diagnostics": diags, "tools": tools(), "outline": None}
+        # The outline also with the error (the faulty lines replaced): it stays up to date while typing
+        return {"diagnostics": diags, "tools": tools(), "outline": _tolerant_outline(source_text, source)}
     # Errors of the compiler which the parser accepts ('return' or 'yield' outside a function,
     # 'break' outside a loop, duplicate arguments, nonlocal/global declarations, ...)
     compile_line = None
@@ -626,6 +630,50 @@ def run_ruff(source_text, path, options=None):
 
 
 # ---------------------------------------------------------------- outline
+
+
+def _tolerant_tree(source_text, attempts=25):
+    """The syntax tree of code with syntax errors (e.g., a line being typed): the
+    faulty line is replaced (by 'pass' with its indentation, then by an empty line),
+    a block without a body gets 'pass' after its header, and the code is parsed
+    again until it can be parsed. The lines keep their numbers. None if not possible."""
+    lines = source_text.splitlines(keepends=True)
+    if not lines:
+        return ast.parse("")
+    for _ in range(attempts):
+        try:
+            return ast.parse("".join(lines))
+        except SyntaxError as e:
+            # A block without its body (e.g., a def while typing): 'pass' after the header
+            m = re.search(r"expected an indented block after .* on line (\d+)", e.msg or "")
+            if m and 1 <= int(m.group(1)) <= len(lines) and not lines[int(m.group(1)) - 1].rstrip().endswith("pass"):
+                header = lines[int(m.group(1)) - 1]
+                end = "\n" if header.endswith("\n") else ""
+                lines[int(m.group(1)) - 1] = header.rstrip("\r\n") + " pass" + end
+                continue
+            ln = e.lineno or len(lines)
+            if ln < 1 or ln > len(lines):
+                ln = len(lines)
+            old = lines[ln - 1]
+            end = "\n" if old.endswith("\n") else ""
+            indent = re.match(r"[ \t]*", old).group(0)
+            replaced = indent + "pass" + end
+            # Already replaced (e.g., an unexpected indent): an empty line
+            lines[ln - 1] = end if old == replaced else replaced
+        except Exception:
+            return None
+    return None
+
+
+def _tolerant_outline(source_text, source):
+    """The outline of code with syntax errors (see _tolerant_tree)."""
+    tree = _tolerant_tree(source_text)
+    if tree is None:
+        return None
+    try:
+        return outline(tree, source)
+    except Exception:
+        return None
 
 
 def outline(tree, source):
@@ -832,8 +880,16 @@ def complete(source_text, path, line, col):
                 if i >= 400:
                     break
                 entry = {"name": c.name, "kind": c.type, "complete": c.complete}
+                try:
+                    # the builtins (e.g., copyright, Ellipsis): after the names of the code
+                    if c.module_name == "builtins" or c.in_builtin_module():
+                        entry["builtin"] = True
+                except Exception:
+                    pass
                 if i < 40:
                     try:
+                        if c.full_name:
+                            entry["full_name"] = c.full_name
                         sigs = c.get_signatures()
                         if sigs:
                             entry["signature"] = sigs[0].to_string()
@@ -845,10 +901,11 @@ def complete(source_text, path, line, col):
         except Exception:
             pass
     # the standard library: the names of the file, imported modules, builtins, keywords
+    # (the code being typed has usually a syntax error, e.g., 'np.' at the cursor: tolerant)
     try:
         tree = ast.parse(source_text)
     except SyntaxError:
-        tree = None
+        tree = _tolerant_tree(source_text)
     aliases = _aliases(tree)
     items = []
     if "." in expr:
@@ -874,22 +931,243 @@ def complete(source_text, path, line, col):
                 items.append(entry)
         return {"items": items, "expression": expr, "tool": "standard library"}
     prefix = expr
+    # in a call: the keyword parameters of the function first (name=)
+    params = []
+    try:
+        sig = signature_at(source_text, path, line, col) if _call_at(source_text, line, col) else {}
+        for p in sig.get("params", []):
+            if p not in ("self", "cls") and p.startswith(prefix):
+                params.append({"name": p + "=", "kind": "param", "complete": p[len(prefix):] + "="})
+    except Exception:
+        params = []
     names = set(keyword.kwlist) | set(dir(builtins))
     if tree is not None:
         checker = Checker()
         checker.visit_stmt_body(tree.body)
-        for s in checker.all_scopes():
-            names.update(s.defs)
+        # the names visible at the cursor: the innermost scope and the enclosing ones
+        # (the names of a class are not visible in its methods, as in Python)
+        scope = _scope_at(checker.module, line)
+        first = True
+        while scope is not None:
+            if first or scope.kind != "class":
+                names.update(scope.defs)
+            first = False
+            scope = scope.parent
     for name in sorted(names):
         if name.startswith(prefix) and not (name.startswith("_") and not prefix.startswith("_")):
             kind = "keyword" if keyword.iskeyword(name) else ("module" if aliases.get(name) and "." not in aliases[name] else "name")
             entry = {"name": name, "kind": kind, "complete": name[len(prefix):]}
+            if hasattr(builtins, name) and kind != "keyword":
+                entry["builtin"] = True
             if hasattr(builtins, name) and callable(getattr(builtins, name)):
                 entry["signature"] = name + _signature(getattr(builtins, name))
                 entry["doc"] = _doc(getattr(builtins, name), 600)
                 entry["kind"] = "function"
             items.append(entry)
-    return {"items": items, "expression": expr, "tool": "standard library"}
+    return {"items": params + items, "expression": expr, "tool": "standard library"}
+
+
+def call_names(source_text, path, line, col):
+    """The proposals for an argument of the call at the cursor (as in the R editor):
+    the keyword parameters of the function (name=), then the names of the code
+    visible at the cursor (variables, functions, classes, modules), no builtins."""
+    items = []
+    try:
+        sig = signature_at(source_text, path, line, col) if _call_at(source_text, line, col) else {}
+        signature = sig.get("signature", "")
+        # the parameters before a '/' are positional only (e.g., pow(x, y, /)): no name=
+        text = signature[signature.find("(") + 1:signature.rfind(")")] if "(" in signature else ""
+        parts, depth, cur = [], 0, ""
+        for ch in text:
+            if ch in "([{":
+                depth += 1
+            elif ch in ")]}":
+                depth -= 1
+            if ch == "," and depth == 0:
+                parts.append(cur.strip())
+                cur = ""
+            else:
+                cur += ch
+        parts.append(cur.strip())
+        names = [q.split(":")[0].split("=")[0].strip() for q in parts]
+        positional = set(names[:names.index("/")]) if "/" in names else set()
+        for p in sig.get("params", []):
+            if p.startswith("*") or p in ("self", "cls", "/") or p in positional:
+                continue
+            if any(n in ("*" + p, "**" + p) for n in names):
+                continue
+            items.append({"name": p + "=", "kind": "param"})
+    except Exception:
+        signature = ""
+    try:
+        tree = ast.parse(source_text)
+    except SyntaxError:
+        tree = _tolerant_tree(source_text)
+    if tree is not None:
+        checker = Checker()
+        checker.visit_stmt_body(tree.body)
+        scope = _scope_at(checker.module, line)
+        first, seen = True, set()
+        kinds = {"def": "function", "class": "class", "import": "module", "param": "param"}
+        while scope is not None:
+            if first or scope.kind != "class":
+                for name, defs in scope.defs.items():
+                    if name in seen or name.startswith("_"):
+                        continue
+                    seen.add(name)
+                    kind = kinds.get(defs[-1][0], "variable") if defs else "variable"
+                    items.append({"name": name, "kind": kind})
+            first = False
+            scope = scope.parent
+    return {"items": items, "signature": signature}
+
+
+def complete_doc(source_text, path, line, col, name):
+    """The documentation of one completion (the selected proposal, e.g. beyond the
+    first proposals which have their documentation): signature, doc, full name."""
+    if tools().get("jedi"):
+        try:
+            import jedi
+            script = jedi.Script(code=source_text, path=path or None)
+            for c in script.complete(line, col):
+                if c.name != name:
+                    continue
+                entry = {"name": name}
+                try:
+                    sigs = c.get_signatures()
+                    if sigs:
+                        entry["signature"] = sigs[0].to_string()
+                    entry["doc"] = c.docstring(raw=True)[:1200]
+                    if c.full_name:
+                        entry["full_name"] = c.full_name
+                except Exception:
+                    pass
+                return entry
+        except Exception:
+            pass
+    if hasattr(builtins, name):
+        obj = getattr(builtins, name)
+        entry = {"name": name, "doc": _doc(obj, 600), "full_name": name}
+        if callable(obj):
+            entry["signature"] = name + _signature(obj)
+        return entry
+    return {"name": name}
+
+
+def _scope_at(scope, line):
+    """The innermost scope (function, class) which contains the line."""
+    for child in scope.children:
+        node = child.node
+        if node is not None and child.kind in ("function", "class") and node.lineno <= line <= (getattr(node, "end_lineno", None) or node.lineno):
+            return _scope_at(child, line)
+    return scope
+
+
+def _call_at(source_text, line, col):
+    """The call around the cursor: (the name before its '(', the index of the argument
+    at the cursor) or None (not in a call; strings and comments are skipped)."""
+    lines = source_text.split("\n")
+    if line - 1 >= len(lines):
+        return None
+    upto = "\n".join(lines[:line - 1] + [lines[line - 1][:col]])
+    stack = []  # [offset of the bracket, number of commas, bracket]
+    quote = None
+    j = 0
+    while j < len(upto):
+        ch = upto[j]
+        if quote:
+            if ch == "\\":
+                j += 2
+                continue
+            if upto.startswith(quote, j):
+                j += len(quote)
+                quote = None
+                continue
+        elif ch == "#":
+            end = upto.find("\n", j)
+            j = len(upto) if end < 0 else end
+            continue
+        elif ch in "\"'":
+            quote = ch * 3 if upto.startswith(ch * 3, j) else ch
+            j += len(quote)
+            continue
+        elif ch in "([{":
+            stack.append([j, 0, ch])
+        elif ch in ")]}":
+            if stack:
+                stack.pop()
+        elif ch == "," and stack:
+            stack[-1][1] += 1
+        j += 1
+    if quote or not stack or stack[-1][2] != "(":
+        return None
+    pos, commas, _ = stack[-1]
+    m = re.search(r"([A-Za-z_][\w.]*)\s*$", upto[:pos])
+    if not m or keyword.iskeyword(m.group(1).split(".")[0]):
+        return None
+    return m.group(1), commas
+
+
+def _local_signature(tree, name):
+    """The signature of a function or class (its __init__ without self) defined in the file."""
+    if tree is None or "." in name:
+        return None
+    for node in ast.walk(tree):
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.name == name:
+            return name + "(" + ast.unparse(node.args) + ")", [a.arg for a in node.args.posonlyargs + node.args.args + node.args.kwonlyargs]
+        if isinstance(node, ast.ClassDef) and node.name == name:
+            for item in node.body:
+                if isinstance(item, (ast.FunctionDef, ast.AsyncFunctionDef)) and item.name == "__init__":
+                    args = item.args
+                    names = [a.arg for a in args.posonlyargs + args.args + args.kwonlyargs]
+                    text = ast.unparse(args)
+                    if names and names[0] == "self":
+                        names = names[1:]
+                        text = re.sub(r"^self\s*,?\s*", "", text)
+                    return name + "(" + text + ")", names
+            return name + "()", []
+    return None
+
+
+def signature_at(source_text, path, line, col):
+    """The signature of the call at the cursor (the context information of the
+    editor): signature, the index of the argument, the names of the parameters."""
+    if tools().get("jedi"):
+        try:
+            import jedi
+            sigs = jedi.Script(code=source_text, path=path or None).get_signatures(line, col)
+            if sigs:
+                sig = sigs[0]
+                return {"signature": sig.to_string(), "index": sig.index if sig.index is not None else -1,
+                        "params": [p.name for p in sig.params]}
+        except Exception:
+            pass
+    call = _call_at(source_text, line, col)
+    if call is None:
+        return {}
+    name, index = call
+    try:
+        tree = ast.parse(source_text)
+    except SyntaxError:
+        tree = _tolerant_tree(source_text)
+    local = _local_signature(tree, name)
+    if local:
+        return {"signature": local[0], "index": index, "params": local[1]}
+    folder = os.path.dirname(os.path.abspath(path)) if path else None
+    try:
+        obj = _resolve(name, _aliases(tree), folder)
+    except Exception:
+        obj = None
+    if obj is None and hasattr(builtins, name):
+        obj = getattr(builtins, name)
+    if obj is None:
+        return {}
+    try:
+        params = list(inspect.signature(obj).parameters)
+    except (TypeError, ValueError):
+        params = []
+    sig = _signature(obj)
+    return {"signature": name.split(".")[-1] + sig if sig else "", "index": index, "params": params} if sig else {}
 
 
 def word_at(source, line, col):
@@ -1757,6 +2035,12 @@ def main():
                 result = analyze(req["source"], req.get("path"), req.get("known"), req.get("options"))
             elif cmd == "complete":
                 result = complete(req["source"], req.get("path"), req["line"], req["col"])
+            elif cmd == "signature":
+                result = signature_at(req["source"], req.get("path"), req["line"], req["col"])
+            elif cmd == "call_names":
+                result = call_names(req["source"], req.get("path"), req["line"], req["col"])
+            elif cmd == "complete_doc":
+                result = complete_doc(req["source"], req.get("path"), req["line"], req["col"], req["name"])
             elif cmd == "help":
                 result = help_at(req["source"], req.get("path"), req["line"], req["col"])
             elif cmd == "format":

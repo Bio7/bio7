@@ -447,6 +447,52 @@ public class ContentProposalAdapter {
 			 */
 			@Override
 			protected Control createDialogArea(Composite parent) {
+				/* With help actions: the text and a tool bar below (a click in the popup keeps the proposals open) */
+				if (helpBrowser != null || webHelp != null) {
+					Composite area = new Composite(parent, SWT.NONE);
+					org.eclipse.swt.layout.GridLayout layout = new org.eclipse.swt.layout.GridLayout(1, false);
+					layout.marginWidth = layout.marginHeight = 0;
+					layout.verticalSpacing = 0;
+					area.setLayout(layout);
+					area.setLayoutData(new GridData(GridData.FILL_BOTH));
+					createInfoText(area);
+					org.eclipse.swt.widgets.ToolBar bar = new org.eclipse.swt.widgets.ToolBar(area, SWT.FLAT | SWT.RIGHT);
+					bar.setLayoutData(new GridData(SWT.END, SWT.CENTER, true, false));
+					java.util.List<org.eclipse.swt.graphics.Image> images = new java.util.ArrayList<>();
+					helpItem(bar, images, helpBrowser, "/icons/help_contents.svg", "Help Browser", "The help in the browser view");
+					helpItem(bar, images, webHelp, "/icons/help_search.svg", "Web Help", "The documentation on the web");
+					bar.addDisposeListener(e -> images.forEach(org.eclipse.swt.graphics.Image::dispose));
+					return area;
+				}
+				return createInfoText(parent);
+			}
+
+			/* A tool item of a help action: the help of the selected proposal (the proposals are closed) */
+			private void helpItem(org.eclipse.swt.widgets.ToolBar bar, java.util.List<org.eclipse.swt.graphics.Image> images, java.util.function.Consumer<String> action,
+					String icon, String label, String tooltip) {
+				if (action == null) {
+					return;
+				}
+				org.eclipse.swt.widgets.ToolItem item = new org.eclipse.swt.widgets.ToolItem(bar, SWT.PUSH);
+				org.eclipse.jface.resource.ImageDescriptor desc = com.eco.bio7.Bio7Plugin.getImageDescriptor(icon);
+				org.eclipse.swt.graphics.Image image = desc != null ? desc.createImage(false) : null;
+				if (image != null) {
+					images.add(image);
+					item.setImage(image);
+				}
+				item.setText(label);
+				item.setToolTipText(tooltip);
+				item.addListener(SWT.Selection, e -> {
+					IContentProposal p = getSelectedProposal();
+					String name = p instanceof HelpName h ? h.helpName() : helpNameOf(p);
+					if (name != null && !name.isEmpty()) {
+						ContentProposalPopup.this.close();
+						action.accept(name);
+					}
+				});
+			}
+
+			private Control createInfoText(Composite parent) {
 				text = new StyledText(parent, SWT.MULTI | SWT.V_SCROLL | SWT.H_SCROLL | SWT.READ_ONLY | SWT.NO_FOCUS);
 				text.setFont(control.getFont());
 				// Use the compact margins employed by PopupDialog.
@@ -577,9 +623,12 @@ public class ContentProposalAdapter {
 				// else {
 				// String packageLabel="see package info!";
 				// }
-				description = getRApiInformation(description, RStrObjectInformation.PACKAGE_LABEL);
-				if (description.isEmpty()) {
-					description = defaultContent;
+				/* The R help of the proposal (not for other languages, e.g., the Python-Shell) */
+				if (rInformation) {
+					description = getRApiInformation(description, RStrObjectInformation.PACKAGE_LABEL);
+					if (description.isEmpty()) {
+						description = defaultContent;
+					}
 				}
 
 				/*
@@ -985,6 +1034,15 @@ public class ContentProposalAdapter {
 					try {
 						Thread.sleep(POPUP_DELAY);
 					} catch (InterruptedException e) {
+					}
+					if (!isValid()) {
+						return;
+					}
+					/* A description which is loaded first (in this thread, e.g., from Python) */
+					IContentProposal[] selected = new IContentProposal[1];
+					getShell().getDisplay().syncExec(() -> selected[0] = isValid() ? getSelectedProposal() : null);
+					if (selected[0] instanceof LazyDescription lazy) {
+						lazy.loadDescription();
 					}
 					if (!isValid()) {
 						return;
@@ -1478,6 +1536,67 @@ public class ContentProposalAdapter {
 	 */
 	public int getProposalAcceptanceStyle() {
 		return proposalAcceptanceStyle;
+	}
+
+	/** A proposal which gives the name for the help actions (e.g., numpy.mean), else its content is used. */
+	public interface HelpName {
+		/** The name for the help (e.g., "numpy.mean"). */
+		String helpName();
+	}
+
+	/* The help actions of the info popup (null: none) with the name of the selected proposal */
+	private java.util.function.Consumer<String> helpBrowser;
+	private java.util.function.Consumer<String> webHelp;
+
+	/**
+	 * Adds the help actions to the info popup (a tool bar below the description, as
+	 * in the editors): the help in the browser view and on the web for the name of
+	 * the selected proposal.
+	 *
+	 * @param helpBrowser the help in the browser view or null
+	 * @param webHelp     the help on the web or null
+	 */
+	public void setHelpActions(java.util.function.Consumer<String> helpBrowser, java.util.function.Consumer<String> webHelp) {
+		this.helpBrowser = helpBrowser;
+		this.webHelp = webHelp;
+	}
+
+	/* The name of a proposal for the help: the name at the start of its content (after a package::) */
+	static String helpNameOf(IContentProposal p) {
+		if (p == null) {
+			return null;
+		}
+		String content = p.getContent().strip();
+		int ns = content.lastIndexOf("::");
+		if (ns >= 0) {
+			content = content.substring(ns + 2);
+		}
+		java.util.regex.Matcher m = java.util.regex.Pattern.compile("^[A-Za-z._][A-Za-z0-9._]*").matcher(content);
+		return m.find() ? m.group() : null;
+	}
+
+	/**
+	 * A proposal whose description is loaded when it is selected (in a background
+	 * thread before the info popup asks for it with getDescription), e.g., the
+	 * documentation of Python for the proposals beyond the first ones.
+	 */
+	public interface LazyDescription {
+		/** Loads the description (called in a background thread, may wait). */
+		void loadDescription();
+	}
+
+	/* True: the info popup shows the R help of the proposal (false: its description) */
+	private boolean rInformation = true;
+
+	/**
+	 * Sets whether the info popup shows the R help of a proposal (the default) or
+	 * only the description of the proposal (e.g., the Python documentation in the
+	 * Python-Shell).
+	 *
+	 * @param rInformation true for the R help
+	 */
+	public void setRInformation(boolean rInformation) {
+		this.rInformation = rInformation;
 	}
 
 	/**

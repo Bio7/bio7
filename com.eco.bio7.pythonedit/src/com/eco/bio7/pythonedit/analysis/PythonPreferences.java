@@ -60,7 +60,8 @@ public final class PythonPreferences {
 		s.setDefault(ANALYSIS_WARNINGS, true);
 		s.setDefault(ANALYSIS_RUFF, true);
 		s.setDefault(ANALYSIS_SELECT, "");
-		s.setDefault(ANALYSIS_IGNORE, "");
+		/* The % formatting of strings is valid Python (ruff: UP031, a style rule of its default set): not marked */
+		s.setDefault(ANALYSIS_IGNORE, "UP031");
 		s.setDefault(ANALYSIS_LINE_LENGTH, 0);
 		s.setDefault(ANALYSIS_MISSING_MODULES, true);
 		s.setDefault(FORMATTER, "auto");

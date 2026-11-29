@@ -146,7 +146,7 @@ public class RSimpleDefaultInformationControl extends AbstractInformationControl
 	protected String informationControlText;
 
 	// Image publicMethodIcon =
-	// Bio7REditorPlugin.getImageDescriptor("/icons/methpub_obj.png").createImage();
+	// Bio7REditorPlugin.getImageDescriptor("/icons/methpub_obj.svg").createImage();
 
 	private IPreferenceStore store;
 

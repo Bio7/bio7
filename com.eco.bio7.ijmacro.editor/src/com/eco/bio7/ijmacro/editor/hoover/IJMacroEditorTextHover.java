@@ -33,6 +33,8 @@ public class IJMacroEditorTextHover implements ITextHover, ITextHoverExtension, 
 	private IPreferenceStore store;
 	private IJMacroEditor iJMacroEditor;
 	private boolean isHex = false;
+	/* The hover shows a file or directory path of a string (with a file and a directory dialog) */
+	private boolean isPath = false;
 
 	public IJMacroEditorTextHover(IJMacroEditor iJMacroEditor) {
 		this.iJMacroEditor = iJMacroEditor;
@@ -45,6 +47,7 @@ public class IJMacroEditorTextHover implements ITextHover, ITextHoverExtension, 
 	public Object getHoverInfo2(ITextViewer textViewer, IRegion hoverRegion) {
 		hoverMarker = false;
 		isHex = false;
+		isPath = false;
 		int offset = hoverRegion.getOffset();
 		int length = 0;
 		int minusLength = 0;
@@ -62,6 +65,18 @@ public class IJMacroEditorTextHover implements ITextHover, ITextHoverExtension, 
 				hoverMarker = true;
 				return new IJMacroMarkerInformationControl.Input(fixes, doc);
 			}
+		}
+		/* A file or directory path in a string (a file and a directory dialog) */
+		com.eco.bio7.util.PathHover.PathString path = com.eco.bio7.util.PathHover.at(doc, offset, com.eco.bio7.util.PathHover.baseOf(iJMacroEditor.getEditorInput()));
+		if (path != null) {
+			isPath = true;
+			return path;
+		}
+		/* A named color of ImageJ in a string (setColor("orange")): the color display with the color dialogs */
+		String named = namedColor(doc, offset);
+		if (named != null) {
+			isHex = true;
+			return named;
 		}
 
 		while (true) {
@@ -199,6 +214,9 @@ public class IJMacroEditorTextHover implements ITextHover, ITextHoverExtension, 
 				if (isHex) {
 					return new IJMacroColorInformationControl(parent);
 				}
+				if (isPath) {
+					return new com.eco.bio7.util.PathInformationControl(parent);
+				}
 
 				else {
 
@@ -206,6 +224,29 @@ public class IJMacroEditorTextHover implements ITextHover, ITextHoverExtension, 
 				}
 			}
 		};
+	}
+
+	/* A named color of ImageJ as content of a string at the offset: "hex,offset,length,name" or null */
+	private static String namedColor(IDocument doc, int offset) {
+		try {
+			org.eclipse.jface.text.IRegion line = doc.getLineInformationOfOffset(offset);
+			String text = doc.get(line.getOffset(), line.getLength());
+			int pos = offset - line.getOffset(), start = pos, end = pos;
+			while (start > 0 && text.charAt(start - 1) != '"' && text.charAt(start - 1) != '\'') {
+				start--;
+			}
+			while (end < text.length() && text.charAt(end) != '"' && text.charAt(end) != '\'') {
+				end++;
+			}
+			if (start == 0 || end >= text.length() || text.charAt(start - 1) != text.charAt(end)) {
+				return null;
+			}
+			String name = text.substring(start, end);
+			String hex = com.eco.bio7.ijmacro.editor.actions.color.OpenColorNameDialog.hexOf(name);
+			return hex == null ? null : hex + "," + (line.getOffset() + start) + "," + name.length() + "," + name;
+		} catch (BadLocationException e) {
+			return null;
+		}
 	}
 
 	public boolean isHexColor(final String hexColorCode) {

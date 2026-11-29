@@ -187,7 +187,8 @@ private int isBold(String string2) {
 		ContentAssistant assistant = new ContentAssistant();
 		assistant.setDocumentPartitioning(getConfiguredDocumentPartitioning(sourceViewer));
 
-		IContentAssistProcessor processor = new IJMacroCompletionProcessor(editor);
+		IJMacroCompletionProcessor processor = new IJMacroCompletionProcessor(editor);
+		processor.setContentAssistant(assistant);
 		assistant.setContentAssistProcessor(processor, IDocument.DEFAULT_CONTENT_TYPE);
 		assistant.enableAutoActivation(true);
 		assistant.setAutoActivationDelay(200);

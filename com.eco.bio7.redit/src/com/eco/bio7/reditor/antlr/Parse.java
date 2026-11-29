@@ -238,19 +238,17 @@ public class Parse {
 
 		}
 
-		/* Update the outline if no errors in the listener are counted! */
+		/* The outline also with syntax errors (the parser recovers from them), the folding only without errors */
 		numberOfMainParseErrors = li.getNumberOfListenSyntaxErrors();
-		if (numberOfMainParseErrors == 0) {
-			Display.getDefault().asyncExec(new Runnable() {
-				public void run() {
-
+		final boolean noErrors = numberOfMainParseErrors == 0;
+		Display.getDefault().asyncExec(new Runnable() {
+			public void run() {
+				if (noErrors) {
 					editor.updateFoldingStructure(fPositions);
-
-					editor.outlineInputChanged(editorOldNodes, editor.nodes);
 				}
-
-			});
-		}
+				editor.outlineInputChanged(editorOldNodes, editor.nodes);
+			}
+		});
 		/* Unclosed brackets are marked where they are (not at the next token) */
 		BracketCheck.apply(tokens.getTokens(), li.getErrWarn());
 		/* Missing commas, unclosed strings, return x, 1:length(x), %>% (with quick fixes) */
@@ -345,19 +343,17 @@ public class Parse {
 
 		}
 
-		/* Update the outline if no errors in the listener are counted! */
+		/* The outline also with syntax errors (the parser recovers from them), the folding only without errors */
 		numberOfMainParseErrors = li.getNumberOfListenSyntaxErrors();
-		if (numberOfMainParseErrors == 0) {
-			Display.getDefault().asyncExec(new Runnable() {
-				public void run() {
-
+		final boolean noErrors = numberOfMainParseErrors == 0;
+		Display.getDefault().asyncExec(new Runnable() {
+			public void run() {
+				if (noErrors) {
 					editor.updateFoldingStructure(fPositions);
-
-					editor.outlineInputChanged(editorOldNodes, editor.nodes);
 				}
-
-			});
-		}
+				editor.outlineInputChanged(editorOldNodes, editor.nodes);
+			}
+		});
 		/* We don't need error marker creation here! */
 
 		return ref;

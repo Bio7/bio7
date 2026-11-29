@@ -59,6 +59,7 @@ public final class PythonEditorHooks {
 				}
 			};
 			PythonEditorSupport.profileScript = selection -> com.eco.bio7.pybridge.debug.PythonProfiler.profileActiveEditor(selection);
+			PythonEditorSupport.helpHtml = PythonEditorHooks::helpHtml;
 		} catch (LinkageError e) {
 			/* The Python editor is not installed */
 		}
@@ -177,6 +178,23 @@ public final class PythonEditorHooks {
 		}, "Bio7 Python debug hover");
 		t.setDaemon(true);
 		t.start();
+	}
+
+	/* The documentation of pydoc for a name as HTML file (the help browser of the code completion), null if not available */
+	private static String helpHtml(String name) {
+		PySession s = idle();
+		if (s == null || !DOTTED.matcher(name).matches()) {
+			return null;
+		}
+		try {
+			PythonShellView.loadModule(s);
+			s.assign("_bio7_help_name", PyValue.of(name));
+			PyValue v = s.eval("__import__('_bio7shell').help_html(_bio7_help_name)");
+			String path = v instanceof PyValue.Str st ? st.asString() : null;
+			return path == null || path.isEmpty() ? null : path;
+		} catch (Exception e) {
+			return null;
+		}
 	}
 
 	private static String liveHover(String word) {

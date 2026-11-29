@@ -210,20 +210,20 @@ import ij.process.ImageProcessor;
  * alphaQuadgrid(); }
  * 
  * }); button = new Button(top, SWT.NONE); bildGif =
- * Bio7Plugin.getImageDescriptor("/icons/views/addimageaction.png").createImage(
+ * Bio7Plugin.getImageDescriptor("/icons/views/addimageaction.svg").createImage(
  * ); // bildGif = new Image(Display.getCurrent(), //
  * getClass().getResourceAsStream("/pics/bild.gif")); button.setImage(bildGif);
  * button.setToolTipText("Open an image in the Points panel");
  * button.setLayoutData(gridData21); button5 = new Button(top, SWT.NONE);
  * deletePicGif =
- * Bio7Plugin.getImageDescriptor("/icons/views/deleteimageaction.png").
+ * Bio7Plugin.getImageDescriptor("/icons/views/deleteimageaction.svg").
  * createImage(); button5.setImage(deletePicGif);
  * button5.setLayoutData(gridData3);
  * button5.setToolTipText("Remove the current image of the Points panel");
  * GridData gridData1 = new GridData(SWT.FILL, SWT.FILL, true, false);
  * gridData1.heightHint = 35; gridData1.horizontalIndent = 0; button1 = new
  * Button(top, SWT.NONE); regelmaessigGif =
- * Bio7Plugin.getImageDescriptor("/icons/views/2dperspview.png").createImage();
+ * Bio7Plugin.getImageDescriptor("/icons/views/2dperspview.svg").createImage();
  * button1.setImage(regelmaessigGif); button1.
  * setToolTipText("Set or unset the Quadgrid as a layer in the Points panel");
  * button1.setLayoutData(gridData1); button1.addSelectionListener(new
@@ -236,7 +236,7 @@ import ij.process.ImageProcessor;
  * GridData.FILL; gridData20.grabExcessHorizontalSpace = true;
  * gridData20.verticalAlignment = SWT.FILL; button3 = new Button(top, SWT.NONE);
  * deletePoints =
- * Bio7Plugin.getImageDescriptor("/icons/views/deletepointsaction.png").
+ * Bio7Plugin.getImageDescriptor("/icons/views/deletepointsaction.svg").
  * createImage(); button3.setImage(deletePoints);
  * button3.setLayoutData(gridData20);
  * button3.setToolTipText("Delete points in the Points panel");
@@ -459,7 +459,7 @@ import ij.process.ImageProcessor;
  * SWT.FILL; button6 = new Button(top, SWT.NONE); //
  * button6.setFont(SWTResourceManager.getFont("Courier New", 9, // SWT.BOLD));
  * button6.setText("Pic->     "); toIJGif =
- * Bio7Plugin.getImageDescriptor("/icons/views/imagejview.png").createImage();
+ * Bio7Plugin.getImageDescriptor("/icons/views/imagejview.svg").createImage();
  * button6.setImage(toIJGif); button6.setLayoutData(gridData22); button6.
  * setToolTipText("Send an image from the ImageJ-Canvas to the Points panel");
  * button6.addSelectionListener(new org.eclipse.swt.events.SelectionAdapter() {

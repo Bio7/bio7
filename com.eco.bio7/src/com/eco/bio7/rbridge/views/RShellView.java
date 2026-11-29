@@ -1001,7 +1001,7 @@ public class RShellView extends ViewPart {
 		 * fastSaveRWorkspace(); } }
 		 * 
 		 * }); loadButton_1.setImage(Bio7Plugin.getImageDescriptor(
-		 * "/icons/views/savefile.png").createImage());
+		 * "/icons/views/savefile.svg").createImage());
 		 */
 
 		gcButton = new Button(parent, SWT.NONE);

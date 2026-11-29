@@ -126,6 +126,12 @@ public class PythonConfiguration extends SourceViewerConfiguration {
 		
 		return reconciler;
 	}
+	/* The editing aids of Python: indentation, closing brackets and quotes, self (see PythonAutoEditStrategy) */
+	@Override
+	public org.eclipse.jface.text.IAutoEditStrategy[] getAutoEditStrategies(ISourceViewer sourceViewer, String contentType) {
+		return new org.eclipse.jface.text.IAutoEditStrategy[] { new PythonAutoEditStrategy(getConfiguredDocumentPartitioning(sourceViewer)) };
+	}
+
 	public IContentAssistant getContentAssistant(ISourceViewer sourceViewer) {
 		ContentAssistant assistant = new ContentAssistant();
 		assistant
@@ -134,6 +140,9 @@ public class PythonConfiguration extends SourceViewerConfiguration {
 		/* The code completion (analysis, the running Python) and the templates */
 		IContentAssistProcessor processor = editor == null ? new PythonCompletionProcessor()
 				: new com.eco.bio7.pythonedit.analysis.PythonCodeCompletion(editor, new PythonCompletionProcessor());
+		if (processor instanceof com.eco.bio7.pythonedit.analysis.PythonCodeCompletion completion) {
+			completion.setContentAssistant(assistant);
+		}
 		assistant.setContentAssistProcessor(processor,
 				IDocument.DEFAULT_CONTENT_TYPE);
 		org.eclipse.jface.preference.IPreferenceStore prefs = com.eco.bio7.pythonedit.analysis.PythonPreferences.store();
@@ -143,8 +152,8 @@ public class PythonConfiguration extends SourceViewerConfiguration {
 
 		assistant
 				.setContextInformationPopupOrientation(IContentAssistant.CONTEXT_INFO_ABOVE);
-		assistant
-				.setInformationControlCreator(getInformationControlCreator(sourceViewer));
+		/* The documentation of a proposal with the help actions (help browser, web help) as in the R editor */
+		assistant.setInformationControlCreator(com.eco.bio7.pythonedit.analysis.PythonDocInformationControl.creator());
 
 		return assistant;
 	}

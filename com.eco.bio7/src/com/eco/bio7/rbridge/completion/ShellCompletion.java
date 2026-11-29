@@ -157,6 +157,8 @@ public class ShellCompletion implements UpdateCompletion {
 					store.getInt("CODE_COMPLETION_POPUP_SIZE_Y")));
 		}
 		contentProposalAdapter.setPropagateKeys(true);
+		/* The help actions of the info popup: the HTML help of R, rdocumentation.org */
+		contentProposalAdapter.setHelpActions(com.eco.bio7.rbridge.RHelpBrowser::open, com.eco.bio7.rbridge.RHelpBrowser::openWeb);
 		contentProposalAdapter.setLabelProvider(new ContentProposalLabelProvider());
 		contentProposalAdapter.setProposalAcceptanceStyle(ContentProposalAdapter.PROPOSAL_IGNORE);// Use
 																									// custom

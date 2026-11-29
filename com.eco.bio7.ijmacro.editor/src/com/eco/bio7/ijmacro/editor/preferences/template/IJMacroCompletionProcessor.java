@@ -30,6 +30,7 @@ import org.eclipse.jface.text.IDocument;
 import org.eclipse.jface.text.IRegion;
 import org.eclipse.jface.text.ITextViewer;
 import org.eclipse.jface.text.Region;
+import org.eclipse.jface.text.contentassist.ContentAssistant;
 import org.eclipse.jface.text.contentassist.ICompletionProposal;
 import org.eclipse.jface.text.templates.TemplateContextType;
 import org.eclipse.jface.text.templates.TemplateException;
@@ -130,9 +131,35 @@ public class IJMacroCompletionProcessor extends TemplateCompletionProcessor {
 	 * @return all templates
 	 */
 	public ICompletionProposal[] computeCompletionProposals(ITextViewer viewer, int offset) {
+		proposalViewer = viewer;
+		if (offset == closeAt) {
+			return new ICompletionProposal[0];
+		}
+		/*
+		 * In the brackets of a call without a typed prefix, Ctrl+Space switches: only
+		 * the parameter preview (first), the proposals (again at the same place),
+		 * the preview (once more), ...
+		 */
+		/* In the call: the signature for the proposals of an argument (as in the R editor) */
+		String callSignature = null;
+		if (extractPrefix(viewer, offset).isEmpty()) {
+			com.eco.bio7.util.CallSignature.Call call = com.eco.bio7.util.CallSignature.callAt(viewer.getDocument(), offset, "._");
+			String sig = call == null ? null : com.eco.bio7.util.CallSignature.best(signaturesOf(call.name(), viewer.getDocument()), viewer.getDocument(), call.open(), offset);
+			if (sig != null) {
+				if (!cycle.showProposals(viewer.getDocument(), offset)) {
+					com.eco.bio7.util.CallSignature.requestPreview(viewer);
+					return new ICompletionProposal[0];
+				}
+				/* The proposals for an argument without the preview */
+				com.eco.bio7.util.CallSignature.hidePreview(contentAssistant);
+				callSignature = sig;
+			}
+		}
 		count = 0;
 		String prefix = extractPrefix(viewer, offset);
 		mapFunctionAndContext = new HashMap<String, String>();
+		/* Insert a function with all its arguments or only with brackets (the parameter preview shows them) */
+		boolean allArguments = store.getBoolean("INSERT_ALL_ARGUMENTS");
 		Region region = null;
 		region = new Region(offset - prefix.length(), prefix.length());
 		TemplateContext context = createContext(viewer, region);
@@ -140,7 +167,8 @@ public class IJMacroCompletionProcessor extends TemplateCompletionProcessor {
 		List<ICompletionProposal> matches = new ArrayList<ICompletionProposal>();
 
 		/* The user defined templates from the Template UI! */
-		Template[] templates = getTemplates(context.getContextType().getId());
+		/* In a call only the variables and functions of the editor (no templates, no API functions) */
+		Template[] templates = callSignature != null ? new Template[0] : getTemplates(context.getContextType().getId());
 		defaultTemplatesLength = templates.length;
 
 		for (int i = 0; i < templates.length; i++) {
@@ -231,7 +259,7 @@ public class IJMacroCompletionProcessor extends TemplateCompletionProcessor {
 					mapFunctionAndContext.put(str+";", editorMethodDoc);
 				}
 
-				if (contentOfBrackets.isEmpty() == false) {
+				if (contentOfBrackets.isEmpty() == false && allArguments) {
 					StringBuffer buf = new StringBuffer();
 					String[] args = contentOfBrackets.split(",");
 					for (int j = 0; j < args.length; j++) {
@@ -257,6 +285,10 @@ public class IJMacroCompletionProcessor extends TemplateCompletionProcessor {
 					String argFun = buf.toString();
 					tempLocalFunctions[i] = new Template(str, description, context.getContextType().getId(),
 							contentBegin + "(" + argFun + ");" + "${cursor}", true);
+				} else if (contentOfBrackets.isEmpty() == false) {
+					/* Only the brackets: the parameter preview shows the parameters */
+					tempLocalFunctions[i] = new Template(str, description, context.getContextType().getId(),
+							contentBegin + "(${cursor});", true);
 				} else {
 					tempLocalFunctions[i] = new Template(str, description, context.getContextType().getId(),
 							str + ";" + "${cursor}", true);
@@ -278,7 +310,7 @@ public class IJMacroCompletionProcessor extends TemplateCompletionProcessor {
 		}
 
 		/* The ImageJ macro API functions! */
-		String[] splitted = IJMacroFunctions.functions.split(System.lineSeparator());
+		String[] splitted = callSignature != null ? new String[0] : IJMacroFunctions.functions.split(System.lineSeparator());
 		Template[] tempLocalFunctions2 = new Template[splitted.length];
 		for (int i = 0; i < splitted.length; i++) {
 			String[] funArray = splitted[i].split("####");
@@ -288,7 +320,7 @@ public class IJMacroCompletionProcessor extends TemplateCompletionProcessor {
 			if (firstBracket > -1) {
 				String contentOfBrackets = str.substring(firstBracket + 1, str.indexOf(')'));
 				String contentBegin = str.substring(0, str.indexOf('('));
-				if (contentOfBrackets.isEmpty() == false) {
+				if (contentOfBrackets.isEmpty() == false && allArguments) {
 					StringBuffer buf = new StringBuffer();
 					String[] args = contentOfBrackets.split(",");
 					for (int j = 0; j < args.length; j++) {
@@ -313,6 +345,10 @@ public class IJMacroCompletionProcessor extends TemplateCompletionProcessor {
 					String argFun = buf.toString();
 					tempLocalFunctions2[i] = new Template(funArray[0], funArray[1], context.getContextType().getId(),
 							contentBegin + "(" + argFun + ");" + "${cursor}", true);
+				} else if (contentOfBrackets.isEmpty() == false) {
+					/* Only the brackets: the parameter preview shows the parameters */
+					tempLocalFunctions2[i] = new Template(funArray[0], funArray[1], context.getContextType().getId(),
+							contentBegin + "(${cursor});", true);
 				} else {
 					tempLocalFunctions2[i] = new Template(funArray[0], funArray[1], context.getContextType().getId(),
 							funArray[0] + ";" + "${cursor}", true);
@@ -335,6 +371,19 @@ public class IJMacroCompletionProcessor extends TemplateCompletionProcessor {
 
 		Collections.sort(matches, fgProposalComparator);
 
+		if (callSignature != null) {
+			/* The parameters of the function first (their names as placeholders for the arguments) */
+			List<ICompletionProposal> params = new ArrayList<>();
+			String name = callSignature.substring(0, callSignature.indexOf('('));
+			for (String param : callSignature.substring(callSignature.indexOf('(') + 1, callSignature.lastIndexOf(')')).split(",")) {
+				String p = param.strip();
+				if (!p.isEmpty()) {
+					params.add(new org.eclipse.jface.text.contentassist.CompletionProposal(p, offset, 0, p.length(), parameterImage(), p, null,
+							callSignature + ";"));
+				}
+			}
+			matches.addAll(0, params);
+		}
 		ICompletionProposal[] pro = (ICompletionProposal[]) matches.toArray(new ICompletionProposal[matches.size()]);
 
 		// triggerNext = true;
@@ -361,6 +410,158 @@ public class IJMacroCompletionProcessor extends TemplateCompletionProcessor {
 
 		return null;
 
+	}
+
+	/* The image of a parameter proposal (as in the R editor) */
+	private static Image parameterImage() {
+		ImageRegistry registry = TemplateEditorUI.getDefault().getImageRegistry();
+		/* The icon of the parameters of the R editor */
+		String path = "$nl$/icons/varfunccall.svg";
+		Image image = registry.get(path);
+		if (image == null) {
+			registry.put(path, TemplateEditorUI.imageDescriptorFromPlugin("com.eco.bio7.ijmacro.editor", path));
+			image = registry.get(path);
+		}
+		return image;
+	}
+
+	/* The definition of a function in the macro code (the name as group 1) */
+	private static final java.util.regex.Pattern MACRO_FUNCTION = java.util.regex.Pattern.compile("(?<![\\w.])function\\s+([A-Za-z_]\\w*)\\s*\\(");
+
+	/* The signatures of the built-in macro functions by name (overloads in their order) */
+	private static java.util.Map<String, List<String>> signatures;
+
+	private static synchronized java.util.Map<String, List<String>> builtIn() {
+		if (signatures == null) {
+			signatures = new HashMap<>();
+			for (String line : IJMacroFunctions.functions.split("\\R")) {
+				String sig = line.split("####")[0].strip();
+				int open = sig.indexOf('(');
+				if (open > 0 && sig.endsWith(")")) {
+					signatures.computeIfAbsent(sig.substring(0, open).strip(), k -> new ArrayList<>()).add(sig);
+				}
+			}
+		}
+		return signatures;
+	}
+
+	/**
+	 * The signatures of a function: defined in the macro code, else the built-in
+	 * macro functions (overloads), or null.
+	 */
+	private static List<String> signaturesOf(String name, IDocument document) {
+		String defined = com.eco.bio7.util.CallSignature.defined(document.get(), MACRO_FUNCTION, name);
+		if (defined != null) {
+			return List.of(defined);
+		}
+		return builtIn().get(name);
+	}
+
+	/** The parameter preview of the call at the offset (the current parameter in bold). */
+	@Override
+	public org.eclipse.jface.text.contentassist.IContextInformation[] computeContextInformation(ITextViewer viewer, int offset) {
+		IDocument document = viewer.getDocument();
+		com.eco.bio7.util.CallSignature.Call call = com.eco.bio7.util.CallSignature.callAt(document, offset, "._");
+		if (call == null) {
+			return null;
+		}
+		String sig = com.eco.bio7.util.CallSignature.best(signaturesOf(call.name(), document), document, call.open(), offset);
+		if (sig == null) {
+			return null;
+		}
+		return new org.eclipse.jface.text.contentassist.IContextInformation[] { com.eco.bio7.util.CallSignature.info(sig, call.open()) };
+	}
+
+	@Override
+	public char[] getContextInformationAutoActivationCharacters() {
+		return new char[] { '(', ',' };
+	}
+
+	@Override
+	public org.eclipse.jface.text.contentassist.IContextInformationValidator getContextInformationValidator() {
+		return com.eco.bio7.util.CallSignature.validator(false, "...");
+	}
+
+	/* A function proposal shows the parameter preview after the insertion */
+	/* The viewer of the last code completion (for the preview of a proposal) */
+	private ITextViewer proposalViewer;
+
+	/* The offset after a '(' typed in the open proposal popup (no proposals there, the preview follows) */
+	private int closeAt = -1;
+
+	/* Ctrl+Space in the brackets of a call: the preview or the proposals */
+	private final com.eco.bio7.util.CallSignature.Cycle cycle = new com.eco.bio7.util.CallSignature.Cycle();
+
+	/* The content assistant of the processor (to hide the preview) */
+	private ContentAssistant contentAssistant;
+
+	/** Sets the content assistant of the processor (to hide the preview when the proposals are shown). */
+	public void setContentAssistant(ContentAssistant assistant) {
+		this.contentAssistant = assistant;
+	}
+
+	@Override
+	protected ICompletionProposal createProposal(Template template, TemplateContext context, IRegion region, int relevance) {
+		return new TemplateProposal(template, context, region, getImage(template), relevance) {
+			/*
+			 * The info of a function is its signature with the parameters (also when only
+			 * the brackets are inserted), with which the information control finds the
+			 * documentation.
+			 */
+			@Override
+			public String getAdditionalProposalInfo() {
+				String name = template.getName();
+				if (name.indexOf('(') > 0 && name.endsWith(")")) {
+					return name + ";";
+				}
+				return super.getAdditionalProposalInfo();
+			}
+
+			/*
+			 * The parameter preview after the insertion: requested when the proposal popup
+			 * has closed (a context information of the proposal itself is closed with it).
+			 */
+			@Override
+			public void apply(ITextViewer viewer, char trigger, int stateMask, int offset) {
+				super.apply(viewer, trigger, stateMask, offset);
+				if (preview() != null) {
+					com.eco.bio7.util.CallSignature.requestPreview(viewer);
+				}
+			}
+
+			/* '(' typed while the popup is open: the popup closes, the preview follows */
+			@Override
+			public boolean validate(IDocument document, int offset, org.eclipse.jface.text.DocumentEvent event) {
+				if (com.eco.bio7.util.CallSignature.bracketTyped(document, region.getOffset(), offset)) {
+					/* The popup computes the proposals again at the offset: none, it closes */
+					if (closeAt != offset && proposalViewer != null) {
+						closeAt = offset;
+						proposalViewer.getTextWidget().getDisplay().asyncExec(() -> closeAt = -1);
+					}
+					com.eco.bio7.util.CallSignature.requestPreview(proposalViewer);
+					return false;
+				}
+				return super.validate(document, offset, event);
+			}
+
+			private org.eclipse.jface.text.contentassist.IContextInformation preview() {
+				String name = template.getName();
+				int open = name.indexOf('(');
+				if (open <= 0 || !(context instanceof org.eclipse.jface.text.templates.DocumentTemplateContext dc)) {
+					return null;
+				}
+				IDocument document = dc.getDocument();
+				try {
+					int at = region.getOffset() + open;
+					if (at < document.getLength() && document.getChar(at) == '(') {
+						return com.eco.bio7.util.CallSignature.info(name, at);
+					}
+				} catch (BadLocationException e) {
+					/* No preview */
+				}
+				return null;
+			}
+		};
 	}
 
 	/**

@@ -428,6 +428,29 @@ def _object_before(line):
         return None
 
 
+def doc_of(text, start, name):
+    """The documentation of one completion (the selected proposal, e.g. beyond the
+    first proposals which have their documentation): "" if not found."""
+    import builtins
+    start = int(start)
+    base = _object_before(text[:start])
+    obj = None
+    try:
+        if base is not None:
+            obj = getattr(base, name)
+        elif name in _main.__dict__:
+            obj = _main.__dict__[name]
+        elif hasattr(builtins, name):
+            obj = getattr(builtins, name)
+        elif name in sys.modules:
+            obj = sys.modules[name]
+    except Exception:
+        obj = None
+    if obj is None:
+        return ""
+    return _doc_line(obj, name)
+
+
 def _modules(prefix):
     """Top-level modules or the submodules of a package (import statements)."""
     import pkgutil
@@ -517,8 +540,21 @@ def complete(text, cursor):
             items.append((n, k, _doc_line(obj, n) if obj is not None and i < _DOC_MAX else ""))
     else:
         start, items = result
-    items = _workspace_first(text, cursor, start, items)
+    items, workspace = _workspace_first(text, cursor, start, items)
+    items = _grouped(items, workspace)
     return [str(start)] + [n + _SEP + k + _SEP + d.replace(_SEP, " ") for n, k, d in items]
+
+
+# The order of the kinds in the list (as in the R-Shell): data, functions, classes, modules, keywords, the rest
+_KIND_ORDER = {"variable": 0, "instance": 0, "statement": 0, "param": 0, "function": 1, "method": 1,
+               "class": 2, "module": 3, "keyword": 4}
+
+
+def _grouped(items, workspace=()):
+    """The completions grouped by their kind; in a group the objects of the workspace
+    first, then by name (names with _ at the end)."""
+    return sorted(items, key=lambda it: (_KIND_ORDER.get(it[1], 5), it[0] not in workspace,
+                                         it[0].startswith("_"), it[0].lower()))
 
 
 def _workspace_first(text, cursor, start, items):
@@ -527,7 +563,7 @@ def _workspace_first(text, cursor, start, items):
     import re
     before = text[:start]
     if before.rstrip().endswith(".") or re.search(r"^\s*(?:import|from)\b", before) or re.search(r"\bimport\s+(?:.*,\s*)?$", before):
-        return items
+        return items, set()
     prefix = text[start:cursor]
     ws = []
     for n, v in sorted(_main.__dict__.items(), key=lambda kv: kv[0].lower()):
@@ -539,7 +575,63 @@ def _workspace_first(text, cursor, start, items):
         else:
             ws.append((n, k, _doc_line(v, n) if k != "module" else (n + " (module)")))
     names = {n for n, _, _ in ws}
-    return ws + [it for it in items if it[0] not in names]
+    return ws + [it for it in items if it[0] not in names], names
+
+
+# ---------------------------------------------------------------- help
+
+def _resolve(name):
+    """The object of a dotted name: a variable of the workspace (e.g. df.groupby), a
+    builtin or an importable module with its attributes (e.g. numpy.mean); None if
+    not found. Attributes are only read (no call)."""
+    import builtins
+    import importlib
+    parts = name.split(".")
+    if parts[0] in _main.__dict__:
+        obj, rest = _main.__dict__[parts[0]], parts[1:]
+    elif len(parts) == 1 and hasattr(builtins, parts[0]):
+        obj, rest = getattr(builtins, parts[0]), []
+    else:
+        obj = rest = None
+        for i in range(len(parts), 0, -1):
+            module = ".".join(parts[:i])
+            if module in sys.modules or i == 1:
+                try:
+                    obj, rest = importlib.import_module(module), parts[i:]
+                    break
+                except Exception:
+                    continue
+        if obj is None:
+            return None
+    for p in rest:
+        try:
+            obj = getattr(obj, p)
+        except Exception:
+            return None
+    return obj
+
+
+def help_html(name):
+    """The documentation of pydoc for a name as HTML file (the help browser of the
+    code completion): the path of the file, "" if the name is not found."""
+    import os
+    import pydoc
+    import re
+    import tempfile
+    if not re.fullmatch(r"[A-Za-z_][\w.]*", str(name)):
+        return ""
+    obj = _resolve(str(name))
+    if obj is None:
+        return ""
+    doc = pydoc.HTMLDoc()
+    try:
+        page = doc.page(pydoc.describe(obj), doc.document(obj, str(name).split(".")[-1]))
+    except Exception:
+        return ""
+    fd, path = tempfile.mkstemp(prefix="bio7_pydoc_", suffix=".html")
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
+        f.write(page)
+    return path
 
 
 # ---------------------------------------------------------------- actions

@@ -272,7 +272,7 @@ public class ToolbarCreateProjectAndFiles extends Action implements IMenuCreator
 		// Image image =
 		// PlatformUI.getWorkbench().getSharedImages().getImage(ISharedImages.IMG_OBJ_FOLDER);
 
-		// menuItem.setImage(Bio7Plugin.getImageDescriptor("/icons/views/raction.png").createImage());
+		// menuItem.setImage(Bio7Plugin.getImageDescriptor("/icons/views/raction.svg").createImage());
 		menuItemPyhon.addSelectionListener(new SelectionListener() {
 
 			public void widgetSelected(SelectionEvent e) {
@@ -296,7 +296,7 @@ public class ToolbarCreateProjectAndFiles extends Action implements IMenuCreator
 		// Image image =
 		// PlatformUI.getWorkbench().getSharedImages().getImage(ISharedImages.IMG_OBJ_FOLDER);
 
-		// menuItem.setImage(Bio7Plugin.getImageDescriptor("/icons/views/raction.png").createImage());
+		// menuItem.setImage(Bio7Plugin.getImageDescriptor("/icons/views/raction.svg").createImage());
 		menuItemGroovy.addSelectionListener(new SelectionListener() {
 
 			public void widgetSelected(SelectionEvent e) {
@@ -318,7 +318,7 @@ public class ToolbarCreateProjectAndFiles extends Action implements IMenuCreator
 		// Image image =
 		// PlatformUI.getWorkbench().getSharedImages().getImage(ISharedImages.IMG_OBJ_FOLDER);
 
-		// menuItem.setImage(Bio7Plugin.getImageDescriptor("/icons/views/raction.png").createImage());
+		// menuItem.setImage(Bio7Plugin.getImageDescriptor("/icons/views/raction.svg").createImage());
 		menuItemJavaScript.addSelectionListener(new SelectionListener() {
 
 			public void widgetSelected(SelectionEvent e) {
@@ -340,7 +340,7 @@ public class ToolbarCreateProjectAndFiles extends Action implements IMenuCreator
 		// Image image =
 		// PlatformUI.getWorkbench().getSharedImages().getImage(ISharedImages.IMG_OBJ_FOLDER);
 
-		// menuItem.setImage(Bio7Plugin.getImageDescriptor("/icons/views/raction.png").createImage());
+		// menuItem.setImage(Bio7Plugin.getImageDescriptor("/icons/views/raction.svg").createImage());
 		menuItemImageJMacroFile.addSelectionListener(new SelectionListener() {
 
 			public void widgetSelected(SelectionEvent e) {
@@ -363,7 +363,7 @@ public class ToolbarCreateProjectAndFiles extends Action implements IMenuCreator
 		// Image image =
 		// PlatformUI.getWorkbench().getSharedImages().getImage(ISharedImages.IMG_OBJ_FOLDER);
 
-		// menuItem.setImage(Bio7Plugin.getImageDescriptor("/icons/views/raction.png").createImage());
+		// menuItem.setImage(Bio7Plugin.getImageDescriptor("/icons/views/raction.svg").createImage());
 		menuItemLatexFile.addSelectionListener(new SelectionListener() {
 
 			public void widgetSelected(SelectionEvent e) {

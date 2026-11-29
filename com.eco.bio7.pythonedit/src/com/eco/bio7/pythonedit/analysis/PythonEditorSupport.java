@@ -73,6 +73,13 @@ public final class PythonEditorSupport {
 	/** Opens the installation of a package (e.g., the Python Packages view). */
 	public static volatile Consumer<String> installPackage;
 
+	/**
+	 * The documentation of a name (e.g., "numpy.mean", "df.groupby") as HTML file
+	 * of pydoc made by the running Python: the path of the file, null if not
+	 * available (Python not running or busy, the name not found).
+	 */
+	public static volatile Function<String, String> helpHtml;
+
 	private PythonEditorSupport() {
 	}
 

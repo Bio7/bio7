@@ -48,6 +48,7 @@ public class PreferenceInitializer extends AbstractPreferenceInitializer {
 		storeMacroEditor.setDefault("MARK_WORDS", true);
 		storeMacroEditor.setDefault("IJ_COMPLETION_CONTAINS", false);
 		storeMacroEditor.setDefault("TYPED_CODE_COMPLETION", false);
+		storeMacroEditor.setDefault("INSERT_ALL_ARGUMENTS", true);
 		storeMacroEditor.setDefault("ACTIVATION_CHARS", "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz.");
 
 		storeMacroEditor.setDefault("CLOSE_BRACES", true);

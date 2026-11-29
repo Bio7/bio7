@@ -35,6 +35,8 @@ public class PreferencesCode extends FieldEditorPreferencePage implements IWorkb
 				getFieldEditorParent()));
 		addField(new BooleanFieldEditor("TYPED_CODE_COMPLETION", "Open code completion/templates when typing",
 				getFieldEditorParent()));
+		addField(new BooleanFieldEditor("INSERT_ALL_ARGUMENTS", "Insert a function with all its arguments (else only the brackets, the preview shows the parameters)",
+				getFieldEditorParent()));
 		addField(new StringFieldEditor("ACTIVATION_CHARS", "Activation chars", -1,
 				StringFieldEditor.VALIDATE_ON_KEY_STROKE, getFieldEditorParent()));
 		addField(new SpacerFieldEditor(getFieldEditorParent()));

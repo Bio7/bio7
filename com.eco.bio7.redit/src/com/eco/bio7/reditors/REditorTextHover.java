@@ -58,6 +58,8 @@ public class REditorTextHover implements ITextHover, ITextHoverExtension, ITextH
 	String message = "";
 	private IPreferenceStore store;
 	private boolean isHex = false;
+	/* The hover shows a file or directory path of a string (with a file and a directory dialog) */
+	private boolean isPath = false;
 	/* The hover shows a variable of a debug session (RDebugHover) */
 	private boolean debugValue = false;
 
@@ -81,6 +83,7 @@ public class REditorTextHover implements ITextHover, ITextHoverExtension, ITextH
 	public Object getHoverInfo2(ITextViewer textViewer, IRegion hoverRegion) {
 		hoverMarker = false;
 		isHex = false;
+		isPath = false;
 		debugValue = false;
 		/* All hovers of the editor switched off (the context menu of the editor) */
 		if (!store.getBoolean("R_EDITOR_HOVERS")) {
@@ -108,6 +111,12 @@ public class REditorTextHover implements ITextHover, ITextHoverExtension, ITextH
 		if (hoverMarker == false) {
 			informationControlText = "";
 			IDocument doc = textViewer.getDocument();
+			/* A file or directory path in a string (a file and a directory dialog) */
+			com.eco.bio7.util.PathHover.PathString path = com.eco.bio7.util.PathHover.at(doc, offset, com.eco.bio7.util.PathHover.baseOf(rEditor.getEditorInput()));
+			if (path != null) {
+				isPath = true;
+				return path;
+			}
 
 			while (true) {
 				char c = 0;
@@ -379,6 +388,8 @@ public class REditorTextHover implements ITextHover, ITextHoverExtension, ITextH
 					return new com.eco.bio7.reditor.control.RDebugValueInformationControl(parent);
 				} else if (isHex) {
 					return new RColorInformationControl(parent);
+				} else if (isPath) {
+					return new com.eco.bio7.util.PathInformationControl(parent);
 				} else {
 					return new RDefaultInformationControl(parent);
 				}

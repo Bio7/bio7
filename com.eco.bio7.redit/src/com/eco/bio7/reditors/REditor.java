@@ -903,31 +903,44 @@ public class REditor extends TextEditor implements IPropertyChangeListener, Upda
 
 			};
 			sortAlphabetAction.setImageDescriptor(Bio7REditorPlugin.getImageDescriptor("icons/alphab_sort_co.svg"));
-			Action collapseAllAction = new Action("Collapse", IAction.AS_PUSH_BUTTON) {
+			Action collapseAllAction = new Action("Collapse All", IAction.AS_PUSH_BUTTON) {
 
 				@Override
 				public void run() {
-
-					TreeViewer treeViewer2 = getTreeViewer();
-					Tree tree = treeViewer2.getTree();
+					Tree tree = getTreeViewer().getTree();
 					tree.setRedraw(false);
 					try {
-
 						getTreeViewer().collapseAll();
-						/* The default expand level! */
-						contentOutlineViewer.expandToLevel(2);
-						
+						/* The root node (File) stays open: its elements are visible */
+						getTreeViewer().expandToLevel(2);
 					} finally {
 						tree.setRedraw(true);
 					}
-					tree.redraw();
 				}
 
 			};
+			collapseAllAction.setToolTipText("Collapse All");
 			collapseAllAction.setImageDescriptor(Bio7REditorPlugin.getImageDescriptor("icons/collapseall.svg"));
+			Action expandAllAction = new Action("Expand All", IAction.AS_PUSH_BUTTON) {
+
+				@Override
+				public void run() {
+					Tree tree = getTreeViewer().getTree();
+					tree.setRedraw(false);
+					try {
+						getTreeViewer().expandAll();
+					} finally {
+						tree.setRedraw(true);
+					}
+				}
+
+			};
+			expandAllAction.setToolTipText("Expand All");
+			expandAllAction.setImageDescriptor(Bio7REditorPlugin.getImageDescriptor("icons/expandall.svg"));
 			// Add actions to the toolbar
 			IActionBars actionBars = getSite().getActionBars();
 			IToolBarManager toolbarManager = actionBars.getToolBarManager();
+			toolbarManager.add(expandAllAction);
 			toolbarManager.add(collapseAllAction);
 			toolbarManager.add(sortAlphabetAction);
 

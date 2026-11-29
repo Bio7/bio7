@@ -59,7 +59,8 @@ public class PythonTextHover implements ITextHover, ITextHoverExtension, ITextHo
 	public String getHoverInfo(ITextViewer textViewer, IRegion hoverRegion) {
 		Object info = getHoverInfo2(textViewer, hoverRegion);
 		return info instanceof FixesInformationControl.Input in ? in.fixes().message()
-				: info instanceof FixesInformationControl.DebugValue dv ? dv.value() : info instanceof PythonColors.Color c ? c.hex() : (String) info;
+				: info instanceof FixesInformationControl.DebugValue dv ? dv.value() : info instanceof PythonColors.Color c ? c.hex()
+				: info instanceof com.eco.bio7.util.PathHover.PathString p ? p.text() : (String) info;
 	}
 
 	@Override
@@ -94,6 +95,11 @@ public class PythonTextHover implements ITextHover, ITextHoverExtension, ITextHo
 			PythonColors.Color color = PythonColors.at(doc, offset);
 			if (color != null) {
 				return color;
+			}
+			/* A file or directory path in a string (a file and a directory dialog) */
+			com.eco.bio7.util.PathHover.PathString path = com.eco.bio7.util.PathHover.at(doc, offset, com.eco.bio7.util.PathHover.baseOf(editor.getEditorInput()));
+			if (path != null) {
+				return path;
 			}
 			StringBuilder text = new StringBuilder();
 			String word = dottedWord(doc, offset);

@@ -27,8 +27,15 @@ import org.eclipse.jface.text.IRegion;
  */
 final class PythonColors {
 
-	/** A color of the hover: the text in the editor and the hex value (#RRGGBB) with its alpha (0-255). */
-	record Color(String text, String hex, int alpha) {
+	/**
+	 * A color of the hover: the text in the editor and the hex value (#RRGGBB) with
+	 * its alpha (0-255); the document and the position of the text (for the color
+	 * dialogs of the hover, -1 if unknown).
+	 */
+	record Color(String text, String hex, int alpha, IDocument document, int offset, int length) {
+		Color(String text, String hex, int alpha) {
+			this(text, hex, alpha, null, -1, -1);
+		}
 	}
 
 	private static final Pattern HEX = Pattern.compile("#([0-9a-fA-F]{3,4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})");
@@ -89,7 +96,13 @@ final class PythonColors {
 			if (start == 0 || end >= text.length() || text.charAt(start - 1) != text.charAt(end)) {
 				return null;
 			}
-			return of(text.substring(start, end).trim());
+			String raw = text.substring(start, end);
+			Color c = of(raw.trim());
+			if (c == null) {
+				return null;
+			}
+			int lead = raw.length() - raw.stripLeading().length();
+			return new Color(c.text(), c.hex(), c.alpha(), doc, line.getOffset() + start + lead, c.text().length());
 		} catch (BadLocationException e) {
 			return null;
 		}
@@ -112,5 +125,10 @@ final class PythonColors {
 		}
 		String hex = MAP.get(s.toLowerCase(Locale.ROOT).replace(" ", ""));
 		return hex == null ? null : new Color(s, hex, 255);
+	}
+
+	/** The named colors of matplotlib (name, hex) in the order of the list. */
+	static String[] names() {
+		return NAMES.clone();
 	}
 }

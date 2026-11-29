@@ -94,6 +94,7 @@ public class PreferenceInitializer extends AbstractPreferenceInitializer {
 		storeR.setDefault("SHOW_HOVERPOPUP_STR", true);
 		storeR.setDefault("MARK_WORDS", false);
 		storeR.setDefault("TYPED_CODE_COMPLETION", true);
+		storeR.setDefault("INSERT_ALL_ARGUMENTS", false);
 		storeR.setDefault("ACTIVATION_AMOUNT_CHAR_COMPLETION",2);
 		storeR.setDefault("EDITOR_TO_OUTLINE", true);
 		storeR.setDefault("ACTIVATION_CHARS", "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz.@$:");

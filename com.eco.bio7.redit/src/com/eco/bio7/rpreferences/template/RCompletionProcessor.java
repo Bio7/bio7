@@ -170,6 +170,7 @@ public class RCompletionProcessor extends TemplateCompletionProcessor implements
 
 	public RCompletionProcessor(REditor rEditor, ContentAssistant assistant) {
 		this.editor = rEditor;
+		this.contentAssistant = assistant;
 		/*
 		 * At startup load the default R proposals and add them to the templates!
 		 */
@@ -237,12 +238,169 @@ public class RCompletionProcessor extends TemplateCompletionProcessor implements
 
 	@Override
 	public boolean isContextInformationAutoActivation(char c, ITextViewer viewer, int offset) {
-		// TODO Auto-generated method stub
-		return false;
+		/* The parameter preview of a call after '(' and ',' */
+		return c == '(' || c == ',';
+	}
+
+	/* The definition of a function in the R code (the name as group 1) */
+	private static final java.util.regex.Pattern R_FUNCTION = java.util.regex.Pattern
+			.compile("(?<![\\w.])([A-Za-z.][\\w.]*)\\s*(?:<<?-|=)\\s*function\\s*\\(");
+
+	/* The signatures of the R functions by name (from the loaded proposals) */
+	private static java.util.Map<String, String> signatures;
+	private static String[] signaturesOf;
+
+	/**
+	 * The signature of an R function: defined in the code of the editor, else of
+	 * the loaded R functions (packages), or null.
+	 */
+	private static String signatureOf(String name, IDocument document) {
+		int colon = name.lastIndexOf(':');
+		String n = colon >= 0 ? name.substring(colon + 1) : name;
+		if (n.isEmpty()) {
+			return null;
+		}
+		if (colon < 0) {
+			String defined = com.eco.bio7.util.CallSignature.defined(document.get(), R_FUNCTION, n);
+			if (defined != null) {
+				return defined;
+			}
+		}
+		String[] names = CalculateRProposals.getStatistics();
+		String[] sets = CalculateRProposals.getStatisticsSet();
+		if (names == null || sets == null) {
+			return null;
+		}
+		synchronized (RCompletionProcessor.class) {
+			if (signaturesOf != names) {
+				signatures = new java.util.HashMap<>();
+				for (int i = 0; i < names.length && i < sets.length; i++) {
+					if (sets[i] != null && sets[i].startsWith(names[i] + "(")) {
+						signatures.putIfAbsent(names[i], sets[i]);
+					}
+				}
+				signaturesOf = names;
+			}
+			return signatures.get(n);
+		}
+	}
+
+	/** The parameter preview of the call at the offset (the current parameter in bold). */
+	@Override
+	public org.eclipse.jface.text.contentassist.IContextInformation[] computeContextInformation(ITextViewer viewer, int offset) {
+		IDocument document = viewer.getDocument();
+		com.eco.bio7.util.CallSignature.Call call = com.eco.bio7.util.CallSignature.callAt(document, offset, "._:");
+		if (call == null) {
+			return null;
+		}
+		String sig = signatureOf(call.name(), document);
+		if (sig == null) {
+			return null;
+		}
+		return new org.eclipse.jface.text.contentassist.IContextInformation[] { com.eco.bio7.util.CallSignature.info(sig, call.open()) };
+	}
+
+	@Override
+	public char[] getContextInformationAutoActivationCharacters() {
+		return new char[] { '(', ',' };
+	}
+
+	@Override
+	public org.eclipse.jface.text.contentassist.IContextInformationValidator getContextInformationValidator() {
+		return com.eco.bio7.util.CallSignature.validator(true, "...");
+	}
+
+	/* A function proposal shows the parameter preview after the insertion */
+	/* The viewer of the last code completion (for the preview of a proposal) */
+	private ITextViewer proposalViewer;
+
+	/* The offset after a '(' typed in the open proposal popup (no proposals there, the preview follows) */
+	private int closeAt = -1;
+
+	/* Ctrl+Space in the brackets of a call: the preview or the proposals */
+	private final com.eco.bio7.util.CallSignature.Cycle cycle = new com.eco.bio7.util.CallSignature.Cycle();
+
+	/* The content assistant of the processor (to hide the preview) */
+	private ContentAssistant contentAssistant;
+
+	/** Sets the content assistant of the processor (to hide the preview when the proposals are shown). */
+	public void setContentAssistant(ContentAssistant assistant) {
+		this.contentAssistant = assistant;
+	}
+
+	@Override
+	protected ICompletionProposal createProposal(Template template, TemplateContext context, IRegion region, int relevance) {
+		return new TemplateProposal(template, context, region, getImage(template), relevance) {
+			/*
+			 * The parameter preview after the insertion: requested when the proposal popup
+			 * has closed (a context information of the proposal itself is closed with it).
+			 */
+			@Override
+			public void apply(ITextViewer viewer, char trigger, int stateMask, int offset) {
+				super.apply(viewer, trigger, stateMask, offset);
+				if (preview() != null) {
+					com.eco.bio7.util.CallSignature.requestPreview(viewer);
+				}
+			}
+
+			/* '(' typed while the popup is open: the popup closes, the preview follows */
+			@Override
+			public boolean validate(IDocument document, int offset, org.eclipse.jface.text.DocumentEvent event) {
+				if (com.eco.bio7.util.CallSignature.bracketTyped(document, region.getOffset(), offset)) {
+					/* The popup computes the proposals again at the offset: none, it closes */
+					if (closeAt != offset && proposalViewer != null) {
+						closeAt = offset;
+						proposalViewer.getTextWidget().getDisplay().asyncExec(() -> closeAt = -1);
+					}
+					com.eco.bio7.util.CallSignature.requestPreview(proposalViewer);
+					return false;
+				}
+				return super.validate(document, offset, event);
+			}
+
+			private org.eclipse.jface.text.contentassist.IContextInformation preview() {
+				if (!(context instanceof org.eclipse.jface.text.templates.DocumentTemplateContext dc)) {
+					return null;
+				}
+				IDocument document = dc.getDocument();
+				try {
+					int at = region.getOffset() + template.getName().length();
+					if (at < document.getLength() && document.getChar(at) == '(') {
+						String sig = signatureOf(template.getName(), document);
+						if (sig != null) {
+							return com.eco.bio7.util.CallSignature.info(sig, at);
+						}
+					}
+				} catch (BadLocationException e) {
+					/* No preview */
+				}
+				return null;
+			}
+		};
 	}
 
 	@SuppressWarnings("unchecked")
 	public ICompletionProposal[] computeCompletionProposals(ITextViewer viewer, int offset) {
+		proposalViewer = viewer;
+		if (offset == closeAt) {
+			return new ICompletionProposal[0];
+		}
+		/*
+		 * In the brackets of a call without a typed prefix, Ctrl+Space switches: only
+		 * the parameter preview (first), the proposals (again at the same place),
+		 * the preview (once more), ...
+		 */
+		if (extractPrefix(viewer, offset).isEmpty()) {
+			com.eco.bio7.util.CallSignature.Call call = com.eco.bio7.util.CallSignature.callAt(viewer.getDocument(), offset, "._:");
+			if (call != null && signatureOf(call.name(), viewer.getDocument()) != null) {
+				if (!cycle.showProposals(viewer.getDocument(), offset)) {
+					com.eco.bio7.util.CallSignature.requestPreview(viewer);
+					return new ICompletionProposal[0];
+				}
+				/* The proposals (the old behavior) without the preview */
+				com.eco.bio7.util.CallSignature.hidePreview(contentAssistant);
+			}
+		}
 		count = 0;
 
 		ITextSelection selection = (ITextSelection) viewer.getSelectionProvider().getSelection();
@@ -467,6 +625,8 @@ public class RCompletionProcessor extends TemplateCompletionProcessor implements
 		 */
 
 		region = new Region(offset - prefix.length(), prefix.length());
+		/* Insert a function with all its arguments or only with brackets (the parameter preview shows them) */
+		writeAllTemplateArguments = store.getBoolean("INSERT_ALL_ARGUMENTS");
 
 		TemplateContext context = createContext(viewer, region);
 		if (context == null)
@@ -558,9 +718,12 @@ public class RCompletionProcessor extends TemplateCompletionProcessor implements
 		Template[] temp = new Template[statistics.length];
 
 		for (int i = 0; i < temp.length; i++) {
-			if (writeAllTemplateArguments) {
+			if (writeAllTemplateArguments && statisticsSet[i] != null && statisticsSet[i].startsWith(statistics[i] + "(")
+					&& statisticsSet[i].endsWith(")")) {
+				/* All arguments with their defaults (the cursor after the '(') */
+				String args = statisticsSet[i].substring(statistics[i].length() + 1, statisticsSet[i].length() - 1);
 				temp[i] = new Template(statistics[i], statisticsContext[i], context.getContextType().getId(),
-						statisticsSet[i], true);
+						statistics[i] + "(${cursor}" + args.replace("$", "$$") + ")", true);
 			} else {
 				temp[i] = new Template(statistics[i], statisticsContext[i], context.getContextType().getId(),
 						statistics[i] + "(${cursor})", true);

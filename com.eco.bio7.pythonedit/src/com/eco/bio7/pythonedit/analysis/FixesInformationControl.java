@@ -66,8 +66,8 @@ public class FixesInformationControl extends AbstractInformationControl implemen
 
 	@Override
 	public void setInput(Object value) {
-		input = value instanceof Input || value instanceof DebugValue || value instanceof PythonColors.Color || value instanceof String s && !s.isBlank() ? value
-				: null;
+		input = value instanceof Input || value instanceof DebugValue || value instanceof PythonColors.Color || value instanceof com.eco.bio7.util.PathHover.PathString
+				|| value instanceof String s && !s.isBlank() ? value : null;
 		for (Control c : content.getChildren()) {
 			c.dispose();
 		}
@@ -93,6 +93,11 @@ public class FixesInformationControl extends AbstractInformationControl implemen
 		}
 		if (input instanceof PythonColors.Color c) {
 			color(c);
+			return;
+		}
+		if (input instanceof com.eco.bio7.util.PathHover.PathString p) {
+			/* A path: the file and directory dialogs, open */
+			com.eco.bio7.util.PathInformationControl.render(content, p, this::dispose);
 			return;
 		}
 		Input in = (Input) input;
@@ -169,17 +174,130 @@ public class FixesInformationControl extends AbstractInformationControl implemen
 	/* A color: a field with the color, the hex value and the RGB values */
 	private void color(PythonColors.Color c) {
 		int r = Integer.parseInt(c.hex().substring(1, 3), 16), g = Integer.parseInt(c.hex().substring(3, 5), 16), b = Integer.parseInt(c.hex().substring(5, 7), 16);
-		Label field = new Label(content, SWT.BORDER);
+		/* A canvas which paints the color (the theme replaces the background of a label) */
+		org.eclipse.swt.widgets.Canvas field = new org.eclipse.swt.widgets.Canvas(content, SWT.BORDER);
+		org.eclipse.swt.graphics.Color swatch = new org.eclipse.swt.graphics.Color(r, g, b);
+		field.addPaintListener(e -> {
+			e.gc.setBackground(swatch);
+			e.gc.fillRectangle(field.getClientArea());
+		});
 		GridData gd = new GridData(SWT.LEFT, SWT.CENTER, false, false);
 		gd.widthHint = 56;
 		gd.heightHint = 32;
 		field.setLayoutData(gd);
 		Label text = new Label(content, SWT.NONE);
 		text.setText(c.text() + "\n" + c.hex() + "   RGB " + r + ", " + g + ", " + b + (c.alpha() < 255 ? "   alpha " + c.alpha() : ""));
+		/* The color dialogs (as in the R editor): the chosen color replaces the color in the string */
+		if (c.document() != null && c.offset() >= 0) {
+			Composite links = new Composite(content, SWT.NONE);
+			org.eclipse.swt.layout.RowLayout row = new org.eclipse.swt.layout.RowLayout();
+			row.spacing = 14;
+			row.marginLeft = row.marginRight = row.marginTop = 0;
+			links.setLayout(row);
+			links.setLayoutData(new GridData(SWT.LEFT, SWT.CENTER, false, false, 2, 1));
+			Link choose = new Link(links, SWT.NONE);
+			choose.setText("<a>Choose a Color...</a>");
+			choose.setToolTipText("The color dialog: the color as hex value");
+			choose.addListener(SWT.Selection, _ -> {
+				org.eclipse.swt.widgets.Display display = choose.getDisplay();
+				dispose();
+				com.eco.bio7.util.PathInformationControl.runActivated(display, () -> chooseColor(c, r, g, b));
+			});
+			Link named = new Link(links, SWT.NONE);
+			named.setText("<a>Matplotlib Colors...</a>");
+			named.setToolTipText("The named colors of matplotlib");
+			named.addListener(SWT.Selection, _ -> {
+				org.eclipse.swt.widgets.Display display = named.getDisplay();
+				dispose();
+				com.eco.bio7.util.PathInformationControl.runActivated(display, () -> chooseNamedColor(c));
+			});
+			colors(links);
+		}
 		colors(content);
-		/* After colors(): the field keeps its color */
-		field.setBackground(new org.eclipse.swt.graphics.Color(r, g, b));
+		field.redraw();
 		content.layout(true, true);
+	}
+
+	/* The color dialog: the chosen color as hex value (#RRGGBB, the alpha of #RRGGBBAA kept, the case of the text) */
+	private static void chooseColor(PythonColors.Color c, int r, int g, int b) {
+		Shell shell = PlatformUI.getWorkbench().getActiveWorkbenchWindow().getShell();
+		com.eco.bio7.util.ThemedColorDialog dialog = new com.eco.bio7.util.ThemedColorDialog(shell);
+		dialog.setRGB(new org.eclipse.swt.graphics.RGB(r, g, b));
+		dialog.setText("Choose a Color");
+		org.eclipse.swt.graphics.RGB rgb = dialog.open();
+		if (rgb == null) {
+			return;
+		}
+		String hex = String.format("#%02X%02X%02X", rgb.red, rgb.green, rgb.blue);
+		if (c.alpha() < 255 || c.text().length() == 5 || c.text().length() == 9) {
+			hex += String.format("%02X", c.alpha());
+		}
+		boolean lower = c.text().startsWith("#") && c.text().equals(c.text().toLowerCase(java.util.Locale.ROOT));
+		replace(c, lower ? hex.toLowerCase(java.util.Locale.ROOT) : hex);
+	}
+
+	/* The named colors of matplotlib with their color: the chosen name */
+	private static void chooseNamedColor(PythonColors.Color c) {
+		Shell shell = PlatformUI.getWorkbench().getActiveWorkbenchWindow().getShell();
+		String[] names = PythonColors.names();
+		java.util.Map<String, org.eclipse.swt.graphics.Image> images = new java.util.HashMap<>();
+		java.util.List<String> items = new java.util.ArrayList<>();
+		for (int i = 0; i < names.length; i += 2) {
+			items.add(names[i]);
+		}
+		org.eclipse.jface.viewers.LabelProvider labels = new org.eclipse.jface.viewers.LabelProvider() {
+			@Override
+			public org.eclipse.swt.graphics.Image getImage(Object element) {
+				return images.computeIfAbsent((String) element, name -> {
+					PythonColors.Color color = PythonColors.of(name);
+					org.eclipse.swt.graphics.Image image = new org.eclipse.swt.graphics.Image(shell.getDisplay(), 16, 16);
+					org.eclipse.swt.graphics.GC gc = new org.eclipse.swt.graphics.GC(image);
+					String h = color != null ? color.hex() : "#000000";
+					org.eclipse.swt.graphics.Color fill = new org.eclipse.swt.graphics.Color(Integer.parseInt(h.substring(1, 3), 16), Integer.parseInt(h.substring(3, 5), 16),
+							Integer.parseInt(h.substring(5, 7), 16));
+					gc.setBackground(fill);
+					gc.fillRectangle(0, 0, 16, 16);
+					gc.setForeground(shell.getDisplay().getSystemColor(SWT.COLOR_GRAY));
+					gc.drawRectangle(0, 0, 15, 15);
+					gc.dispose();
+					return image;
+				});
+			}
+
+			@Override
+			public String getText(Object element) {
+				PythonColors.Color color = PythonColors.of((String) element);
+				return element + (color != null ? "   " + color.hex() : "");
+			}
+		};
+		org.eclipse.ui.dialogs.ElementListSelectionDialog dialog = new org.eclipse.ui.dialogs.ElementListSelectionDialog(shell, labels);
+		dialog.setTitle("Matplotlib Colors");
+		dialog.setMessage("A named color of matplotlib (type to filter):");
+		dialog.setElements(items.toArray());
+		dialog.setMultipleSelection(false);
+		if (items.contains(c.text().toLowerCase(java.util.Locale.ROOT))) {
+			dialog.setInitialSelections(c.text().toLowerCase(java.util.Locale.ROOT));
+		}
+		try {
+			if (dialog.open() == org.eclipse.jface.window.Window.OK && dialog.getFirstResult() instanceof String name) {
+				replace(c, name);
+			}
+		} finally {
+			for (org.eclipse.swt.graphics.Image image : images.values()) {
+				image.dispose();
+			}
+		}
+	}
+
+	/* Replaces the color text in the document (if it is still there) */
+	private static void replace(PythonColors.Color c, String value) {
+		try {
+			if (c.document().get(c.offset(), c.length()).equals(c.text())) {
+				c.document().replace(c.offset(), c.length(), value);
+			}
+		} catch (org.eclipse.jface.text.BadLocationException e) {
+			/* The document has changed */
+		}
 	}
 
 	private void colors(Composite parent) {

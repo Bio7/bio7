@@ -170,6 +170,8 @@ public class ThemedColorDialog {
 		shell.pack();
 		center(shell);
 		shell.open();
+		/* The active window (e.g., opened from a closing hover: else its first click would only activate it) */
+		shell.forceActive();
 		while (!shell.isDisposed()) {
 			if (!display.readAndDispatch()) {
 				display.sleep();
@@ -587,8 +589,14 @@ public class ThemedColorDialog {
 		Shell overlay = new Shell(shell, SWT.NO_TRIM | SWT.ON_TOP);
 		overlay.setBounds(bounds);
 		overlay.setBackground(display.getSystemColor(SWT.COLOR_BLACK));
-		overlay.setAlpha(1);
-		if (overlay.getAlpha() != 1) {
+		/*
+		 * macOS passes the clicks through windows with an opacity below about 5 % (the
+		 * click would reach the window below): 14 of 255 there, else 1 (the screen is
+		 * darkened by the overlay: corrected in the live preview)
+		 */
+		int alpha = "cocoa".equals(SWT.getPlatform()) ? 14 : 1;
+		overlay.setAlpha(alpha);
+		if (overlay.getAlpha() != alpha) {
 			/* No transparent shells */
 			overlay.dispose();
 			pickFromScreenshot();
@@ -597,12 +605,14 @@ public class ThemedColorDialog {
 		overlay.setCursor(display.getSystemCursor(SWT.CURSOR_CROSS));
 		boolean[] picked = { false };
 		overlay.addListener(SWT.MouseMove, _ -> {
-			/* The overlay darkens the screen by 1/255 at most (the live preview) */
-			RGB c = screenColor(display, display.getCursorLocation());
-			if (c != null) {
-				setFromRgb(c);
-				updateAll(null);
-			}
+			/* The live preview: the color without the darkening of the black overlay (alpha / 255) */
+			readColor(display, display.getCursorLocation(), true, c -> {
+				if (c != null && !picked[0] && !shell.isDisposed()) {
+					double f = 1 - alpha / 255.0;
+					setFromRgb(new RGB(Math.min(255, (int) Math.round(c.red / f)), Math.min(255, (int) Math.round(c.green / f)), Math.min(255, (int) Math.round(c.blue / f))));
+					updateAll(null);
+				}
+			});
 		});
 		overlay.addListener(SWT.MouseDown, _ -> {
 			Point p = display.getCursorLocation();
@@ -613,11 +623,15 @@ public class ThemedColorDialog {
 				if (shell.isDisposed()) {
 					return;
 				}
-				RGB c = screenColor(display, p);
-				if (c != null) {
-					setFromRgb(c);
-				}
-				updateAll(null);
+				readColor(display, p, false, c -> {
+					if (shell.isDisposed()) {
+						return;
+					}
+					if (c != null) {
+						setFromRgb(c);
+					}
+					updateAll(null);
+				});
 			});
 		});
 		overlay.addListener(SWT.KeyDown, e -> {
@@ -637,6 +651,54 @@ public class ThemedColorDialog {
 		});
 		overlay.open();
 		overlay.forceFocus();
+	}
+
+	/*
+	 * macOS: the screen of SWT (GC of the display) gives only white on current
+	 * versions; the Robot of AWT reads the screen (in its own thread: AWT and SWT
+	 * share the main thread of macOS, a call from the UI thread would block).
+	 */
+	private static final java.util.concurrent.ExecutorService PICKER = java.util.concurrent.Executors.newSingleThreadExecutor(r -> {
+		Thread t = new Thread(r, "Color picker");
+		t.setDaemon(true);
+		return t;
+	});
+	private static java.awt.Robot robot;
+	private static final java.util.concurrent.atomic.AtomicBoolean READING = new java.util.concurrent.atomic.AtomicBoolean();
+
+	/*
+	 * Reads the color of the screen at the point (display coordinates) and gives it
+	 * to the consumer in the UI thread (null if not available). preview: skipped
+	 * while another reading runs (the mouse moves).
+	 */
+	private static void readColor(Display display, Point p, boolean preview, java.util.function.Consumer<RGB> use) {
+		if (!"cocoa".equals(SWT.getPlatform())) {
+			use.accept(screenColor(display, p));
+			return;
+		}
+		if (preview && !READING.compareAndSet(false, true)) {
+			return;
+		}
+		PICKER.execute(() -> {
+			RGB c = null;
+			try {
+				if (robot == null) {
+					robot = new java.awt.Robot();
+				}
+				java.awt.Color col = robot.getPixelColor(p.x, p.y);
+				c = new RGB(col.getRed(), col.getGreen(), col.getBlue());
+			} catch (Throwable t) {
+				c = null;
+			} finally {
+				if (preview) {
+					READING.set(false);
+				}
+			}
+			RGB result = c;
+			if (!display.isDisposed()) {
+				display.asyncExec(() -> use.accept(result));
+			}
+		});
 	}
 
 	/* The color of the screen at the point (display coordinates) or null */

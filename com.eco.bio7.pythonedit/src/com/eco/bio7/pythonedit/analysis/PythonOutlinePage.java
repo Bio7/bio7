@@ -72,6 +72,17 @@ public class PythonOutlinePage extends ContentOutlinePage {
 	private boolean selectingFromEditor;
 	private ISelectionChangedListener editorListener;
 
+	/* A change of the tree without flickering */
+	private static void redraw(TreeViewer viewer, Runnable change) {
+		org.eclipse.swt.widgets.Tree tree = viewer.getTree();
+		tree.setRedraw(false);
+		try {
+			change.run();
+		} finally {
+			tree.setRedraw(true);
+		}
+	}
+
 	public PythonOutlinePage(ITextEditor editor) {
 		this.editor = editor;
 	}
@@ -125,6 +136,39 @@ public class PythonOutlinePage extends ContentOutlinePage {
 		});
 		viewer.setInput(items);
 		viewer.expandToLevel(2);
+		/* The tool bar of the outline: expand all, collapse all, sort by name (as in the R editor) */
+		org.eclipse.jface.action.IToolBarManager toolBar = getSite().getActionBars().getToolBarManager();
+		org.eclipse.jface.action.Action expandAll = new org.eclipse.jface.action.Action("Expand All") {
+			@Override
+			public void run() {
+				redraw(viewer, viewer::expandAll);
+			}
+		};
+		expandAll.setImageDescriptor(com.eco.bio7.pythonedit.PythonEditorPlugin.getImageDescriptor("/icons/expandall.svg"));
+		org.eclipse.jface.action.Action collapseAll = new org.eclipse.jface.action.Action("Collapse All") {
+			@Override
+			public void run() {
+				redraw(viewer, viewer::collapseAll);
+			}
+		};
+		collapseAll.setImageDescriptor(com.eco.bio7.pythonedit.PythonEditorPlugin.getImageDescriptor("/icons/collapseall.svg"));
+		org.eclipse.jface.action.Action sort = new org.eclipse.jface.action.Action("Sort", org.eclipse.jface.action.IAction.AS_CHECK_BOX) {
+			@Override
+			public void run() {
+				redraw(viewer, () -> viewer.setComparator(isChecked() ? new org.eclipse.jface.viewers.ViewerComparator(String.CASE_INSENSITIVE_ORDER) {
+					@Override
+					public int compare(org.eclipse.jface.viewers.Viewer v, Object a, Object b) {
+						return a instanceof Item x && b instanceof Item y ? String.CASE_INSENSITIVE_ORDER.compare(x.name, y.name) : super.compare(v, a, b);
+					}
+				} : null));
+			}
+		};
+		sort.setToolTipText("Sort by name");
+		sort.setImageDescriptor(com.eco.bio7.pythonedit.PythonEditorPlugin.getImageDescriptor("/icons/alphab_sort_co.svg"));
+		toolBar.add(expandAll);
+		toolBar.add(collapseAll);
+		toolBar.add(sort);
+		toolBar.update(true);
 		viewer.addSelectionChangedListener(e -> {
 			if (!selectingFromEditor && e.getSelection() instanceof IStructuredSelection s && s.getFirstElement() instanceof Item i) {
 				reveal(i);
@@ -230,7 +274,7 @@ public class PythonOutlinePage extends ContentOutlinePage {
 
 	private Image image(String kind) {
 		String path = switch (kind) {
-		case "class" -> "icons/outline/class_obj.png";
+		case "class" -> "icons/outline/class_obj.svg";
 		case "function", "method" -> "icons/outline/methpub_obj.svg";
 		case "variable", "attribute" -> "icons/outline/field_public_obj.svg";
 		case "import" -> "icons/outline/imp_obj.svg";

@@ -32,7 +32,7 @@ public class REditorLabelProvider implements ILabelProvider {
 
 	private Image r6ClassIcon = Bio7REditorPlugin.getImageDescriptor("/icons/innerclass_default_obj.svg").createImage();
 
-	private Image s7ClassIcon = Bio7REditorPlugin.getImageDescriptor("/icons/class_obj.png").createImage();
+	private Image s7ClassIcon = Bio7REditorPlugin.getImageDescriptor("/icons/class_obj.svg").createImage();
 
 	private Image s7PropertyIcon = Bio7REditorPlugin.getImageDescriptor("/icons/field_protected_obj.svg").createImage();
 

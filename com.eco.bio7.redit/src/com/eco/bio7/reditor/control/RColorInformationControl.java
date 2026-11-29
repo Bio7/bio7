@@ -53,7 +53,7 @@ import com.eco.bio7.util.Util;
 public class RColorInformationControl extends AbstractInformationControl implements DisposeListener {
 
 	// Image publicMethodIcon =
-	// Bio7REditorPlugin.getImageDescriptor("/icons/methpub_obj.png").createImage();
+	// Bio7REditorPlugin.getImageDescriptor("/icons/methpub_obj.svg").createImage();
 
 	/**
 	 * An information presenter determines the style presentation of information
@@ -424,6 +424,7 @@ public class RColorInformationControl extends AbstractInformationControl impleme
 
 		colTextBackgroundTemp = new Color(fText.getDisplay(), c.getRed(), c.getGreen(), c.getBlue());
 		fText.setBackground(colTextBackgroundTemp);
+		fText.setForeground(contrast(colTextBackgroundTemp));
         
 		/*
 		 * Apply a bold style for the first line!
@@ -493,7 +494,14 @@ public class RColorInformationControl extends AbstractInformationControl impleme
 	 */
 	public void setForegroundColor(Color foreground) {
 		super.setForegroundColor(foreground);
-		fText.setForeground(foreground);
+		/* Black or white on the displayed color (readable) */
+		fText.setForeground(colTextBackgroundTemp != null && !colTextBackgroundTemp.isDisposed() ? contrast(colTextBackgroundTemp) : foreground);
+	}
+
+	/* Black on a light, white on a dark color */
+	private Color contrast(Color c) {
+		double luminance = 0.299 * c.getRed() + 0.587 * c.getGreen() + 0.114 * c.getBlue();
+		return fText.getDisplay().getSystemColor(luminance > 140 ? org.eclipse.swt.SWT.COLOR_BLACK : org.eclipse.swt.SWT.COLOR_WHITE);
 	}
 
 	/*
@@ -501,7 +509,8 @@ public class RColorInformationControl extends AbstractInformationControl impleme
 	 */
 	public void setBackgroundColor(Color background) {
 		super.setBackgroundColor(background);
-		fText.setBackground(background);
+		/* The text keeps the displayed color (the hover sets its background after the information) */
+		fText.setBackground(colTextBackgroundTemp != null && !colTextBackgroundTemp.isDisposed() ? colTextBackgroundTemp : background);
 	}
 
 	/*

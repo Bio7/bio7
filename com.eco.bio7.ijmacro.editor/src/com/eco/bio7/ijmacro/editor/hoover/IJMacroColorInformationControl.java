@@ -143,6 +143,8 @@ public class IJMacroColorInformationControl extends AbstractInformationControl i
 
 	private int theLength;
 
+	private String colorText;
+
 	private String selColorName;
 
 	private Color colTextBackgroundTemp;
@@ -387,6 +389,8 @@ public class IJMacroColorInformationControl extends AbstractInformationControl i
 		String content = contentTemp[0];
 		offset = Integer.parseInt(contentTemp[1]);
 		theLength = Integer.parseInt(contentTemp[2]);
+		/* The text of the color (a name of ImageJ, e.g., orange) */
+		colorText = contentTemp.length > 3 ? contentTemp[3] : null;
 		Color colRGB = hex2Rgb(content);
 			fText.setText("Hex : " + content + System.lineSeparator() + "RGB : " + colRGB.getRed() + ","
 					+ colRGB.getGreen() + "," + colRGB.getBlue());
@@ -396,6 +400,7 @@ public class IJMacroColorInformationControl extends AbstractInformationControl i
 
 		colTextBackgroundTemp = new Color(fText.getDisplay(), c.getRed(), c.getGreen(), c.getBlue());
 		fText.setBackground(colTextBackgroundTemp);
+		fText.setForeground(contrast(colTextBackgroundTemp));
         
 		/*
 		 * Apply a bold style for the first line!
@@ -465,7 +470,14 @@ public class IJMacroColorInformationControl extends AbstractInformationControl i
 	 */
 	public void setForegroundColor(Color foreground) {
 		super.setForegroundColor(foreground);
-		fText.setForeground(foreground);
+		/* Black or white on the displayed color (readable) */
+		fText.setForeground(colTextBackgroundTemp != null && !colTextBackgroundTemp.isDisposed() ? contrast(colTextBackgroundTemp) : foreground);
+	}
+
+	/* Black on a light, white on a dark color */
+	private Color contrast(Color c) {
+		double luminance = 0.299 * c.getRed() + 0.587 * c.getGreen() + 0.114 * c.getBlue();
+		return fText.getDisplay().getSystemColor(luminance > 140 ? org.eclipse.swt.SWT.COLOR_BLACK : org.eclipse.swt.SWT.COLOR_WHITE);
 	}
 
 	/*
@@ -473,7 +485,8 @@ public class IJMacroColorInformationControl extends AbstractInformationControl i
 	 */
 	public void setBackgroundColor(Color background) {
 		super.setBackgroundColor(background);
-		fText.setBackground(background);
+		/* The text keeps the displayed color (the hover sets its background after the information) */
+		fText.setBackground(colTextBackgroundTemp != null && !colTextBackgroundTemp.isDisposed() ? colTextBackgroundTemp : background);
 	}
 
 	/*
@@ -507,7 +520,9 @@ public class IJMacroColorInformationControl extends AbstractInformationControl i
 				ToolBarManager tbm = new ToolBarManager(SWT.FLAT);
 				OpenColorHexDialog colDialog = new OpenColorHexDialog("Hex Colors",
 						PlatformUI.getWorkbench().getActiveWorkbenchWindow(), offset, theLength);		
-				tbm.add(colDialog);			
+				tbm.add(colDialog);
+				/* The named colors of ImageJ (the name replaces the color) */
+				tbm.add(new com.eco.bio7.ijmacro.editor.actions.color.OpenColorNameDialog("ImageJ Colors", offset, theLength, colorText));
 				tbm.update(true);
 
 				return new IJMacroColorInformationControl(parent, (ToolBarManager) tbm, fPresenter);

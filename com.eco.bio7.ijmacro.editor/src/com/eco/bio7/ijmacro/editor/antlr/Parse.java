@@ -127,19 +127,17 @@ public class Parse {
 
 		}
 
-		/* Update the outline if no errors in the listener are counted! */
+		/* The outline also with syntax errors (the parser recovers from them), the folding only without errors */
 		numberOfMainParseErrors = li.getNumberOfListenSyntaxErrors();
-		if (numberOfMainParseErrors == 0) {
-			Display.getDefault().asyncExec(new Runnable() {
-				public void run() {
-
+		final boolean noErrors = numberOfMainParseErrors == 0;
+		Display.getDefault().asyncExec(new Runnable() {
+			public void run() {
+				if (noErrors) {
 					editor.updateFoldingStructure(fPositions);
-
-					editor.outlineInputChanged(editorOldNodes, editor.nodes);
 				}
-
-			});
-		}
+				editor.outlineInputChanged(editorOldNodes, editor.nodes);
+			}
+		});
 
 		/* Create all collected markers in a job! */
 		/* Brackets, strings, commas, semicolons (marked where they are, with quick fixes) */

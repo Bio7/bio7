@@ -60,14 +60,59 @@ final class PythonShellCompletion {
 	private record Item(String name, String kind, String doc) {
 	}
 
-	private static final class Proposal extends ContentProposal {
+	private static final class Proposal extends ContentProposal implements ContentProposalAdapter.LazyDescription, ContentProposalAdapter.HelpName {
 		final Image image;
 		final String kind;
+		/* The documentation (null: not loaded yet) and the text before the name for the loading */
+		private volatile String doc;
+		private final String before;
 
-		Proposal(String content, String label, String description, Image image, String kind) {
+		Proposal(String content, String label, String description, Image image, String kind, String before) {
 			super(content, label, description);
 			this.image = image;
 			this.kind = kind;
+			this.doc = description;
+			this.before = before;
+		}
+
+		@Override
+		public String getDescription() {
+			return doc == null || doc.isEmpty() ? null : doc;
+		}
+
+		/* The name for the help actions: with the object before the dot (e.g., np.zeros) */
+		@Override
+		public String helpName() {
+			java.util.regex.Matcher m = java.util.regex.Pattern.compile("([A-Za-z_][\\w.]*)\\.$").matcher(before);
+			return m.find() ? m.group(1) + "." + getContent() : getContent();
+		}
+
+		/* The documentation from Python when the proposal is selected (if it has none yet) */
+		@Override
+		public void loadDescription() {
+			if (doc != null || "keyword".equals(kind)) {
+				return;
+			}
+			String loaded = "";
+			PySession py = EmbeddedPython.session();
+			if (py != null && !EmbeddedPython.isBusy()) {
+				try {
+					PyValue v = CompletableFuture.supplyAsync(() -> {
+						try {
+							py.assign("_bio7_dargs", new PyValue.PyList(List.of(PyValue.of(before), PyValue.of(String.valueOf(before.length())), PyValue.of(getContent()))));
+							return py.eval("__import__('_bio7shell').doc_of(*_bio7_dargs)");
+						} catch (Exception e) {
+							return null;
+						}
+					}).get(WAIT_MS, TimeUnit.MILLISECONDS);
+					if (v instanceof PyValue.Str s) {
+						loaded = s.asString();
+					}
+				} catch (Exception e) {
+					/* No documentation */
+				}
+			}
+			doc = loaded;
 		}
 	}
 
@@ -107,6 +152,11 @@ final class PythonShellCompletion {
 			}
 		});
 		adapter.setProposalAcceptanceStyle(ContentProposalAdapter.PROPOSAL_IGNORE);
+		/* The Python documentation of the proposal in the info popup (not the R help) */
+		adapter.setRInformation(false);
+		/* The help actions of the info popup: pydoc in the browser view, the documentation on the web */
+		adapter.setHelpActions(com.eco.bio7.pythonedit.analysis.PythonDocInformationControl::helpBrowser,
+				name -> com.eco.bio7.pythonedit.analysis.PythonDocInformationControl.openBrowser(com.eco.bio7.pythonedit.analysis.PythonDocInformationControl.webUrl(name)));
 		adapter.addContentProposalListener((org.eclipse.jface.fieldassist.IContentProposalListener) this::accept);
 		/*
 		 * The cache only while the popup is open (typing filters it): a new completion
@@ -154,7 +204,7 @@ final class PythonShellCompletion {
 		for (Item it : items) {
 			if (it.name.startsWith(token)) {
 				String label = it.name + ("keyword".equals(it.kind) ? "" : "  - " + ("variable".equals(it.kind) && !it.doc.isEmpty() ? it.doc : it.kind));
-				result.add(new Proposal(it.name, label, it.doc.isEmpty() ? null : it.doc, image(it.kind), it.kind));
+				result.add(new Proposal(it.name, label, it.doc.isEmpty() ? null : it.doc, image(it.kind), it.kind, before.substring(0, start)));
 			}
 		}
 		return result.toArray(new IContentProposal[0]);
