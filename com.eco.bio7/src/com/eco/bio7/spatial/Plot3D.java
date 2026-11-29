@@ -410,34 +410,43 @@ public class Plot3D {
 		fullApply = true;
 		applied = false;
 		current = this;
-		if (SpatialStructure.getSpatialStructureInstance() == null) {
-			com.eco.bio7.collection.Work.openPerspective("com.eco.bio7.perspective_3d");
-		}
-		SpatialStructure struc = SpatialStructure.getSpatialStructureInstance();
-		if (struc != null) {
-			apply(struc);
-		}
 		/* The 3D view in front (e.g., if the Bio7 table is in the same place) */
 		org.eclipse.swt.widgets.Display display = org.eclipse.ui.PlatformUI.getWorkbench().getDisplay();
 		display.syncExec(() -> {
 			try {
 				org.eclipse.ui.IWorkbenchWindow window = org.eclipse.ui.PlatformUI.getWorkbench().getActiveWorkbenchWindow();
 				org.eclipse.ui.IWorkbenchPage page = window != null ? window.getActivePage() : null;
-				if (page != null) {
-					/* The Bio7 table in the stack of the 3D view: the table is moved below the 3D view */
-					org.eclipse.ui.IViewPart table = page.findView(com.eco.bio7.rbridge.RTable.ID);
-					if (table != null) {
-						Measurement3d.keep3dViewVisible(window, page, table);
-					}
-					org.eclipse.ui.IViewPart view = page.showView(SpatialView.ID, null, org.eclipse.ui.IWorkbenchPage.VIEW_VISIBLE);
-					if (view != null) {
-						page.bringToTop(view);
-					}
+				if (page == null) {
+					return;
 				}
-			} catch (org.eclipse.ui.PartInitException e) {
+				/*
+				 * Not in the current perspective (e.g., after the 3D perspective was closed or
+				 * from another perspective): the 3D perspective, else the 3D view would be
+				 * opened small at a default place of the current perspective
+				 */
+				if (page.findView(SpatialView.ID) == null) {
+					org.eclipse.ui.PlatformUI.getWorkbench().showPerspective("com.eco.bio7.perspective_3d", window);
+					page = window.getActivePage();
+				}
+				org.eclipse.ui.IViewPart view = page.showView(SpatialView.ID, null, org.eclipse.ui.IWorkbenchPage.VIEW_VISIBLE);
+				/*
+				 * The other views in the stack of the 3D view (e.g., the Bio7 table, the
+				 * snippets of Eclipse) are moved below it (after it is open: the place of a
+				 * newly opened 3D view is known only then)
+				 */
+				Measurement3d.keep3dViewVisible(window, page, page.findView(com.eco.bio7.rbridge.RTable.ID));
+				if (view != null) {
+					page.bringToTop(view);
+				}
+			} catch (org.eclipse.ui.WorkbenchException e) {
 				e.printStackTrace();
 			}
 		});
+		/* The settings of the plot for the 3D view which is displayed (a new view has a new structure) */
+		SpatialStructure struc = SpatialStructure.getSpatialStructureInstance();
+		if (struc != null) {
+			apply(struc);
+		}
 		if (exportAction != null) {
 			setExportAction(exportAction);
 		}

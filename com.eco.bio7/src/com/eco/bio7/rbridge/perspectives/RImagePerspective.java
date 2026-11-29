@@ -43,6 +43,7 @@ public class RImagePerspective implements IPerspectiveFactory {
 
 		bottomLeft.addView("org.eclipse.ui.console.ConsoleView");
 		bottomLeft.addView("com.eco.bio7.rbridge.views.RTemplatesView");
+		bottomLeft.addView("com.eco.bio7.pybridge.PythonSnippetsView");
 
 		viewRight.addView("com.eco.bio7.imagej");
 		viewRight.addView(RTable.ID);

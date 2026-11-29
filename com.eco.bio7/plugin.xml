@@ -190,6 +190,14 @@
       </view>
       <view
             category="com.eco.bio7.pythonapplication"
+            class="com.eco.bio7.pybridge.PythonSnippetsView"
+            icon="icons/views/pythonaction.svg"
+            id="com.eco.bio7.pybridge.PythonSnippetsView"
+            name="Python Snippets"
+            restorable="true">
+      </view>
+      <view
+            category="com.eco.bio7.pythonapplication"
             class="com.eco.bio7.pybridge.PythonPackagesView"
             icon="icons/views/pythonaction.svg"
             id="com.eco.bio7.pybridge.PythonPackagesView"

@@ -3415,6 +3415,19 @@ public class RShellView extends ViewPart {
 		return instance;
 	}
 
+	/** Sets code into the input of the R-Shell (e.g., a recipe of the R Snippets view). */
+	public void setCode(String code) {
+		text.setText(code);
+		text.setCaretOffset(code.length());
+		text.setFocus();
+	}
+
+	/** Evaluates code as if it was typed into the input (e.g., a recipe of the R Snippets view). */
+	public void evaluate(String code) {
+		setCode(code);
+		evaluate();
+	}
+
 	public static List getListShell() {
 		return listShell;
 	}

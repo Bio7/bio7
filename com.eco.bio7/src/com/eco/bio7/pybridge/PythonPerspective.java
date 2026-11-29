@@ -40,6 +40,7 @@ public class PythonPerspective implements IPerspectiveFactory {
 		topLeft.addView("org.eclipse.ui.navigator.ProjectExplorer");
 
 		bottomLeft.addView("org.eclipse.ui.console.ConsoleView");
+		bottomLeft.addView(PythonSnippetsView.ID);
 
 		viewRight.addView(RTable.ID);
 		/* The Python plot view opens here (a tab beside the table) */

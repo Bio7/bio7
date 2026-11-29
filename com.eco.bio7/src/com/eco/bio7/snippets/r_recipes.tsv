@@ -1,0 +1,517 @@
+# The R recipes of the R Snippets view and of the reference card.
+# A line: category <TAB> command <TAB> description. Lines with # are comments.
+# A ⏎ in a command is a line break (e.g., the lines of a loop with their indentation).
+# Own recipes: ~/.bio7/snippets/r_recipes.tsv (same format, added to these).
+# ---- Variables
+Variables	ls()	The names of the objects in the workspace
+Variables	ls.str()	The objects of the workspace with their structure
+Variables	str(x)	The structure of an object (type, size, first values)
+Variables	class(x)	The class of an object
+Variables	exists("x")	Whether an object with the name exists
+Variables	rm(x)	Removes an object from the workspace
+Variables	rm(list = ls())	Removes all objects from the workspace
+Variables	help.start()	Starts the HTML help
+Variables	?mean	The help of a function
+Variables	??"linear model"	Searches the help for a topic
+Variables	example(mean)	Runs the examples of a help page
+Variables	getwd()	The working directory
+Variables	setwd("~/data")	Sets the working directory
+Variables	dir()	The files of the working directory
+Variables	sessionInfo()	The versions of R and of the loaded packages
+Variables	object.size(x)	The memory used by an object
+Variables	gc()	Runs the garbage collection and reports the memory use
+Variables	ls(pattern = "^df")	The objects whose names match a pattern
+Variables	typeof(x)	The internal type of an object (double, integer, ...)
+Variables	is.numeric(x)	Whether an object is numeric
+Variables	as.numeric("3.14")	Converts to a number
+Variables	as.character(42)	Converts to text
+Variables	assign("v1", 10); get("v1")	Creates and reads a variable by its name
+Variables	search()	The attached packages and environments
+Variables	installed.packages()[, "Package"]	The installed packages
+Variables	install.packages("ggplot2")	Installs a package from CRAN
+Variables	library(ggplot2)	Loads a package
+Variables	requireNamespace("ggplot2", quietly = TRUE)	Whether a package is installed (without loading it)
+Variables	packageVersion("ggplot2")	The version of a package
+Variables	Sys.getenv("HOME")	An environment variable
+Variables	system.time(for (i in 1:1e6) i)	The time a computation takes
+# ---- Vectors and Arrays
+Vectors and Arrays	x <- c(1, 5, 3, 8)	A numeric vector
+Vectors and Arrays	s <- c("a", "b", "c")	A character vector
+Vectors and Arrays	b <- c(TRUE, FALSE, TRUE)	A logical vector
+Vectors and Arrays	1:10	The integers 1 to 10
+Vectors and Arrays	10:1	The integers 10 to 1
+Vectors and Arrays	seq(0, 1, by = 0.1)	A sequence with a step
+Vectors and Arrays	seq(0, 100, length.out = 5)	A sequence with a number of values
+Vectors and Arrays	seq_len(5)	The integers 1 to n (empty for n = 0)
+Vectors and Arrays	rep(0, 10)	A vector of 10 zeros
+Vectors and Arrays	rep(c("a", "b"), times = 3)	Repeats a vector
+Vectors and Arrays	rep(c("a", "b"), each = 3)	Repeats each value
+Vectors and Arrays	numeric(5)	A numeric vector of 5 zeros
+Vectors and Arrays	character(3); logical(2); integer(4)	Empty vectors of other types
+Vectors and Arrays	vector("numeric", 5)	A vector of a type and length
+Vectors and Arrays	c(a = 1, b = 2, c = 3)	A vector with names
+Vectors and Arrays	runif(5); rnorm(5)	Vectors of random numbers
+Vectors and Arrays	sample(1:6, 10, replace = TRUE)	Random integers (dice)
+Vectors and Arrays	letters[1:5]; LETTERS[1:5]; month.name	The vectors of letters and month names
+Vectors and Arrays	matrix(1:6, nrow = 2)	A matrix filled by columns
+Vectors and Arrays	matrix(1:6, nrow = 2, byrow = TRUE)	A matrix filled by rows
+Vectors and Arrays	matrix(0, nrow = 3, ncol = 3)	A matrix of zeros
+Vectors and Arrays	matrix(runif(9), 3, 3)	A matrix of random numbers
+Vectors and Arrays	diag(3)	The identity matrix
+Vectors and Arrays	diag(c(1, 2, 3))	A diagonal matrix
+Vectors and Arrays	cbind(1:3, 4:6); rbind(1:3, 4:6)	A matrix from vectors as columns or rows
+Vectors and Arrays	outer(1:9, 1:9)	A matrix from a function of the row and column (here the multiplication table)
+Vectors and Arrays	array(0, dim = c(2, 3, 4))	A 3D array of zeros
+Vectors and Arrays	array(1:24, dim = c(2, 3, 4))	A 3D array of values
+Vectors and Arrays	dim(x) <- c(2, 2)	Turns a vector into a matrix
+Vectors and Arrays	as.vector(m)	Turns a matrix into a vector
+Vectors and Arrays	expand.grid(x = 1:3, y = c("a", "b"))	All combinations of values
+Vectors and Arrays	list(1, "a", TRUE)	A list (values of any type)
+Vectors and Arrays	length(x); dim(m)	The length and the dimensions
+Vectors and Arrays	x[length(x)]	The last value
+Vectors and Arrays	append(x, 99, after = 2)	Inserts a value
+Vectors and Arrays	x[-2]	A vector without its 2nd value
+Vectors and Arrays	head(x, 3); tail(x, 3)	The first and last values
+Vectors and Arrays	which.max(x); which.min(x)	The position of the maximum and minimum
+# ---- Data
+Data	x <- c(32.82, 8.76, 12.03, 18.43, 38.61, 27.48)	Concatenates values to a vector
+Data	y <- c(84.35, 87.56, 12.34, 11.41, 12.68, 26.52)	Concatenates values to a vector
+Data	z <- c(67.71, 56.51, 58.23, 32.32, 98.19, 65.05)	Concatenates values to a vector
+Data	x[4]	The 4th value of a vector
+Data	x[1:4]	The values 1 to 4 of a vector
+Data	x[-(1:4)]	The vector without the values 1 to 4
+Data	x[c(1, 2, 6)]	The values at the given indices
+Data	x[x >= 20]	The values which match a condition
+Data	x[x > 10 & x < 30]	The values which match both conditions
+Data	l <- list(name = "a", values = 1:3)	A list with named elements
+Data	l$values	An element of a list by its name
+Data	df <- data.frame(x, y)	A data frame from vectors
+Data	population <- data.frame(species = c("a", "b", "c"), age = c(2, 3, 5))	A data frame with column names
+Data	head(df)	The first rows of a data frame
+Data	nrow(df); ncol(df)	The number of rows and columns
+Data	df[1, ]	The 1st row of a data frame
+Data	df[, 1]	The 1st column of a data frame
+Data	df$x	A column by its name
+Data	df[[1, 1]]	A single value of a data frame
+Data	df[df$x > mean(df$x) & df$y < 30, ]	The rows which match the conditions
+Data	subset(df, x > 10, select = c(x, y))	The rows and columns which match
+Data	df[order(df$x), ]	The rows sorted by a column
+Data	df <- cbind(df, z)	Adds vectors as columns
+Data	df <- rbind(df, c(2, 2, 2))	Adds rows
+Data	merge(df1, df2, by = "id")	Joins two data frames by a column
+Data	apply(m, 1, sum)	Applies a function to the rows (1) or columns (2) of a matrix
+Data	sapply(list(x, y, z), mean)	Applies a function to each element, simplified to a vector
+Data	lapply(list(x, y), function(v) v^2 / 5)	Applies a function to each element, returns a list
+Data	tapply(df$x, df$group, mean)	Applies a function to the groups of a factor
+Data	aggregate(x ~ group, data = df, FUN = mean)	Summarizes a column by groups
+Data	f <- function(x) x^2	Defines a function
+Data	table(x)	A contingency table of the counts
+Data	length(x)	The length of a vector
+Data	unique(x)	The values without duplicates
+Data	sort(x, decreasing = TRUE)	Sorts a vector
+Data	na.omit(x)	Removes the missing values
+Data	is.na(x)	Whether the values are missing
+Data	which(x < 20)	The indices of the TRUE values
+Data	random <- runif(100) * 100	100 uniform random numbers between 0 and 100
+Data	sample(1:10, 4)	A random sample without replacement
+Data	sample(1:10, 4, replace = TRUE)	A random sample with replacement
+Data	set.seed(42)	Makes the random numbers reproducible
+Data	df <- read.csv("data.csv")	Reads a CSV file
+Data	write.csv(df, "data.csv", row.names = FALSE)	Writes a CSV file
+Data	saveRDS(x, "x.rds"); x <- readRDS("x.rds")	Saves and loads an object
+Data	vapply(l, length, integer(1))	Applies a function, the type of the result is checked
+Data	mapply(function(a, b) a + b, 1:3, 4:6)	Applies a function to several vectors element-wise
+Data	Reduce(`+`, 1:5, accumulate = TRUE)	Combines the values step by step
+Data	Filter(function(v) v > 20, x)	The values for which a function is TRUE
+Data	do.call(rbind, list_of_dfs)	Combines a list of data frames by rows
+Data	split(df$x, df$group)	Splits values by groups into a list
+Data	cut(x, breaks = c(0, 10, 20, 40))	Classifies numbers into intervals
+Data	ifelse(x > 20, "high", "low")	Chooses values element-wise by a condition
+Data	duplicated(x)	Whether a value occurred before
+Data	match(c(8.76, 1), x)	The positions of values in a vector
+Data	c(1, 5) %in% x	Whether values occur in a vector
+Data	setdiff(x, y); union(x, y); intersect(x, y)	Set operations
+Data	head(sort(x, decreasing = TRUE), 3)	The 3 largest values
+Data	rank(x)	The ranks of the values
+Data	rowSums(is.na(df))	The number of missing values per row
+Data	complete.cases(df)	The rows without missing values
+Data	df$x[is.na(df$x)] <- mean(df$x, na.rm = TRUE)	Replaces missing values with the mean
+Data	names(df); colnames(df) <- c("a", "b")	The column names, renaming the columns
+Data	df$new <- with(df, x / y)	A new column from other columns
+Data	transform(df, ratio = x / y)	Adds a computed column
+Data	reshape(df, direction = "long", varying = c("x", "y"), v.names = "value", timevar = "var")	Converts a data frame from wide to long
+Data	stack(df[, c("x", "y")])	Stacks columns into values and groups
+Data	as.list(df)	A data frame as a list of columns
+Data	str(df)	The structure of a data frame
+Data	unlist(l)	Flattens a list to a vector
+Data	factor(c("low", "high", "low"), levels = c("low", "high"))	A factor with the order of the levels
+Data	levels(g); nlevels(g)	The levels of a factor
+Data	droplevels(g)	Removes unused levels of a factor
+Data	xtabs(~ a + b, data = df)	A contingency table with a formula
+Data	prop.table(table(x))	The relative frequencies
+# ---- Control Flow
+Control Flow	if (x > 10) {⏎  print("big")⏎} else if (x > 5) {⏎  print("medium")⏎} else {⏎  print("small")⏎}	if, else if, else
+Control Flow	ifelse(x > 10, "big", "small")	A condition for each value of a vector
+Control Flow	for (i in 1:10) {⏎  print(i)⏎}	A for loop over numbers
+Control Flow	for (v in x) {⏎  print(v)⏎}	A for loop over the values of a vector
+Control Flow	for (i in seq_along(x)) {⏎  cat(i, x[i], "\n")⏎}	A for loop over the indices of a vector
+Control Flow	for (name in names(df)) {⏎  print(summary(df[[name]]))⏎}	A for loop over the columns of a data frame
+Control Flow	result <- numeric(10)⏎for (i in 1:10) {⏎  result[i] <- i^2⏎}	A for loop which fills a vector
+Control Flow	for (i in 1:3) {⏎  for (j in 1:3) {⏎    cat(i, j, "\n")⏎  }⏎}	Nested loops
+Control Flow	i <- 0⏎while (i < 10) {⏎  i <- i + 1⏎}	A while loop
+Control Flow	repeat {⏎  v <- runif(1)⏎  if (v > 0.9) break⏎}	A repeat loop with break
+Control Flow	for (i in 1:10) {⏎  if (i %% 2 == 0) next⏎  print(i)⏎}	Skips to the next iteration (next)
+Control Flow	switch(type,⏎  a = "first",⏎  b = "second",⏎  "other")	Chooses a value by a name
+Control Flow	f <- function(x, n = 2) {⏎  x^n⏎}	A function with a default argument
+Control Flow	f <- function(...) {⏎  args <- list(...)⏎  length(args)⏎}	A function with any arguments
+Control Flow	f <- function(x) {⏎  if (x < 0) return(NA)⏎  sqrt(x)⏎}	A function with an early return
+Control Flow	fact <- function(n) if (n <= 1) 1 else n * fact(n - 1)	A recursive function
+Control Flow	result <- tryCatch({⏎  log(-1)⏎}, warning = function(w) {⏎  NA⏎}, error = function(e) {⏎  message("Error: ", conditionMessage(e))⏎  NA⏎}, finally = {⏎  cat("done\n")⏎})	Catches warnings and errors
+Control Flow	stop("Invalid value")	Stops with an error
+Control Flow	warning("Check the values")	Issues a warning
+Control Flow	stopifnot(is.numeric(x), length(x) > 0)	Checks conditions
+Control Flow	f <- function() {⏎  con <- file("data.txt")⏎  on.exit(close(con))⏎  readLines(con)⏎}	Runs code when a function ends
+Control Flow	sq <- \(v) v^2	A short anonymous function (R 4.1+)
+Control Flow	x |> sort() |> head(3)	The pipe (R 4.1+)
+Control Flow	sapply(1:10, function(i) i^2)	A loop as a function call (vectorized style)
+Control Flow	Vectorize(function(a, b) max(a, b))(1:3, 3:1)	Makes a function work on vectors
+# ---- Strings
+Strings	paste("a", "b", sep = "-")	Joins texts with a separator
+Strings	paste0("file", 1:3, ".csv")	Joins texts without a separator
+Strings	sprintf("%.2f %s", pi, "units")	Formats numbers and texts
+Strings	format(1234567.891, big.mark = ",", nsmall = 2)	Formats a number
+Strings	nchar("Bio7")	The number of characters
+Strings	toupper(s); tolower(s)	Upper and lower case
+Strings	substr("Bio7 R", 1, 4)	A part of a text
+Strings	strsplit("a,b,c", ",")[[1]]	Splits a text
+Strings	trimws("  text  ")	Removes leading and trailing spaces
+Strings	grepl("^a", c("apple", "berry"))	Whether texts match a regular expression
+Strings	grep("a", c("apple", "berry"), value = TRUE)	The texts which match a pattern
+Strings	sub("a", "A", s); gsub("a", "A", s)	Replaces the first or all matches
+Strings	regmatches(s, regexpr("[0-9]+", s))	The first number in a text
+Strings	startsWith(s, "B"); endsWith(s, ".csv")	Whether a text starts or ends with a text
+Strings	sprintf("%03d", 7)	A number with leading zeros
+Strings	rev(strsplit("abc", "")[[1]])	The characters reversed
+Strings	toupper(substr(s, 1, 1))	The first character in upper case
+Strings	chartr("abc", "xyz", s)	Translates characters
+# ---- Math
+Math	x + y; x - y; x * y; x / y	The arithmetic operators (element-wise)
+Math	x^2	Exponentiation
+Math	x %% 3	Modulo (remainder of the division)
+Math	x %/% 3	Integer division
+Math	sqrt(x)	The square root
+Math	x^(1/3)	The cube root
+Math	exp(x)	The exponential function
+Math	log(x)	The natural logarithm
+Math	log(x, base = 2)	The logarithm to a base
+Math	log2(x); log10(x)	The binary and decimal logarithm
+Math	sin(x); cos(x); tan(x)	The trigonometric functions (radians)
+Math	asin(x); acos(x); atan(x)	The inverse trigonometric functions
+Math	atan2(y, x)	The angle of the point (x, y)
+Math	round(x, digits = 2)	Rounds to decimal places
+Math	signif(x, digits = 2)	Rounds to significant digits
+Math	trunc(x)	Truncates toward 0
+Math	ceiling(x); floor(x)	Rounds up or down to integers
+Math	abs(x)	The absolute value
+Math	pi	The number pi
+Math	sum(x); prod(x)	The sum and product of the values
+Math	cumsum(x); cumprod(x)	The cumulative sums and products
+Math	cummax(x); cummin(x)	The cumulative maxima and minima
+Math	max(x); min(x)	The maximum and minimum
+Math	diff(x)	The differences of consecutive values
+Math	sum((1:5)^2)	The sum of a series (here 1² + ... + 5²)
+Math	factorial(5); choose(5, 2)	Factorial and binomial coefficient
+Math	D(expression(x^2 + 5 * x), "x")	The symbolic derivative of an expression
+Math	integrate(function(x) x^2, -1.96, 1.96)	Numerical integration
+Math	integrate(dnorm, -1.96, 1.96)	The integral of the normal density
+Math	optimize(function(x) (x - 2)^2, c(0, 5))	The minimum of a function in an interval
+Math	uniroot(function(x) x^2 - 2, c(0, 2))	The root of a function in an interval
+Math	fft(x)	The fast Fourier transform
+Math	fft(x, inverse = TRUE) / length(x)	The inverse Fourier transform
+Math	mvfft(m)	The Fourier transform of each column of a matrix
+Math	sign(x)	The sign of the values
+Math	exp(1)	The number e
+Math	sqrt(sum(x^2))	The Euclidean norm of a vector
+Math	sum(x * y)	The dot product of two vectors
+Math	outer(1:3, 1:3)	The outer product (e.g., a multiplication table)
+Math	rowsum(x, group)	The sums by groups
+Math	cumsum(x) / seq_along(x)	The running mean
+Math	scale(x, center = min(x), scale = diff(range(x)))	Scales the values to 0..1
+Math	gamma(5); beta(2, 3)	The gamma and beta functions
+Math	is.finite(x); is.nan(x)	Whether the values are finite or NaN
+Math	.Machine$double.eps	The precision of the numbers
+Math	all.equal(0.1 + 0.2, 0.3)	Compares numbers with a tolerance
+Math	polyroot(c(-2, 0, 1))	The roots of a polynomial (here x² - 2)
+Math	optim(c(1, 1), function(p) sum((p - c(2, 3))^2))	The minimum of a function of several variables
+Math	nls(y ~ a * exp(b * x), start = list(a = 1, b = 0.1))	Fits a nonlinear model
+Math	approx(x, y, xout = 15)	Linear interpolation
+Math	spline(x, y, n = 50)	Spline interpolation
+Math	convolve(x, rev(c(1, 1, 1) / 3), type = "filter")	A moving average (convolution)
+Math	stats::filter(x, rep(1 / 3, 3))	A moving average
+# ---- Statistics
+Statistics	mean(x)	The mean
+Statistics	median(x)	The median
+Statistics	range(x)	The minimum and maximum
+Statistics	var(x)	The variance
+Statistics	sd(x)	The standard deviation
+Statistics	quantile(x, c(0.25, 0.75))	Sample quantiles
+Statistics	summary(x)	The summary statistics
+Statistics	scale(x)	Centers and scales the values (z-scores)
+Statistics	cov(x, y)	The covariance
+Statistics	cor(x, y)	The correlation (Pearson)
+Statistics	cor(x, y, method = "spearman")	The rank correlation (Spearman)
+Statistics	rnorm(100, mean = 0, sd = 1)	Normal random numbers
+Statistics	dnorm(x); pnorm(x); qnorm(0.975)	Density, distribution and quantile of the normal distribution
+Statistics	t.test(x)	One sample t-test
+Statistics	t.test(x, y)	Two sample t-test (Welch)
+Statistics	t.test(x, y, paired = TRUE)	Paired t-test
+Statistics	wilcox.test(x, y)	Wilcoxon (Mann-Whitney) test
+Statistics	kruskal.test(list(x, y, z))	Kruskal-Wallis rank sum test
+Statistics	shapiro.test(x)	Shapiro-Wilk test of normality
+Statistics	ks.test(x, "pnorm", mean(x), sd(x))	Kolmogorov-Smirnov test against a distribution
+Statistics	bartlett.test(list(x, y, z))	Bartlett's test of the homogeneity of variances
+Statistics	chisq.test(table(a, b))	Chi-squared test of a contingency table
+Statistics	fisher.test(table(a, b))	Fisher's exact test of a contingency table
+Statistics	cor.test(x, y, method = "spearman")	Test of a correlation
+Statistics	g <- factor(c("a", "a", "b", "b", "c", "c"))	A factor (groups)
+Statistics	fit <- aov(x ~ g)	Analysis of variance
+Statistics	summary(aov(x ~ g))	The ANOVA table
+Statistics	TukeyHSD(aov(x ~ g))	Tukey's pairwise comparisons
+Statistics	pairwise.t.test(x, g, p.adjust.method = "bonferroni")	Pairwise t-tests with a correction
+Statistics	fit <- lm(y ~ x)	A linear model (regression)
+Statistics	summary(lm(y ~ x))	The coefficients, R² and tests of a linear model
+Statistics	predict(fit, newdata = data.frame(x = 20))	Predictions of a model
+Statistics	glm(cbind(succ, fail) ~ x, family = binomial)	A generalized linear model (logistic)
+Statistics	hc <- hclust(dist(USArrests))	Hierarchical cluster analysis
+Statistics	cl <- kmeans(iris[, 1:4], 3)	k-means clustering
+Statistics	prcomp(USArrests, scale. = TRUE)	Principal component analysis
+Statistics	cmdscale(eurodist)	Classical multidimensional scaling
+Statistics	library(rpart); fit <- rpart(Kyphosis ~ Age + Number + Start, data = kyphosis)	A classification tree
+Statistics	weighted.mean(x, w)	The weighted mean
+Statistics	mad(x)	The median absolute deviation
+Statistics	IQR(x)	The interquartile range
+Statistics	sd(x) / sqrt(length(x))	The standard error of the mean
+Statistics	mean(x) + qt(c(0.025, 0.975), length(x) - 1) * sd(x) / sqrt(length(x))	The 95% confidence interval of the mean
+Statistics	cor(df[, c("x", "y", "z")])	The correlation matrix
+Statistics	ecdf(x)(20)	The empirical distribution (the share of values <= 20)
+Statistics	density(x)	The kernel density
+Statistics	rbinom(10, size = 5, prob = 0.3); rpois(10, 3)	Binomial and Poisson random numbers
+Statistics	dbinom(2, 5, 0.3); ppois(2, 3)	Binomial and Poisson probabilities
+Statistics	prop.test(c(15, 25), c(50, 50))	Test of proportions
+Statistics	binom.test(7, 20, p = 0.5)	Exact binomial test
+Statistics	var.test(x, y)	F test of two variances
+Statistics	mcnemar.test(matrix(c(10, 5, 3, 12), 2))	McNemar's test of paired proportions
+Statistics	friedman.test(m)	Friedman test (blocks in the rows)
+Statistics	oneway.test(x ~ g)	One-way analysis of variance (Welch)
+Statistics	p.adjust(p, method = "BH")	Adjusts p-values for multiple tests
+Statistics	fit <- lm(y ~ x + I(x^2))	A polynomial regression
+Statistics	fit <- lm(y ~ x1 * x2, data = df)	A linear model with an interaction
+Statistics	anova(fit1, fit2)	Compares nested models
+Statistics	AIC(fit); BIC(fit)	The information criteria of a model
+Statistics	coef(fit); confint(fit)	The coefficients and their confidence intervals
+Statistics	residuals(fit); fitted(fit)	The residuals and fitted values
+Statistics	par(mfrow = c(2, 2)); plot(fit)	The diagnostic plots of a model
+Statistics	step(fit)	Model selection by AIC
+Statistics	glm(count ~ x, family = poisson, data = df)	A Poisson regression
+Statistics	loess(y ~ x)	A local regression (smoothing)
+Statistics	cutree(hc, k = 3)	The clusters of a hierarchical clustering
+Statistics	acf(x)	The autocorrelation function
+Statistics	ts(x, start = 2000, frequency = 12)	A monthly time series
+Statistics	decompose(ts(x, frequency = 12))	Trend, season and rest of a time series
+Statistics	boot::boot(x, function(d, i) mean(d[i]), R = 1000)	A bootstrap of the mean
+# ---- Matrix
+Matrix	m1 <- matrix(c(29, 26, 58, 53, 61, 54, 33, 21, 46), 3, 3)	A 3 x 3 matrix
+Matrix	m2 <- matrix(c(26, 56, 58, 83, 13, 54, 23, 29, 16), 3, 3)	A 3 x 3 matrix
+Matrix	m1 * m2	Element-wise product
+Matrix	m1 %*% m2	Matrix product
+Matrix	m1 %o% m2	Outer product
+Matrix	t(m1)	The transpose
+Matrix	diag(m1)	The diagonal (or a diagonal matrix from a vector)
+Matrix	det(m1)	The determinant
+Matrix	solve(m1)	The inverse
+Matrix	solve(m1, c(10, 6, 4))	Solves the linear system m1 %*% x = b
+Matrix	eigen(m1)	Eigenvalues and eigenvectors
+Matrix	svd(m1)	Singular value decomposition
+Matrix	chol(crossprod(m1))	Cholesky decomposition (of a positive-definite matrix)
+Matrix	qr(m1)	QR decomposition
+Matrix	crossprod(m1, m2)	t(m1) %*% m2
+Matrix	rowSums(m1); colSums(m1)	The row and column sums
+Matrix	rowMeans(m1); colMeans(m1)	The row and column means
+Matrix	cbind(m1, m2); rbind(m1, m2)	Combines matrices by columns or rows
+Matrix	dim(m1)	The dimensions
+Matrix	matrix(0, 3, 3)	A matrix of zeros
+Matrix	diag(3)	The identity matrix
+Matrix	m1[2, ]; m1[, 3]	A row and a column
+Matrix	m1[m1 > 40]	The values which match a condition
+Matrix	m1[upper.tri(m1)]	The values above the diagonal
+Matrix	sum(diag(m1))	The trace
+Matrix	which(m1 == max(m1), arr.ind = TRUE)	The row and column of the maximum
+Matrix	apply(m1, 2, max)	The maximum of each column
+Matrix	sweep(m1, 2, colMeans(m1))	Centers the columns
+Matrix	kronecker(diag(2), m1)	The Kronecker product
+Matrix	outer(1:3, 1:4, "+")	A matrix from a function of the row and column
+Matrix	rownames(m1) <- c("a", "b", "c")	Names of the rows
+Matrix	as.vector(m1)	The values as a vector (column by column)
+Matrix	array(1:24, dim = c(2, 3, 4))[, , 1]	A slice of a 3D array
+Matrix	MASS::ginv(m1)	The generalized (Moore-Penrose) inverse
+Matrix	norm(m1, "F")	The Frobenius norm
+Matrix	rcond(m1)	The condition of a matrix (reciprocal)
+Matrix	dist(m1)	The distance matrix of the rows
+# ---- Dates and Times
+Dates and Times	Sys.Date(); Sys.time()	The current date and time
+Dates and Times	as.Date("2026-11-29")	A date from a text
+Dates and Times	as.Date("29.11.2026", format = "%d.%m.%Y")	A date with a format
+Dates and Times	format(Sys.Date(), "%Y-%m-%d")	A date as a formatted text
+Dates and Times	as.POSIXct("2026-11-29 14:30:00", tz = "UTC")	A date and time
+Dates and Times	difftime(as.Date("2026-12-24"), Sys.Date(), units = "days")	The difference of dates
+Dates and Times	seq(as.Date("2026-01-01"), by = "month", length.out = 12)	A sequence of dates
+Dates and Times	weekdays(Sys.Date()); months(Sys.Date())	The weekday and month
+Dates and Times	as.numeric(format(Sys.Date(), "%j"))	The day of the year
+Dates and Times	Sys.Date() + 30	A date 30 days later
+Dates and Times	cut(dates, "month")	Groups dates by month
+Dates and Times	strftime(Sys.time(), "%H:%M:%S")	The time as a text
+# ---- Plots
+Plots	plot(x, y)	A scatter plot
+Plots	plot(x, type = "l")	A line plot
+Plots	hist(x, breaks = 20)	A histogram
+Plots	boxplot(x ~ g)	Box plots by groups
+Plots	barplot(table(g))	A bar plot of counts
+Plots	plot(density(x))	A density curve
+Plots	pairs(iris[, 1:4])	The scatter plots of all pairs of columns
+Plots	abline(lm(y ~ x), col = "red")	Adds a regression line
+Plots	lines(x, y); points(x, y)	Adds lines or points to a plot
+Plots	legend("topright", legend = c("a", "b"), col = 1:2, lty = 1)	Adds a legend
+Plots	par(mfrow = c(1, 2))	Two plots side by side
+Plots	curve(sin, 0, 2 * pi)	The curve of a function
+Plots	image(volcano); contour(volcano, add = TRUE)	An image with contours
+Plots	persp(volcano, theta = 30, phi = 30)	A 3D surface
+Plots	heatmap(as.matrix(mtcars), scale = "column")	A heat map
+Plots	qqnorm(x); qqline(x)	A normal Q-Q plot
+Plots	library(ggplot2); ggplot(df, aes(x, y)) + geom_point()	A scatter plot with ggplot2
+Plots	ggplot(df, aes(x)) + geom_histogram(bins = 20)	A histogram with ggplot2
+Plots	ggplot(df, aes(g, x)) + geom_boxplot()	Box plots with ggplot2
+Plots	ggplot(df, aes(x, y)) + geom_point() + geom_smooth(method = "lm")	Points with a regression line
+Plots	ggplot(df, aes(x, y, colour = g)) + geom_point() + facet_wrap(~ g)	Small multiples by groups
+Plots	png("plot.png", 800, 600); plot(x); dev.off()	Saves a plot as PNG
+Plots	pdf("plot.pdf"); plot(x); dev.off()	Saves a plot as PDF
+Plots	ggsave("plot.png", width = 6, height = 4)	Saves the last ggplot
+# ---- Files and I/O
+Files and I/O	file.exists("data.csv")	Whether a file exists
+Files and I/O	list.files("~/data", pattern = "\\.csv$", full.names = TRUE)	The CSV files of a folder
+Files and I/O	dir.create("results", showWarnings = FALSE)	Creates a folder
+Files and I/O	file.path("results", "out.csv")	A path from parts
+Files and I/O	basename(path); dirname(path)	The file name and folder of a path
+Files and I/O	tools::file_ext(path)	The extension of a file
+Files and I/O	readLines("file.txt")	The lines of a text file
+Files and I/O	writeLines(c("a", "b"), "file.txt")	Writes lines to a text file
+Files and I/O	read.table("data.txt", header = TRUE, sep = "\t")	Reads a table with tabs
+Files and I/O	read.csv2("data.csv")	Reads a CSV with ; and decimal commas
+Files and I/O	readxl::read_excel("data.xlsx", sheet = 1)	Reads an Excel sheet
+Files and I/O	jsonlite::fromJSON("data.json")	Reads a JSON file
+Files and I/O	save(x, y, file = "data.RData"); load("data.RData")	Saves and loads several objects
+Files and I/O	sink("output.txt"); print(summary(x)); sink()	Writes the output to a file
+Files and I/O	source("script.R")	Runs an R script
+Files and I/O	download.file(url, "file.zip"); unzip("file.zip")	Downloads and unpacks a file
+Files and I/O	lapply(list.files(pattern = "\\.csv$"), read.csv)	Reads all CSV files of the folder
+Files and I/O	file.remove("old.csv")	Deletes a file
+# ---- Spatial Statistics
+Spatial Statistics	library(spatstat)	Loads spatstat (point patterns)
+Spatial Statistics	X <- ppp(x, y, c(0, 100), c(0, 100))	A point pattern in a window
+Spatial Statistics	X <- runifpoint(100, win = owin(c(0, 100), c(0, 100)))	100 random points in a window
+Spatial Statistics	X <- ppp(Particles$X, Particles$Y, window = owin(c(0, imageSizeX), c(0, imageSizeY)))	A point pattern from an ImageJ particle analysis
+Spatial Statistics	summary(X)	The summary of a point pattern
+Spatial Statistics	nndist(X)	The nearest neighbour distances
+Spatial Statistics	pairdist(X)	The distances of all pairs
+Spatial Statistics	K <- Kest(X); plot(K)	Ripley's K function
+Spatial Statistics	plot(envelope(X, Lest, nsim = 39))	The L function with a simulation envelope
+Spatial Statistics	plot(density(X))	The kernel density of a point pattern
+Spatial Statistics	library(sf)	Loads sf (vector data)
+Spatial Statistics	v <- st_read("file.gpkg")	Reads a vector file (shapefile, GeoPackage, ...)
+Spatial Statistics	st_write(v, "file.gpkg")	Writes a vector file
+Spatial Statistics	st_area(v); st_buffer(v, 10)	Area and buffer of the geometries
+Spatial Statistics	library(terra)	Loads terra (raster data)
+Spatial Statistics	r <- rast("file.tif")	Reads a raster file
+Spatial Statistics	values(r)	The values of a raster
+Spatial Statistics	writeRaster(r, "out.tif")	Writes a raster file
+Spatial Statistics	Gest(X); Fest(X)	The nearest neighbour (G) and empty space (F) functions
+Spatial Statistics	clarkevans(X)	The Clark-Evans index of aggregation
+Spatial Statistics	quadratcount(X, 4, 4)	The counts of points in quadrats
+Spatial Statistics	quadrat.test(X, 4, 4)	Test of complete spatial randomness with quadrats
+Spatial Statistics	rThomas(10, 0.05, 5)	A clustered point pattern (Thomas process)
+Spatial Statistics	marks(X) <- runif(npoints(X))	Values (marks) of the points
+Spatial Statistics	st_crs(v); st_transform(v, 3857)	The coordinate system and a transformation
+Spatial Statistics	st_intersection(a, b)	The intersection of geometries
+Spatial Statistics	st_distance(a, b)	The distances of geometries
+Spatial Statistics	st_join(points, polygons)	A spatial join (the polygon of each point)
+Spatial Statistics	st_as_sf(df, coords = c("lon", "lat"), crs = 4326)	Points from a data frame with coordinates
+Spatial Statistics	plot(st_geometry(v))	Plots the geometries
+Spatial Statistics	crop(r, ext(0, 10, 0, 10))	Crops a raster to an extent
+Spatial Statistics	extract(r, points)	The raster values at points
+Spatial Statistics	terrain(r, "slope")	The slope of an elevation raster
+Spatial Statistics	aggregate(r, fact = 2)	A raster with a coarser resolution
+Spatial Statistics	focal(r, w = matrix(1, 3, 3), fun = mean)	A moving window (3 x 3 mean) of a raster
+Spatial Statistics	library(gstat); variogram(z ~ 1, data = pts)	The empirical variogram
+# ---- Image Analysis
+Image Analysis	img <- bio7_image()	The current ImageJ image as a matrix
+Image Analysis	bio7_show_image(img, "Title")	Shows a matrix as an ImageJ image
+Image Analysis	bio7_show_image(img, "Title", range = "auto")	Shows a matrix with an automatic display range
+Image Analysis	which(img == 5, arr.ind = TRUE)	The coordinates of the pixels with the value 5
+Image Analysis	img[img == 2] <- 0	Replaces the pixel values 2 with 0
+Image Analysis	img <- matrix(runif(1e6) * 2500, 1000, 1000)	A 1000 x 1000 image with random values
+Image Analysis	img <- matrix(1, 1000, 1000)	A 1000 x 1000 image filled with 1
+Image Analysis	img <- matrix(NaN, 1000, 1000)	A 1000 x 1000 image filled with NaN
+Image Analysis	ifelse(img < 100, img, NA)	Keeps the values below 100, else NA
+Image Analysis	storage.mode(img) <- "integer"	Converts the pixel values to integers
+Image Analysis	hist(img, breaks = 50)	The histogram of the pixel values
+Image Analysis	bio7_ij_run("Gaussian Blur...", "sigma=2")	Runs an ImageJ command on the current image
+Image Analysis	bio7_ij_macro('run("Blobs (25K)");')	Runs ImageJ macro code
+Image Analysis	bio7_results_table()	The ImageJ results table as a data frame
+Image Analysis	bio7_roi()	The selection (ROI) of the current image
+Image Analysis	dim(img)	The size of the image (rows, columns)
+Image Analysis	range(img); mean(img)	The range and mean of the pixel values
+Image Analysis	img[100:200, 50:150]	A region of the image
+Image Analysis	t(img)[, nrow(img):1]	Rotates the image by 90 degrees
+Image Analysis	img[nrow(img):1, ]	Flips the image vertically
+Image Analysis	(img - min(img)) / (max(img) - min(img)) * 255	Scales the values to 0..255
+Image Analysis	img > 128	A binary image with a threshold
+Image Analysis	sum(img > 128)	The number of pixels above a threshold
+Image Analysis	colMeans(img)	The mean profile along the columns
+Image Analysis	image(img, col = gray.colors(256), useRaster = TRUE)	Shows a matrix as an image in R
+Image Analysis	bio7_ij_run("Make Binary")	Converts the current image to binary
+Image Analysis	bio7_ij_run("Analyze Particles...", "display clear")	Analyzes the particles of a binary image
+Image Analysis	bio7_ij_run("Set Measurements...", "area mean centroid redirect=None decimal=3")	Sets the measurements of ImageJ
+Image Analysis	bio7_ij_run("Measure")	Measures the current selection
+Image Analysis	bio7_image("Blobs")	An image by its title
+# ---- Bio7 API
+Bio7 API	bio7_python("import numpy as np; a = np.arange(10)")	Runs Python code
+Bio7 API	bio7_to_python("x", x)	Sends a value to Python
+Bio7 API	bio7_browse("https://www.r-project.org")	Opens a page in the Bio7 browser
+Bio7 API	bio7_progress(i, n, "Computing")	Shows the progress of a loop
+Bio7 API	bio7_progress_end()	Ends the progress display
+Bio7 API	bio7_java_new("java.util.ArrayList")	Creates a Java object
+Bio7 API	bio7_java_source("MyPanel.java")	Compiles a Java file and returns its class
+Bio7 API	bio7_ij_macro_file("macro.ijm")	Runs an ImageJ macro file
+Bio7 API	t <- bio7_task("Bootstrap", total = 200); t$update(); t$done()	A task with a progress bar in the Progress view
+Bio7 API	bio7_java_ui(label)$setText("Bio7")	Calls the methods of a widget in the user interface thread
+Bio7 API	bio7_java_listen(button, "Selection", function(e) print("clicked"))	Calls an R function on an event of a widget
+Bio7 API	bio7_api()	Shows the overview of the Bio7 API for R
+Bio7 API	bio7_ij_macro("return getTitle();")	Runs ImageJ macro code and returns its value
+Bio7 API	bio7_ij_macro('newImage("Test", "8-bit noise", 256, 256, 1);')	Creates an image with ImageJ
+Bio7 API	bio7_show_image(array(runif(5 * 64 * 64), c(5, 64, 64)), "Stack")	Shows an array (slices, height, width) as a stack
+Bio7 API	bio7_show_image(img > 128, "Mask")	Shows a logical matrix as a binary image
+Bio7 API	xy <- bio7_roi()	The coordinates of the current selection
+Bio7 API	rt <- bio7_results_table(); summary(rt)	The ImageJ results table as a data frame
+Bio7 API	for (i in 1:100) bio7_progress(i, 100, "Computing")⏎bio7_progress_end()	A loop with a progress display
+Bio7 API	bio7_python("import numpy as np; a = np.arange(10)")⏎bio7_python("print(a.mean())")	Runs Python code from R
+Bio7 API	bio7_to_python("df", iris)	Sends a data frame to Python (pandas)
+Bio7 API	bio7_browse("file:///path/to/page.html")	Opens a local HTML file in the Bio7 browser
+Bio7 API	rnd <- bio7_java_new("java.util.Random"); rnd$nextGaussian()	Calls the methods of a Java object
+Bio7 API	id <- bio7_java_listen(button, "Selection", function(e) print(e$text))⏎bio7_java_unlisten(id)	Listens to a widget event and stops listening
+Bio7 API	bio7_plot3d(bio7_scatter3d(iris[, 1:3], values = iris[, 4]), title = "Iris")	A 3D scatter plot
+Bio7 API	bio7_plot3d(bio7_surface3d(1:nrow(volcano), 1:ncol(volcano), volcano), colorbar = "z")	A 3D surface of a matrix
+Bio7 API	bio7_plot3d(bio7_histogram3d(list(a = rnorm(500), b = rnorm(500, 1))))	3D histograms of groups
+Bio7 API	bio7_plot3d(bio7_boxplot3d(split(iris$Sepal.Length, iris$Species)))	3D box plots of groups
+Bio7 API	bio7_plot3d(bio7_bars3d(1:5, 1:5, matrix(runif(25), 5)))	3D bars of a matrix
+Bio7 API	bio7_plot3d(bio7_pie3d(c(a = 3, b = 5, c = 2)))	A 3D pie chart
+Bio7 API	rec <- bio7_plot3d_recorder(speed = 10); for (t in 1:30) bio7_plot3d(bio7_scatter3d(matrix(runif(150), 50)), record = rec, show = FALSE); bio7_plot3d_export(rec, file.path(tempdir(), "animation.html"))	Records 3D plots and exports them as an animation (HTML)
+Bio7 API	bio7_plot3d_clear()	Clears the 3D view

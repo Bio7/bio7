@@ -279,6 +279,19 @@ public class PythonShellView extends ViewPart {
 
 	/* ---------------- Evaluation ---------------- */
 
+	/** Sets code into the input of the Python-Shell (e.g., a recipe of the Python Snippets view). */
+	public void setCode(String code) {
+		input.setText(code);
+		input.setCaretOffset(code.length());
+		input.setFocus();
+	}
+
+	/** Evaluates code as if it was typed into the input (e.g., a recipe of the Python Snippets view). */
+	public void evaluate(String code) {
+		setCode(code);
+		evaluate();
+	}
+
 	private void evaluate() {
 		String code = input.getText();
 		if (code.isBlank()) {

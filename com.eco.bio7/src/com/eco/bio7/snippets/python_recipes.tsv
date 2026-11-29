@@ -1,0 +1,531 @@
+# The Python recipes of the Python Snippets view and of the reference card.
+# A line: category <TAB> command <TAB> description. Lines with # are comments.
+# A ⏎ in a command is a line break (e.g., the lines of a loop with their indentation).
+# Own recipes: ~/.bio7/snippets/python_recipes.tsv (same format, added to these).
+# ---- Variables
+Variables	dir()	The names of the current namespace
+Variables	globals().keys()	The names of the global variables
+Variables	type(x)	The type of an object
+Variables	isinstance(x, list)	Whether an object has a type
+Variables	"x" in globals()	Whether a variable exists
+Variables	del x	Deletes a variable
+Variables	help(len)	The help of a function
+Variables	print(x.__doc__)	The documentation string of an object
+Variables	dir(x)	The attributes and methods of an object
+Variables	import os; os.getcwd()	The working directory
+Variables	os.chdir(os.path.expanduser("~/data"))	Sets the working directory
+Variables	os.listdir(".")	The files of the working directory
+Variables	import sys; sys.version	The version of Python
+Variables	sys.getsizeof(x)	The memory used by an object (bytes, without contents)
+Variables	import gc; gc.collect()	Runs the garbage collection
+Variables	locals()	The local variables
+Variables	vars(obj)	The attributes of an object as a dictionary
+Variables	callable(f)	Whether an object can be called
+Variables	hasattr(obj, "shape"); getattr(obj, "shape", None)	Whether an object has an attribute, reading it
+Variables	float("3.14"); int("42"); str(42)	Converts between numbers and text
+Variables	id(x)	The identity of an object
+Variables	import importlib.metadata as md; md.version("numpy")	The version of a package
+Variables	import numpy; numpy.__file__	Where a module is installed
+Variables	import time; t0 = time.perf_counter()	Starts a time measurement (time.perf_counter() - t0)
+Variables	import timeit; timeit.timeit("sum(range(1000))", number=1000)	The time a statement takes
+Variables	os.environ.get("HOME")	An environment variable
+Variables	import inspect; print(inspect.getsource(f))	The source code of a function
+Variables	import inspect; inspect.signature(f)	The parameters of a function
+# ---- NumPy Arrays
+NumPy Arrays	import numpy as np	Imports numpy
+NumPy Arrays	np.array([1, 5, 3, 8])	An array from a list
+NumPy Arrays	np.array([[1, 2, 3], [4, 5, 6]])	A 2D array from nested lists
+NumPy Arrays	np.array([1, 2, 3], dtype=np.float32)	An array with a data type
+NumPy Arrays	np.arange(10)	The integers 0 to 9
+NumPy Arrays	np.arange(0, 1, 0.1)	A sequence with a step (end exclusive)
+NumPy Arrays	np.linspace(0, 100, 5)	A sequence with a number of values (end inclusive)
+NumPy Arrays	np.logspace(0, 3, 4)	A logarithmic sequence (1, 10, 100, 1000)
+NumPy Arrays	np.zeros(10)	An array of zeros
+NumPy Arrays	np.zeros((3, 4))	A 2D array of zeros (3 rows, 4 columns)
+NumPy Arrays	np.ones((3, 3))	An array of ones
+NumPy Arrays	np.full((3, 3), 7)	An array filled with a value
+NumPy Arrays	np.empty((3, 3))	An uninitialized array (fast, values undefined)
+NumPy Arrays	np.zeros_like(a); np.ones_like(a)	An array with the shape and type of another one
+NumPy Arrays	np.eye(3)	The identity matrix
+NumPy Arrays	np.diag([1, 2, 3])	A diagonal matrix
+NumPy Arrays	np.tile([1, 2], 3)	Repeats an array (1, 2, 1, 2, 1, 2)
+NumPy Arrays	np.repeat([1, 2], 3)	Repeats each value (1, 1, 1, 2, 2, 2)
+NumPy Arrays	rng = np.random.default_rng(42); rng.random(5)	Uniform random numbers 0..1
+NumPy Arrays	rng.normal(0, 1, (3, 3))	A 3 x 3 array of normal random numbers
+NumPy Arrays	rng.integers(1, 7, 10)	Random integers (dice)
+NumPy Arrays	np.arange(12).reshape(3, 4)	A 2D array from a sequence
+NumPy Arrays	np.arange(24).reshape(2, 3, 4)	A 3D array
+NumPy Arrays	np.fromfunction(lambda i, j: (i + 1) * (j + 1), (9, 9))	An array from a function of the indices (multiplication table)
+NumPy Arrays	X, Y = np.meshgrid(np.arange(3), np.arange(2))	The coordinate grids of two axes
+NumPy Arrays	np.mgrid[0:3, 0:2]	Coordinate grids with slices
+NumPy Arrays	np.column_stack([x, y]); np.vstack([x, y])	A 2D array from 1D arrays as columns or rows
+NumPy Arrays	np.stack([a, a], axis=0)	Stacks arrays along a new axis
+NumPy Arrays	np.asarray(df)	An array from a data frame or list (without a copy if possible)
+NumPy Arrays	np.genfromtxt("data.csv", delimiter=",", skip_header=1)	An array from a CSV file (missing values as nan)
+NumPy Arrays	a.shape; a.ndim; a.size; a.dtype	The shape, dimensions, number of values and data type
+NumPy Arrays	a.astype(np.int32)	Converts the data type
+NumPy Arrays	a.reshape(-1)	A flat array (also a.ravel())
+NumPy Arrays	a[np.newaxis, :]; a[:, np.newaxis]	Adds an axis (row or column vector)
+NumPy Arrays	a.T	The transpose
+NumPy Arrays	a[-1]; a[::2]; a[1:-1]	The last value, every 2nd value, without the first and last
+NumPy Arrays	a[[0, 2, 3]]	The values at the given indices
+NumPy Arrays	a.copy()	A copy (slices are views of the same data)
+NumPy Arrays	np.append(a, 99); np.insert(a, 2, 99); np.delete(a, 1)	Appends, inserts and removes values (new arrays)
+NumPy Arrays	np.split(np.arange(9), 3)	Splits an array into parts
+NumPy Arrays	a.tolist()	An array as a list
+# ---- Data
+Data	x = [32.82, 8.76, 12.03, 18.43, 38.61, 27.48]	A list of values
+Data	y = [84.35, 87.56, 12.34, 11.41, 12.68, 26.52]	A list of values
+Data	import numpy as np; a = np.array(x)	A numpy array from a list
+Data	x[3]	The 4th value (indices start with 0)
+Data	x[0:4]	The values 1 to 4 (slice)
+Data	x[-1]	The last value
+Data	x[::-1]	The values reversed
+Data	[v for v in x if v >= 20]	The values which match a condition (list comprehension)
+Data	a[(a > 10) & (a < 30)]	The values of an array which match both conditions
+Data	[2, 3, 4] * 2	Repeats a list
+Data	list(range(1, 11, 2))	A regular sequence (from, to exclusive, step)
+Data	d = {"name": "a", "values": [1, 2, 3]}	A dictionary with named elements
+Data	d["values"]	An element of a dictionary by its key
+Data	t = (1, 2, 3)	A tuple (unchangeable sequence)
+Data	s = set(x)	A set (the values without duplicates)
+Data	import pandas as pd; df = pd.DataFrame({"x": x, "y": y})	A data frame from lists
+Data	df.head()	The first rows of a data frame
+Data	df.shape	The number of rows and columns
+Data	df.iloc[0]	The 1st row of a data frame
+Data	df["x"]	A column by its name
+Data	df.loc[df["x"] > df["x"].mean()]	The rows which match a condition
+Data	df.query("x > 10 and y < 30")	The rows which match an expression
+Data	df.sort_values("x")	The rows sorted by a column
+Data	df["z"] = df["x"] * 2	Adds a column
+Data	pd.concat([df, df2])	Adds the rows of another data frame
+Data	pd.merge(df1, df2, on="id")	Joins two data frames by a column
+Data	df.groupby("group")["x"].mean()	Summarizes a column by groups
+Data	df.describe()	The summary statistics of the columns
+Data	list(map(lambda v: v ** 2 / 5, x))	Applies a function to each element
+Data	def f(x): return x ** 2	Defines a function
+Data	from collections import Counter; Counter(x)	The counts of the values
+Data	len(x)	The length of a sequence
+Data	sorted(x, reverse=True)	Sorts a list
+Data	df.dropna()	Removes the rows with missing values
+Data	df.isna()	Whether the values are missing
+Data	np.where(a < 20)	The indices of the TRUE values
+Data	rng = np.random.default_rng(42)	A random generator (reproducible with a seed)
+Data	rng.uniform(0, 100, 100)	100 uniform random numbers between 0 and 100
+Data	rng.choice(np.arange(1, 11), 4, replace=False)	A random sample without replacement
+Data	df = pd.read_csv("data.csv")	Reads a CSV file
+Data	df.to_csv("data.csv", index=False)	Writes a CSV file
+Data	import pickle; pickle.dump(x, open("x.pkl", "wb"))	Saves an object
+Data	x.append(5); x.extend([6, 7])	Adds values to a list
+Data	x.insert(0, 1); x.pop(); x.remove(8.76)	Inserts and removes values of a list
+Data	x.index(12.03); x.count(12.03)	The position and count of a value
+Data	list(zip(x, y))	Pairs of values of two lists
+Data	for i, v in enumerate(x): print(i, v)	The index and value of each element
+Data	dict(zip(["a", "b"], [1, 2]))	A dictionary from keys and values
+Data	d.get("missing", 0)	A value of a dictionary with a default
+Data	d.items(); d.keys(); d.values()	The entries, keys and values of a dictionary
+Data	{k: v for k, v in d.items() if v}	A dictionary comprehension
+Data	from collections import defaultdict; groups = defaultdict(list)	A dictionary with a default value
+Data	sorted(d.items(), key=lambda kv: kv[1], reverse=True)	A dictionary sorted by its values
+Data	a, b = b, a	Swaps two variables
+Data	first, *rest = x	Unpacks a list
+Data	import copy; copy.deepcopy(d)	A deep copy of an object
+Data	any(v > 30 for v in x); all(v > 0 for v in x)	Whether any or all values match
+Data	np.unique(a, return_counts=True)	The unique values and their counts
+Data	np.sort(a)[::-1][:3]	The 3 largest values
+Data	np.argsort(a)	The indices which sort an array
+Data	np.isin(a, [8.76, 1])	Whether values occur in an array
+Data	np.digitize(a, [10, 20, 40])	Classifies numbers into intervals
+Data	pd.cut(df["x"], bins=[0, 10, 20, 40])	Classifies a column into intervals
+Data	df.columns; df.rename(columns={"x": "a"})	The column names, renaming columns
+Data	df.assign(ratio=df["x"] / df["y"])	Adds a computed column
+Data	df["x"].fillna(df["x"].mean())	Replaces missing values with the mean
+Data	df.drop(columns=["z"])	Removes a column
+Data	df.drop_duplicates()	Removes duplicate rows
+Data	df["g"].value_counts()	The counts of the values of a column
+Data	df.pivot_table(values="x", index="g", aggfunc="mean")	A pivot table
+Data	df.melt(id_vars="id", value_vars=["x", "y"])	Converts a data frame from wide to long
+Data	df.apply(np.sqrt)	Applies a function to each column
+Data	df["g"] = df["g"].astype("category")	A categorical column
+Data	pd.crosstab(df["a"], df["b"])	A contingency table
+Data	df.info()	The columns, types and missing values
+Data	df.to_numpy()	The values as a numpy array
+# ---- Control Flow
+Control Flow	if x > 10:⏎    print("big")⏎elif x > 5:⏎    print("medium")⏎else:⏎    print("small")	if, elif, else
+Control Flow	label = "big" if x > 10 else "small"	A conditional expression
+Control Flow	for i in range(10):⏎    print(i)	A for loop over numbers
+Control Flow	for v in values:⏎    print(v)	A for loop over the values of a list
+Control Flow	for i, v in enumerate(values):⏎    print(i, v)	A for loop with the index
+Control Flow	for a, b in zip(xs, ys):⏎    print(a, b)	A for loop over two lists together
+Control Flow	for key, value in d.items():⏎    print(key, value)	A for loop over a dictionary
+Control Flow	for column in df.columns:⏎    print(df[column].describe())	A for loop over the columns of a data frame
+Control Flow	result = []⏎for i in range(10):⏎    result.append(i ** 2)	A for loop which fills a list
+Control Flow	for i in range(3):⏎    for j in range(3):⏎        print(i, j)	Nested loops
+Control Flow	i = 0⏎while i < 10:⏎    i += 1	A while loop
+Control Flow	while True:⏎    v = rng.random()⏎    if v > 0.9:⏎        break	An endless loop with break
+Control Flow	for i in range(10):⏎    if i % 2 == 0:⏎        continue⏎    print(i)	Skips to the next iteration (continue)
+Control Flow	for v in values:⏎    if v < 0:⏎        break⏎else:⏎    print("no negative value")	A loop with else (runs if there was no break)
+Control Flow	match command:⏎    case "start":⏎        print("starting")⏎    case "stop" | "quit":⏎        print("stopping")⏎    case _:⏎        print("unknown")	Chooses by a value (match, Python 3.10+)
+Control Flow	def f(x, n=2):⏎    return x ** n	A function with a default argument
+Control Flow	def f(*args, **kwargs):⏎    return len(args), kwargs	A function with any arguments
+Control Flow	def f(x):⏎    """Returns the square root (None for negative values)."""⏎    if x < 0:⏎        return None⏎    return x ** 0.5	A function with a docstring and an early return
+Control Flow	def fact(n):⏎    return 1 if n <= 1 else n * fact(n - 1)	A recursive function
+Control Flow	square = lambda v: v ** 2	A short anonymous function
+Control Flow	try:⏎    v = 1 / 0⏎except ZeroDivisionError as e:⏎    print("Error:", e)⏎    v = None⏎finally:⏎    print("done")	Catches an error
+Control Flow	raise ValueError("Invalid value")	Raises an error
+Control Flow	import warnings⏎warnings.warn("Check the values")	Issues a warning
+Control Flow	assert len(values) > 0, "Empty list"	Checks a condition
+Control Flow	with open("file.txt") as f:⏎    text = f.read()	Closes a resource at the end (context manager)
+Control Flow	[v ** 2 for v in values if v > 10]	A list comprehension with a condition
+Control Flow	def countdown(n):⏎    while n > 0:⏎        yield n⏎        n -= 1	A generator function
+Control Flow	from functools import lru_cache⏎⏎@lru_cache⏎def fib(n):⏎    return n if n < 2 else fib(n - 1) + fib(n - 2)	Caches the results of a function (decorator)
+Control Flow	class Point:⏎    def __init__(self, x, y):⏎        self.x, self.y = x, y⏎⏎    def norm(self):⏎        return (self.x ** 2 + self.y ** 2) ** 0.5	A class with a method
+Control Flow	from dataclasses import dataclass⏎⏎@dataclass⏎class Sample:⏎    name: str⏎    value: float = 0.0	A data class
+# ---- Strings
+Strings	"-".join(["a", "b"])	Joins texts with a separator
+Strings	f"{pi:.2f} units"	Formats numbers in a text (f-string)
+Strings	f"{1234567.891:,.2f}"	A number with thousands separators
+Strings	f"{7:03d}"	A number with leading zeros
+Strings	len("Bio7")	The number of characters
+Strings	s.upper(); s.lower(); s.title()	Upper, lower and title case
+Strings	s[0:4]	A part of a text
+Strings	"a,b,c".split(",")	Splits a text
+Strings	"  text  ".strip()	Removes leading and trailing spaces
+Strings	s.replace("a", "A")	Replaces a text
+Strings	s.startswith("B"); s.endswith(".csv")	Whether a text starts or ends with a text
+Strings	"bio" in s; s.find("bio")	Whether a text contains a text, its position
+Strings	import re; re.search(r"[0-9]+", s)	The first match of a regular expression
+Strings	re.findall(r"[0-9]+", s)	All matches of a regular expression
+Strings	re.sub(r"\s+", " ", s)	Replaces with a regular expression
+Strings	s[::-1]	The text reversed
+Strings	s.isdigit(); s.isalpha()	Whether a text has only digits or letters
+Strings	s.encode("utf-8"); b.decode("utf-8")	Text to bytes and back
+# ---- Math
+Math	x + y; x - y; x * y; x / y	The arithmetic operators (element-wise for arrays)
+Math	x ** 2	Exponentiation
+Math	x % 3	Modulo (remainder of the division)
+Math	x // 3	Integer division
+Math	import math; math.sqrt(x)	The square root of a number
+Math	np.sqrt(a)	The square root of the values of an array
+Math	np.cbrt(a)	The cube root
+Math	np.exp(a)	The exponential function
+Math	np.log(a)	The natural logarithm
+Math	np.log2(a); np.log10(a)	The binary and decimal logarithm
+Math	math.log(x, 2)	The logarithm to a base
+Math	np.sin(a); np.cos(a); np.tan(a)	The trigonometric functions (radians)
+Math	np.arcsin(a); np.arccos(a); np.arctan(a)	The inverse trigonometric functions
+Math	np.arctan2(y, x)	The angle of the point (x, y)
+Math	round(x, 2)	Rounds to decimal places
+Math	np.round(a, 2)	Rounds the values of an array
+Math	math.trunc(x)	Truncates toward 0
+Math	math.ceil(x); math.floor(x)	Rounds up or down to integers
+Math	abs(x)	The absolute value
+Math	math.pi; math.e	The numbers pi and e
+Math	sum(x); math.prod(x)	The sum and product of the values
+Math	np.cumsum(a); np.cumprod(a)	The cumulative sums and products
+Math	max(x); min(x)	The maximum and minimum
+Math	np.diff(a)	The differences of consecutive values
+Math	sum(i ** 2 for i in range(1, 6))	The sum of a series (here 1² + ... + 5²)
+Math	math.factorial(5); math.comb(5, 2)	Factorial and binomial coefficient
+Math	import sympy as sp; t = sp.symbols("t"); sp.diff(t**2 + 5*t, t)	The symbolic derivative of an expression
+Math	from scipy import integrate; integrate.quad(lambda t: t ** 2, -1.96, 1.96)	Numerical integration
+Math	from scipy import optimize; optimize.minimize_scalar(lambda t: (t - 2) ** 2, bounds=(0, 5))	The minimum of a function in an interval
+Math	optimize.brentq(lambda t: t ** 2 - 2, 0, 2)	The root of a function in an interval
+Math	np.fft.fft(a)	The fast Fourier transform
+Math	np.fft.ifft(np.fft.fft(a))	The inverse Fourier transform
+Math	divmod(17, 5)	The integer division and remainder
+Math	math.isclose(0.1 + 0.2, 0.3)	Compares numbers with a tolerance
+Math	math.hypot(3, 4)	The length of a vector (3, 4)
+Math	math.gcd(12, 18); math.lcm(4, 6)	Greatest common divisor and least common multiple
+Math	math.inf; math.nan; math.isnan(x)	Infinity, NaN and the test for NaN
+Math	np.sign(a)	The sign of the values
+Math	np.linalg.norm(a)	The Euclidean norm of a vector
+Math	np.dot(x, y)	The dot product of two vectors
+Math	np.clip(a, 0, 20)	Limits the values to an interval
+Math	np.interp(15, x, y)	Linear interpolation
+Math	np.polyfit(x, y, 2)	Fits a polynomial (degree 2)
+Math	np.polyval([1, 0, -2], 3)	Evaluates a polynomial
+Math	np.roots([1, 0, -2])	The roots of a polynomial (here x² - 2)
+Math	np.convolve(a, np.ones(3) / 3, mode="valid")	A moving average (convolution)
+Math	np.gradient(a)	The numerical derivative
+Math	np.trapezoid(y, x)	The integral of sampled values (trapezoidal rule)
+Math	optimize.minimize(lambda p: ((p - [2, 3]) ** 2).sum(), [1, 1])	The minimum of a function of several variables
+Math	optimize.curve_fit(lambda t, a, b: a * np.exp(b * t), x, y)	Fits a nonlinear model
+Math	from scipy.integrate import solve_ivp; solve_ivp(lambda t, n: 0.3 * n, (0, 10), [1])	Solves a differential equation
+Math	from fractions import Fraction; Fraction(1, 3) + Fraction(1, 6)	Exact fractions
+Math	from decimal import Decimal; Decimal("0.1") + Decimal("0.2")	Exact decimal numbers
+# ---- Statistics
+Statistics	import statistics as st; st.mean(x)	The mean (standard library)
+Statistics	np.mean(a)	The mean of an array
+Statistics	np.median(a)	The median
+Statistics	np.ptp(a); (a.min(), a.max())	The range and the minimum and maximum
+Statistics	np.var(a, ddof=1)	The sample variance
+Statistics	np.std(a, ddof=1)	The sample standard deviation
+Statistics	np.quantile(a, [0.25, 0.75])	Sample quantiles
+Statistics	from scipy import stats; stats.describe(a)	The summary statistics
+Statistics	stats.zscore(a)	Centers and scales the values (z-scores)
+Statistics	np.cov(x, y)	The covariance matrix
+Statistics	np.corrcoef(x, y)	The correlation (Pearson)
+Statistics	stats.spearmanr(x, y)	The rank correlation (Spearman) with a test
+Statistics	rng.normal(0, 1, 100)	Normal random numbers
+Statistics	stats.norm.pdf(a); stats.norm.cdf(a); stats.norm.ppf(0.975)	Density, distribution and quantile of the normal distribution
+Statistics	stats.ttest_1samp(a, 0)	One sample t-test
+Statistics	stats.ttest_ind(x, y, equal_var=False)	Two sample t-test (Welch)
+Statistics	stats.ttest_rel(x, y)	Paired t-test
+Statistics	stats.mannwhitneyu(x, y)	Mann-Whitney (Wilcoxon rank sum) test
+Statistics	stats.kruskal(x, y, z)	Kruskal-Wallis test
+Statistics	stats.shapiro(a)	Shapiro-Wilk test of normality
+Statistics	stats.kstest(a, "norm", args=(a.mean(), a.std()))	Kolmogorov-Smirnov test against a distribution
+Statistics	stats.bartlett(x, y, z)	Bartlett's test of the homogeneity of variances
+Statistics	stats.chi2_contingency(table)	Chi-squared test of a contingency table
+Statistics	stats.fisher_exact([[8, 2], [1, 5]])	Fisher's exact test of a 2 x 2 table
+Statistics	stats.pearsonr(x, y)	Test of a correlation (Pearson)
+Statistics	stats.f_oneway(x, y, z)	One-way analysis of variance
+Statistics	stats.tukey_hsd(x, y, z)	Tukey's pairwise comparisons
+Statistics	res = stats.linregress(x, y)	A linear regression (slope, intercept, r, p)
+Statistics	import statsmodels.formula.api as smf; fit = smf.ols("y ~ x", data=df).fit()	A linear model with a formula
+Statistics	fit.summary()	The coefficients, R² and tests of a linear model
+Statistics	fit.predict(pd.DataFrame({"x": [20]}))	Predictions of a model
+Statistics	from scipy.cluster.hierarchy import linkage; linkage(data, "ward")	Hierarchical cluster analysis
+Statistics	from sklearn.cluster import KMeans; KMeans(3, n_init="auto").fit(data)	k-means clustering
+Statistics	from sklearn.decomposition import PCA; PCA(2).fit_transform(data)	Principal component analysis
+Statistics	from sklearn.manifold import MDS; MDS(2).fit_transform(data)	Multidimensional scaling
+Statistics	from sklearn.tree import DecisionTreeClassifier; DecisionTreeClassifier().fit(X, labels)	A classification tree
+Statistics	np.average(a, weights=w)	The weighted mean
+Statistics	stats.median_abs_deviation(a)	The median absolute deviation
+Statistics	stats.iqr(a)	The interquartile range
+Statistics	stats.sem(a)	The standard error of the mean
+Statistics	stats.t.interval(0.95, len(a) - 1, loc=a.mean(), scale=stats.sem(a))	The 95% confidence interval of the mean
+Statistics	df[["x", "y", "z"]].corr()	The correlation matrix
+Statistics	st.mode([1, 2, 2, 3])	The most frequent value
+Statistics	rng.binomial(5, 0.3, 10); rng.poisson(3, 10)	Binomial and Poisson random numbers
+Statistics	stats.binom.pmf(2, 5, 0.3); stats.poisson.cdf(2, 3)	Binomial and Poisson probabilities
+Statistics	stats.binomtest(7, 20, p=0.5)	Exact binomial test
+Statistics	stats.levene(x, y, z)	Levene's test of the homogeneity of variances
+Statistics	stats.wilcoxon(x, y)	Wilcoxon signed-rank test (paired)
+Statistics	stats.friedmanchisquare(x, y, z)	Friedman test
+Statistics	stats.kendalltau(x, y)	Kendall's rank correlation
+Statistics	from statsmodels.stats.multitest import multipletests; multipletests(p, method="fdr_bh")	Adjusts p-values for multiple tests
+Statistics	smf.ols("y ~ x + I(x**2)", data=df).fit()	A polynomial regression
+Statistics	smf.ols("y ~ x1 * x2", data=df).fit()	A linear model with an interaction
+Statistics	smf.ols("x ~ C(g)", data=df).fit()	A linear model with a categorical variable
+Statistics	import statsmodels.api as sm; sm.stats.anova_lm(fit)	The ANOVA table of a model
+Statistics	fit.aic; fit.bic	The information criteria of a model
+Statistics	fit.params; fit.conf_int()	The coefficients and their confidence intervals
+Statistics	fit.resid; fit.fittedvalues	The residuals and fitted values
+Statistics	smf.glm("count ~ x", data=df, family=sm.families.Poisson()).fit()	A Poisson regression
+Statistics	smf.logit("success ~ x", data=df).fit()	A logistic regression
+Statistics	from statsmodels.nonparametric.smoothers_lowess import lowess; lowess(y, x)	A local regression (smoothing)
+Statistics	from scipy.cluster.hierarchy import fcluster; fcluster(Z, 3, "maxclust")	The clusters of a hierarchical clustering
+Statistics	from sklearn.preprocessing import StandardScaler; StandardScaler().fit_transform(data)	Standardizes the columns
+Statistics	from sklearn.model_selection import train_test_split; train_test_split(X, labels, test_size=0.3)	Splits data into training and test data
+Statistics	from sklearn.ensemble import RandomForestClassifier; RandomForestClassifier().fit(X, labels)	A random forest
+Statistics	from sklearn.metrics import accuracy_score; accuracy_score(labels, predicted)	The accuracy of a classification
+Statistics	pd.Series(a).rolling(7).mean()	A moving average
+Statistics	pd.Series(a).autocorr(1)	The autocorrelation
+Statistics	stats.bootstrap((a,), np.mean, n_resamples=1000)	A bootstrap of the mean
+# ---- Matrix
+Matrix	m1 = np.array([[29, 53, 33], [26, 61, 21], [58, 54, 46]])	A 3 x 3 matrix
+Matrix	m2 = np.array([[26, 83, 23], [56, 13, 29], [58, 54, 16]])	A 3 x 3 matrix
+Matrix	m1 * m2	Element-wise product
+Matrix	m1 @ m2	Matrix product
+Matrix	np.outer(m1, m2)	Outer product
+Matrix	m1.T	The transpose
+Matrix	np.diag(m1)	The diagonal (or a diagonal matrix from a vector)
+Matrix	np.linalg.det(m1)	The determinant
+Matrix	np.linalg.inv(m1)	The inverse
+Matrix	np.linalg.solve(m1, [10, 6, 4])	Solves the linear system m1 @ x = b
+Matrix	np.linalg.eig(m1)	Eigenvalues and eigenvectors
+Matrix	np.linalg.svd(m1)	Singular value decomposition
+Matrix	np.linalg.cholesky(m1.T @ m1)	Cholesky decomposition (of a positive-definite matrix)
+Matrix	np.linalg.qr(m1)	QR decomposition
+Matrix	m1.sum(axis=1); m1.sum(axis=0)	The row and column sums
+Matrix	m1.mean(axis=1); m1.mean(axis=0)	The row and column means
+Matrix	np.hstack([m1, m2]); np.vstack([m1, m2])	Combines matrices by columns or rows
+Matrix	m1.shape	The dimensions
+Matrix	np.zeros((3, 3)); np.ones((3, 3))	Matrices of zeros and ones
+Matrix	np.eye(3)	The identity matrix
+Matrix	m1[1, :]; m1[:, 2]	A row and a column
+Matrix	m1[m1 > 40]	The values which match a condition
+Matrix	m1[np.triu_indices(3, 1)]	The values above the diagonal
+Matrix	np.trace(m1)	The trace
+Matrix	np.unravel_index(m1.argmax(), m1.shape)	The row and column of the maximum
+Matrix	m1.max(axis=0)	The maximum of each column
+Matrix	m1 - m1.mean(axis=0)	Centers the columns (broadcasting)
+Matrix	np.kron(np.eye(2), m1)	The Kronecker product
+Matrix	np.fromfunction(lambda i, j: i + j, (3, 4))	A matrix from a function of the row and column
+Matrix	m1.flatten()	The values as a vector (row by row)
+Matrix	m1.reshape(-1, 1)	A column vector
+Matrix	np.arange(24).reshape(2, 3, 4)[:, :, 0]	A slice of a 3D array
+Matrix	np.linalg.pinv(m1)	The generalized (Moore-Penrose) inverse
+Matrix	np.linalg.norm(m1, "fro")	The Frobenius norm
+Matrix	np.linalg.cond(m1)	The condition number
+Matrix	np.linalg.matrix_rank(m1)	The rank
+Matrix	from scipy.spatial.distance import cdist; cdist(m1, m1)	The distance matrix of the rows
+Matrix	np.einsum("ij,jk->ik", m1, m2)	A matrix product with Einstein notation
+# ---- Dates and Times
+Dates and Times	from datetime import date, datetime, timedelta; date.today(); datetime.now()	The current date and time
+Dates and Times	date.fromisoformat("2026-11-29")	A date from a text
+Dates and Times	datetime.strptime("29.11.2026", "%d.%m.%Y")	A date with a format
+Dates and Times	datetime.now().strftime("%Y-%m-%d %H:%M")	A date as a formatted text
+Dates and Times	(date(2026, 12, 24) - date.today()).days	The difference of dates in days
+Dates and Times	date.today() + timedelta(days=30)	A date 30 days later
+Dates and Times	date.today().isocalendar()	The ISO year, week and weekday
+Dates and Times	date.today().timetuple().tm_yday	The day of the year
+Dates and Times	pd.date_range("2026-01-01", periods=12, freq="MS")	A sequence of dates (month starts)
+Dates and Times	pd.to_datetime(df["date"])	Converts a column to dates
+Dates and Times	df.set_index("date").resample("ME").mean()	Means by month (time series)
+Dates and Times	df["date"].dt.year; df["date"].dt.day_name()	The year and weekday of dates
+# ---- Plots
+Plots	import matplotlib.pyplot as plt; plt.scatter(x, y); plt.show()	A scatter plot
+Plots	plt.plot(x, y)	A line plot
+Plots	plt.hist(a, bins=20)	A histogram
+Plots	plt.boxplot([x, y, z])	Box plots
+Plots	plt.bar(["a", "b", "c"], [3, 5, 2])	A bar plot
+Plots	plt.xlabel("x"); plt.ylabel("y"); plt.title("Title")	Labels and title
+Plots	plt.legend(["a", "b"])	A legend
+Plots	fig, axes = plt.subplots(1, 2, figsize=(10, 4))	Two plots side by side
+Plots	ax.plot(x, y); ax.set(title="Title", xlabel="x")	A plot in an axes (object interface)
+Plots	plt.imshow(img, cmap="gray"); plt.colorbar()	Shows an image with a color bar
+Plots	plt.contour(X, Y, Z)	A contour plot
+Plots	ax = plt.figure().add_subplot(projection="3d"); ax.plot_surface(X, Y, Z)	A 3D surface
+Plots	X, Y = np.meshgrid(np.linspace(-3, 3, 50), np.linspace(-3, 3, 50))	A grid for surface and contour plots
+Plots	stats.probplot(a, plot=plt)	A normal Q-Q plot
+Plots	df.plot(x="x", y="y", kind="scatter")	A plot of a data frame (pandas)
+Plots	import seaborn as sns; sns.histplot(df, x="x", hue="g")	A histogram by groups (seaborn)
+Plots	sns.boxplot(df, x="g", y="x")	Box plots (seaborn)
+Plots	sns.regplot(df, x="x", y="y")	Points with a regression line (seaborn)
+Plots	sns.heatmap(df.corr(numeric_only=True), annot=True)	A heat map of the correlations
+Plots	sns.pairplot(df, hue="g")	The scatter plots of all pairs of columns
+Plots	plt.savefig("plot.png", dpi=150, bbox_inches="tight")	Saves a plot as PNG
+Plots	plt.savefig("plot.pdf")	Saves a plot as PDF
+# ---- Files and I/O
+Files and I/O	from pathlib import Path; Path("data.csv").exists()	Whether a file exists
+Files and I/O	sorted(Path("~/data").expanduser().glob("*.csv"))	The CSV files of a folder
+Files and I/O	Path("results").mkdir(exist_ok=True)	Creates a folder
+Files and I/O	Path("results") / "out.csv"	A path from parts
+Files and I/O	p.name; p.stem; p.suffix; p.parent	The parts of a path
+Files and I/O	Path("file.txt").read_text()	The text of a file
+Files and I/O	Path("file.txt").write_text("a\nb\n")	Writes a text file
+Files and I/O	with open("file.txt") as f: lines = f.read().splitlines()	The lines of a text file
+Files and I/O	import csv; rows = list(csv.reader(open("data.csv")))	Reads a CSV file without pandas
+Files and I/O	pd.read_csv("data.txt", sep="\t")	Reads a table with tabs
+Files and I/O	pd.read_csv("data.csv", sep=";", decimal=",")	Reads a CSV with ; and decimal commas
+Files and I/O	pd.read_excel("data.xlsx", sheet_name=0)	Reads an Excel sheet
+Files and I/O	df.to_excel("data.xlsx", index=False)	Writes an Excel file
+Files and I/O	import json; data = json.loads(Path("data.json").read_text())	Reads a JSON file
+Files and I/O	Path("data.json").write_text(json.dumps(data, indent=2))	Writes a JSON file
+Files and I/O	np.save("a.npy", a); a = np.load("a.npy")	Saves and loads an array
+Files and I/O	np.loadtxt("data.txt"); np.savetxt("out.txt", a)	Reads and writes numbers as text
+Files and I/O	pd.concat(pd.read_csv(f) for f in Path(".").glob("*.csv"))	Reads all CSV files of the folder
+Files and I/O	import urllib.request; urllib.request.urlretrieve(url, "file.zip")	Downloads a file
+Files and I/O	import zipfile; zipfile.ZipFile("file.zip").extractall("out")	Unpacks a ZIP file
+Files and I/O	import shutil; shutil.copy("a.csv", "b.csv")	Copies a file
+Files and I/O	Path("old.csv").unlink()	Deletes a file
+Files and I/O	exec(open("script.py").read())	Runs a Python script
+# ---- Spatial Statistics
+Spatial Statistics	from scipy.spatial import KDTree; tree = KDTree(points)	A k-d tree of points (n x 2 array)
+Spatial Statistics	points = rng.uniform(0, 100, (100, 2))	100 random points in a 100 x 100 window
+Spatial Statistics	tree.query(points, k=2)[0][:, 1]	The nearest neighbour distances
+Spatial Statistics	from scipy.spatial.distance import pdist; pdist(points)	The distances of all pairs
+Spatial Statistics	from scipy.spatial import ConvexHull; ConvexHull(points)	The convex hull of points
+Spatial Statistics	from scipy.spatial import Voronoi; Voronoi(points)	The Voronoi diagram of points
+Spatial Statistics	stats.gaussian_kde(points.T)	The kernel density of points
+Spatial Statistics	import geopandas as gpd; v = gpd.read_file("file.gpkg")	Reads a vector file (shapefile, GeoPackage, ...)
+Spatial Statistics	v.to_file("file.gpkg")	Writes a vector file
+Spatial Statistics	v.area; v.buffer(10)	Area and buffer of the geometries
+Spatial Statistics	import rasterio; r = rasterio.open("file.tif"); band = r.read(1)	Reads the first band of a raster file
+Spatial Statistics	from scipy.spatial import Delaunay; Delaunay(points)	The Delaunay triangulation of points
+Spatial Statistics	tree.query_ball_point([50, 50], r=10)	The points within a distance
+Spatial Statistics	tree.query_pairs(5)	The pairs of points closer than a distance
+Spatial Statistics	d = tree.query(points, k=2)[0][:, 1]; d.mean() / (0.5 / np.sqrt(len(points) / 100 ** 2))	The Clark-Evans index of aggregation
+Spatial Statistics	np.histogram2d(points[:, 0], points[:, 1], bins=4)	The counts of points in quadrats
+Spatial Statistics	from shapely.geometry import Point, Polygon; Point(1, 1).within(Polygon([(0, 0), (2, 0), (2, 2)]))	Whether a point is in a polygon
+Spatial Statistics	v.crs; v.to_crs(3857)	The coordinate system and a transformation
+Spatial Statistics	gpd.overlay(a, b, how="intersection")	The intersection of layers
+Spatial Statistics	gpd.sjoin(points, polygons)	A spatial join (the polygon of each point)
+Spatial Statistics	gpd.GeoDataFrame(df, geometry=gpd.points_from_xy(df.lon, df.lat), crs=4326)	Points from a data frame with coordinates
+Spatial Statistics	v.plot()	Plots the geometries
+Spatial Statistics	from rasterio.mask import mask; mask(r, shapes, crop=True)	Crops a raster to geometries
+Spatial Statistics	list(r.sample([(x0, y0)]))	The raster values at points
+Spatial Statistics	ndimage.uniform_filter(band, 3)	A moving window (3 x 3 mean) of a raster
+Spatial Statistics	np.gradient(band)	The slopes of an elevation raster
+# ---- Image Analysis
+Image Analysis	import bio7; img = bio7.image()	The current ImageJ image as a numpy array
+Image Analysis	bio7.show_image(img, "Title")	Shows an array as an ImageJ image
+Image Analysis	bio7.show_image(img, "Title", display_range="auto")	Shows an array with an automatic display range
+Image Analysis	np.argwhere(img == 5)	The coordinates of the pixels with the value 5
+Image Analysis	img[img == 2] = 0	Replaces the pixel values 2 with 0
+Image Analysis	img = rng.uniform(0, 2500, (1000, 1000))	A 1000 x 1000 image with random values
+Image Analysis	img = np.ones((1000, 1000))	A 1000 x 1000 image filled with 1
+Image Analysis	img = np.full((1000, 1000), np.nan)	A 1000 x 1000 image filled with NaN
+Image Analysis	np.where(img < 100, img, np.nan)	Keeps the values below 100, else NaN
+Image Analysis	img.astype(np.int32)	Converts the pixel values to integers
+Image Analysis	np.histogram(img, bins=50)	The histogram of the pixel values
+Image Analysis	from scipy import ndimage; ndimage.gaussian_filter(img, 2)	A Gaussian filter
+Image Analysis	labels, n = ndimage.label(img > 100)	Labels the connected particles of a binary image
+Image Analysis	bio7.ij_run("Gaussian Blur...", "sigma=2")	Runs an ImageJ command on the current image
+Image Analysis	bio7.ij_macro('run("Blobs (25K)");')	Runs ImageJ macro code
+Image Analysis	bio7.results_table()	The ImageJ results table
+Image Analysis	bio7.roi()	The selection (ROI) of the current image
+Image Analysis	img.shape; img.dtype	The size and data type of the image
+Image Analysis	img.min(), img.max(), img.mean()	The range and mean of the pixel values
+Image Analysis	img[100:200, 50:150]	A region of the image
+Image Analysis	np.rot90(img)	Rotates the image by 90 degrees
+Image Analysis	np.flipud(img); np.fliplr(img)	Flips the image vertically or horizontally
+Image Analysis	((img - img.min()) / np.ptp(img) * 255).astype(np.uint8)	Scales the values to 0..255 (8-bit)
+Image Analysis	binary = img > 128	A binary image with a threshold
+Image Analysis	from skimage.filters import threshold_otsu; img > threshold_otsu(img)	A binary image with Otsu's threshold
+Image Analysis	np.count_nonzero(img > 128)	The number of pixels above a threshold
+Image Analysis	img.mean(axis=0)	The mean profile along the columns
+Image Analysis	ndimage.median_filter(img, 3)	A median filter
+Image Analysis	ndimage.sobel(img)	Edges (Sobel filter)
+Image Analysis	ndimage.binary_opening(binary, iterations=2)	Removes small objects of a binary image
+Image Analysis	ndimage.distance_transform_edt(binary)	The distance map of a binary image
+Image Analysis	ndimage.find_objects(labels)	The bounding boxes of the labeled particles
+Image Analysis	ndimage.sum_labels(np.ones_like(labels), labels, range(1, n + 1))	The areas of the labeled particles
+Image Analysis	ndimage.center_of_mass(img, labels, range(1, n + 1))	The centroids of the labeled particles
+Image Analysis	from skimage.measure import regionprops_table; regionprops_table(labels, img, properties=["area", "centroid", "mean_intensity"])	The measurements of the particles (scikit-image)
+Image Analysis	bio7.show_image(labels.astype(np.uint8), "Labels", display_range="auto")	Shows a label image
+Image Analysis	bio7.ij_run("Analyze Particles...", "display clear")	Analyzes the particles of a binary image with ImageJ
+Image Analysis	bio7.image("Blobs")	An image by its title
+# ---- Bio7 API
+Bio7 API	bio7.r("x <- rnorm(10)")	Runs R code
+Bio7 API	bio7.to_r("x", [1, 2, 3])	Sends a value to R
+Bio7 API	bio7.from_r("x")	Gets a value from R
+Bio7 API	bio7.show_html("<h1>Hello</h1>")	Shows HTML in the Bio7 browser
+Bio7 API	bio7.progress(i, n, "Computing")	Shows the progress of a loop
+Bio7 API	import matplotlib.pyplot as plt; plt.plot(x, y); plt.show()	A plot (shown in Bio7)
+Bio7 API	bio7.ij_macro_file("macro.ijm")	Runs an ImageJ macro file
+Bio7 API	t = bio7.task("Bootstrap", total=200); t.update(); t.close()	A task with a progress bar in the Progress view
+Bio7 API	bio7.java.type("java.lang.Math").sqrt(2.0)	Calls a static Java method
+Bio7 API	bio7.java.listen(button, "Selection", lambda e: print("clicked"))	Calls a Python function on an event of a widget
+Bio7 API	import bio7	Imports the Bio7 API (in the Bio7 Python)
+Bio7 API	help(bio7)	The overview of the Bio7 API for Python
+Bio7 API	bio7.ij_macro("return getTitle();")	Runs ImageJ macro code and returns its value
+Bio7 API	bio7.ij_macro('newImage("Test", "8-bit noise", 256, 256, 1);')	Creates an image with ImageJ
+Bio7 API	bio7.show_image(rng.random((5, 64, 64)).astype(np.float32), "Stack")	Shows an array (slices, height, width) as a stack
+Bio7 API	bio7.show_image((img > 128).astype(np.uint8) * 255, "Mask")	Shows a binary image
+Bio7 API	bio7.update_image(img, "Python")	Updates an image which is already shown (e.g., in a loop)
+Bio7 API	x, y = bio7.roi()	The coordinates of the current selection
+Bio7 API	df = bio7.results_table(); df.describe()	The ImageJ results table as a data frame
+Bio7 API	for i in range(100):⏎    bio7.progress(i + 1, 100, "Computing")	A loop with a progress display
+Bio7 API	for img in bio7.task("Segmentation", images):⏎    pass	Wraps an iterable with a progress bar
+Bio7 API	with bio7.task("Bootstrap", total=200) as t:⏎    for i in range(200):⏎        t.update()	A task with a progress bar in the Progress view
+Bio7 API	bio7.r("fit <- lm(dist ~ speed, data = cars)")⏎coef = bio7.from_r("coef(fit)")	Runs R code and gets the result
+Bio7 API	bio7.to_r("df", df)	Sends a data frame to R
+Bio7 API	bio7.show_html(fig)	Shows an interactive chart (plotly, altair, bokeh, folium) in the Bio7 browser
+Bio7 API	Random = bio7.java.type("java.util.Random"); Random().nextGaussian()	Uses a Java class
+Bio7 API	listener = bio7.java.listen(button, "Selection", lambda e: print(e["text"]))⏎bio7.java.unlisten(listener)	Listens to a widget event and stops listening
+Bio7 API	bio7.java.ui(label).setText("Bio7")	Calls the methods of a widget in the user interface thread
+Bio7 API	Panel = bio7.java.source("MyPanel.java")	Compiles a Java file and returns its class
+Bio7 API	import bio7, numpy as np; xyz = np.random.rand(100, 3); bio7.plot3d(bio7.scatter3d(xyz, values=xyz[:, 2]), colorbar="z")	A 3D scatter plot (colored by z)
+Bio7 API	import bio7, numpy as np; x = np.linspace(-3, 3, 50); bio7.plot3d(bio7.surface3d(x, x, lambda X, Y: np.sin(X) * np.cos(Y)), colorbar="z")	A 3D surface of a function
+Bio7 API	import bio7, numpy as np; bio7.plot3d(bio7.histogram3d([np.random.randn(500), np.random.randn(500) + 1], names=["a", "b"]))	3D histograms of groups
+Bio7 API	import bio7, numpy as np; bio7.plot3d(bio7.boxplot3d([np.random.randn(100) + m for m in (0, 1, 3)], names=["a", "b", "c"]))	3D box plots of groups
+Bio7 API	import bio7; bio7.plot3d(bio7.pie3d([3, 5, 2], labels=["a", "b", "c"]))	A 3D pie chart
+Bio7 API	import bio7, numpy as np; x = np.arange(5); bio7.plot3d(bio7.bars3d(x, x, np.random.rand(5, 5)))	3D bars of a grid
+Bio7 API	import bio7, numpy as np; x = np.linspace(-3, 3, 40); f = lambda X, Y: np.exp(-(X**2 + Y**2) / 2); bio7.plot3d(bio7.surface3d(x, x, f, alpha=0.8), bio7.contour3d(x, x, f, on_floor=True))	A surface with contour lines on the floor
+Bio7 API	import bio7, numpy as np; t = np.linspace(0, 6 * np.pi, 300); bio7.plot3d(bio7.line3d(np.cos(t), np.sin(t), t / 10))	A 3D line (helix)
+Bio7 API	import bio7, os, numpy as np; rec = bio7.plot3d_recorder(speed=10); [bio7.plot3d(bio7.scatter3d(np.random.rand(50, 3)), record=rec, show=False) for t in range(30)]; bio7.plot3d_export(rec, os.path.expanduser("~/bio7_animation.html"))	Records 3D plots and exports them as an animation (HTML in the home folder)
+Bio7 API	import bio7; bio7.plot3d_clear()	Clears the 3D view

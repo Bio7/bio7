@@ -7059,13 +7059,27 @@ public class Measurement3d {
 	 */
 	static void keep3dViewVisible(IWorkbenchWindow window, IWorkbenchPage page, IViewPart table) {
 		try {
-			MUIElement tableElement = sharedRef(table);
+			MUIElement tableElement = table == null ? null : sharedRef(table);
 			MUIElement spaceElement = sharedRef(page.findViewReference("com.eco.bio7.spatial"));
-			if (tableElement == null || spaceElement == null || tableElement.getParent() != spaceElement.getParent()
-					|| !((Object) spaceElement.getParent() instanceof MPartStack)) {
+			if (spaceElement == null || !((Object) spaceElement.getParent() instanceof MPartStack)) {
 				return;
 			}
 			MPartStack spaceStack = (MPartStack) (Object) spaceElement.getParent();
+			/*
+			 * The other views of the stack of the 3D view (e.g., the Bio7 table, the
+			 * snippets of Eclipse): moved to a stack below, else an empty view of the
+			 * stack (e.g., the snippets) would be shown instead of the 3D view or stay
+			 * as an empty panel when the 3D view is closed
+			 */
+			java.util.List<MUIElement> others = new java.util.ArrayList<>();
+			for (MUIElement e : spaceStack.getChildren()) {
+				if (e != spaceElement && e.isToBeRendered()) {
+					others.add(e);
+				}
+			}
+			if (others.isEmpty()) {
+				return;
+			}
 			EModelService modelService = window.getService(EModelService.class);
 			MPartStack stack = modelService.createModelElement(MPartStack.class);
 			stack.setElementId("com.eco.bio7.spatial.tableStack");
@@ -7074,11 +7088,13 @@ public class Measurement3d {
 					EModelService.BELOW, 0.35f);
 			@SuppressWarnings("unchecked")
 			MElementContainer<MUIElement> target = (MElementContainer<MUIElement>) (MElementContainer<?>) stack;
-			modelService.move(tableElement, target);
-			stack.setSelectedElement((org.eclipse.e4.ui.model.application.ui.basic.MStackElement) tableElement);
-			if (spaceStack.getSelectedElement() == null || spaceStack.getSelectedElement() == tableElement) {
-				spaceStack.setSelectedElement((org.eclipse.e4.ui.model.application.ui.basic.MStackElement) spaceElement);
+			for (MUIElement e : others) {
+				modelService.move(e, target);
 			}
+			/* The table selected in the new stack if it is one of the moved views */
+			MUIElement selected = tableElement != null && others.contains(tableElement) ? tableElement : others.get(0);
+			stack.setSelectedElement((org.eclipse.e4.ui.model.application.ui.basic.MStackElement) selected);
+			spaceStack.setSelectedElement((org.eclipse.e4.ui.model.application.ui.basic.MStackElement) spaceElement);
 		} catch (RuntimeException e) {
 			e.printStackTrace();
 		}
