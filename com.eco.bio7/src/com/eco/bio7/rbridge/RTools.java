@@ -137,6 +137,9 @@ public class RTools {
 	 * @param expression a R expression as a string.
 	 */
 	public static void printJob(String expression) {// helper class to print
+		if (!connected()) {
+			return;
+		}
 		if (RState.isBusy() == false) {
 			RState.setBusy(true);
 			REvaluateJob job = new REvaluateJob(expression);
@@ -214,6 +217,9 @@ public class RTools {
 	 * @param expression a R expression as a string.
 	 */
 	public static void printJobJoin(String expression) {// helper class to print
+		if (!connected()) {
+			return;
+		}
 		if (RState.isBusy() == false) {
 			RState.setBusy(true);
 			REvaluateJob job = new REvaluateJob(expression);
@@ -297,6 +303,9 @@ public class RTools {
 	 * @param expressions a R expression as a string.
 	 */
 	public static void printJobs(String[] expressions) {// helper class to print
+		if (!connected()) {
+			return;
+		}
 		if (RState.isBusy() == false) {
 			RState.setBusy(true);
 			REvaluateExpressionsJob job = new REvaluateExpressionsJob(expressions);
@@ -434,6 +443,19 @@ public class RTools {
 		}
 		return Rrunning;
 
+	}
+
+	/*
+	 * Whether an R connection exists for an evaluation (e.g., of the R-Shell): if
+	 * not, R is started when it is used (preferences) or a message says that R is
+	 * not running (no job with a missing backend)
+	 */
+	private static boolean connected() {
+		if (RBridge.getBackend() != null) {
+			return true;
+		}
+		isAliveDialog();
+		return RBridge.getBackend() != null;
 	}
 
 	/**
