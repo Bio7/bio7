@@ -369,6 +369,7 @@ public class Parse {
 	 */
 	public boolean parseShellSource(String fullText, int offset) {
 		boolean errors;
+		shellError = null;
 		CodePointCharStream input =  CharStreams.fromString(fullText);
 		RLexer lexer = new RLexer(input);
 		CommonTokenStream tokens = new CommonTokenStream(lexer);
@@ -388,6 +389,18 @@ public class Parse {
 		 * because we only want to capture the standard ANTLR errors for the console!
 		 */
 		parser.addErrorListener(parseErrorListener);
+		/* The first error as a message for the error indicator of the R-Shell */
+		org.antlr.v4.runtime.BaseErrorListener recorder = new org.antlr.v4.runtime.BaseErrorListener() {
+			@Override
+			public void syntaxError(org.antlr.v4.runtime.Recognizer<?, ?> recognizer, Object offendingSymbol, int line, int charPositionInLine, String msg,
+					org.antlr.v4.runtime.RecognitionException e) {
+				if (shellError == null) {
+					shellError = shellMessage(fullText, offendingSymbol, charPositionInLine, msg);
+				}
+			}
+		};
+		parser.addErrorListener(recorder);
+		lexer.addErrorListener(recorder);
 
 		RuleContext tree = parser.prog();
 		ParseTreeWalker walker = new ParseTreeWalker(); // create standard
@@ -410,13 +423,112 @@ public class Parse {
 		shellCurrentPackageImports = extractor.getCurrentPackageImports();
 
 		// System.out.println(funcName);
-		if (parser.getNumberOfSyntaxErrors() == 0) {
+		if (parser.getNumberOfSyntaxErrors() == 0 && shellError == null) {
 			errors = false;
 		} else {
 			errors = true;
+			if (shellError == null) {
+				shellError = "Parse error! Please enter valid R commands!";
+			}
 		}
 
 		return errors;
+	}
+
+	/* The message of the first syntax error of the R-Shell (null: no error) */
+	private String shellError;
+
+	/**
+	 * The message of the first syntax error of the last parse of the R-Shell (e.g.,
+	 * "Column 7: unexpected ')'"), null if the input has no error.
+	 */
+	public String getShellError() {
+		return shellError;
+	}
+
+	/*
+	 * A short message for an error of ANTLR (its messages list all expected tokens,
+	 * e.g., "mismatched input ')' expecting {'function', NUM, ...}")
+	 */
+	static String shellMessage(String text, Object offendingSymbol, int column, String msg) {
+		org.antlr.v4.runtime.Token token = offendingSymbol instanceof org.antlr.v4.runtime.Token t ? t : null;
+		String unclosed = unclosed(text);
+		String at = "Column " + (column + 1) + ": ";
+		boolean end = token != null && token.getType() == org.antlr.v4.runtime.Token.EOF || msg.contains("<EOF>");
+		if (end) {
+			if (unclosed != null) {
+				return unclosed;
+			}
+			/* The code ends with an operator (e.g., "x <- 3 +", "if (a) b else") or two values follow each other */
+			java.util.regex.Matcher op = java.util.regex.Pattern
+					.compile("(<<-|<-|->|%[^%]*%|\\|>|&&|\\|\\||[-+*/^=<>!&|$@~:,?]|\\belse|\\bfunction|\\bin)\\s*$")
+					.matcher(text);
+			if (op.find()) {
+				return "Incomplete expression: the code ends with '" + op.group(1).strip() + "'";
+			}
+			return "Invalid syntax (e.g., two values without an operator or a missing ';')";
+		}
+		/* The messages of the checks of the grammar (e.g., "Err3:Too many parentheses ...") */
+		if (msg.matches("^(Err|Warn)\\d+:.*")) {
+			String text2 = msg.replaceFirst("^(Err|Warn)\\d+:", "").replaceFirst("!$", "");
+			return at + Character.toLowerCase(text2.charAt(0)) + text2.substring(1);
+		}
+		if (msg.startsWith("token recognition error")) {
+			if (unclosed != null) {
+				return unclosed;
+			}
+			String bad = msg.replaceFirst("^token recognition error at: ", "");
+			return at + "invalid character " + bad;
+		}
+		java.util.regex.Matcher missing = java.util.regex.Pattern.compile("^missing (.+?) at '(.*)'$").matcher(msg);
+		if (missing.matches()) {
+			return at + "missing " + missing.group(1) + " before '" + missing.group(2) + "'";
+		}
+		if (token != null && (msg.startsWith("mismatched input") || msg.startsWith("extraneous input") || msg.startsWith("no viable alternative"))) {
+			String expecting = "";
+			java.util.regex.Matcher m = java.util.regex.Pattern.compile("expecting (.+)$").matcher(msg);
+			/* Only a short list of the expected tokens (e.g., ')' or ']') */
+			if (m.find() && !m.group(1).startsWith("{")) {
+				expecting = ", expected " + m.group(1);
+			}
+			return at + "unexpected '" + token.getText() + "'" + expecting;
+		}
+		return at + msg;
+	}
+
+	/* An unclosed string or bracket of R code (comments and strings skipped), null if none */
+	static String unclosed(String text) {
+		java.util.ArrayDeque<Character> open = new java.util.ArrayDeque<>();
+		char quote = 0;
+		for (int i = 0; i < text.length(); i++) {
+			char c = text.charAt(i);
+			if (quote != 0) {
+				if (c == '\\') {
+					i++;
+				} else if (c == quote) {
+					quote = 0;
+				}
+			} else if (c == '#') {
+				while (i < text.length() && text.charAt(i) != '\n') {
+					i++;
+				}
+			} else if (c == '"' || c == '\'' || c == '`') {
+				quote = c;
+			} else if (c == '(' || c == '[' || c == '{') {
+				open.push(c);
+			} else if ((c == ')' || c == ']' || c == '}') && !open.isEmpty()) {
+				open.pop();
+			}
+		}
+		if (quote != 0) {
+			return "The string is not closed (missing " + quote + ")";
+		}
+		if (!open.isEmpty()) {
+			char c = open.peek();
+			char close = c == '(' ? ')' : c == '[' ? ']' : '}';
+			return "'" + c + "' is not closed (missing '" + close + "')";
+		}
+		return null;
 	}
 
 }

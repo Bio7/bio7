@@ -967,6 +967,21 @@ def complete(source_text, path, line, col):
     return {"items": params + items, "expression": expr, "tool": "standard library"}
 
 
+def syntax(source_text):
+    """The syntax error of code (e.g., the input of the Python-Shell) or none: the
+    code is only compiled, not executed."""
+    import warnings
+    try:
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            compile(source_text, "<shell>", "exec", dont_inherit=True)
+        return {}
+    except SyntaxError as e:
+        return {"error": e.msg, "line": e.lineno or 1, "col": e.offset or 0}
+    except (ValueError, OverflowError) as e:
+        return {"error": str(e)}
+
+
 def call_names(source_text, path, line, col):
     """The proposals for an argument of the call at the cursor (as in the R editor):
     the keyword parameters of the function (name=), then the names of the code
@@ -2037,6 +2052,8 @@ def main():
                 result = complete(req["source"], req.get("path"), req["line"], req["col"])
             elif cmd == "signature":
                 result = signature_at(req["source"], req.get("path"), req["line"], req["col"])
+            elif cmd == "syntax":
+                result = syntax(req["source"])
             elif cmd == "call_names":
                 result = call_names(req["source"], req.get("path"), req["line"], req["col"])
             elif cmd == "complete_doc":

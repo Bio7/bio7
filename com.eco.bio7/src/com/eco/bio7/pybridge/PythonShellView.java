@@ -85,6 +85,7 @@ public class PythonShellView extends ViewPart {
 		GridData gdInput = new GridData(SWT.FILL, SWT.FILL, true, false, 6, 1);
 		input.setLayoutData(gdInput);
 		input.setToolTipText("Python code (Enter: evaluate, Up/Down: history, " + PythonShellCompletion.activationKey().format() + ": code completion)");
+		syntaxCheck();
 		/* Before the key listener: an open popup takes Return and the arrow keys */
 		completion = new PythonShellCompletion(input);
 		input.addListener(SWT.KeyDown, e -> {
@@ -274,6 +275,66 @@ public class PythonShellView extends ViewPart {
 			if (output != null && !output.isDisposed()) {
 				output.setText(text);
 			}
+		});
+	}
+
+	/* ---------------- Syntax check ---------------- */
+
+	/* The error indicator of the input (as in the R-Shell) */
+	private org.eclipse.jface.fieldassist.ControlDecoration syntaxIndication;
+	/* The number of the last change of the input (a check of an older text is ignored) */
+	private int syntaxRevision;
+	private final ExecutorService syntaxWorker = Executors.newSingleThreadExecutor(r -> {
+		Thread t = new Thread(r, "Python-Shell syntax check");
+		t.setDaemon(true);
+		return t;
+	});
+
+	/*
+	 * Checks the syntax of the input shortly after a change (compiled by the Python
+	 * of the code analysis, not by the embedded Python: also while it runs code)
+	 * and shows an error indicator with the message of Python
+	 */
+	private void syntaxCheck() {
+		syntaxIndication = new org.eclipse.jface.fieldassist.ControlDecoration(input, SWT.TOP | SWT.RIGHT);
+		syntaxIndication.setImage(org.eclipse.jface.fieldassist.FieldDecorationRegistry.getDefault()
+				.getFieldDecoration(org.eclipse.jface.fieldassist.FieldDecorationRegistry.DEC_ERROR).getImage());
+		syntaxIndication.hide();
+		input.addListener(SWT.Modify, e -> {
+			int revision = ++syntaxRevision;
+			String code = input.getText();
+			if (code.isBlank() || !com.eco.bio7.pythonedit.analysis.AnalysisClient.isAvailable()) {
+				syntaxIndication.hide();
+				return;
+			}
+			/* After a short pause of typing */
+			input.getDisplay().timerExec(250, () -> {
+				if (revision != syntaxRevision || input.isDisposed()) {
+					return;
+				}
+				syntaxWorker.execute(() -> {
+					java.util.Map<String, Object> args = new java.util.LinkedHashMap<>();
+					args.put("source", code);
+					java.util.Map<String, Object> r = com.eco.bio7.pythonedit.analysis.AnalysisClient.get().request("syntax", args, 2000);
+					if (r == null) {
+						return;
+					}
+					String error = r.get("error") instanceof String m ? m : null;
+					Object col = r.get("col");
+					Display.getDefault().asyncExec(() -> {
+						if (input.isDisposed() || revision != syntaxRevision) {
+							return;
+						}
+						if (error == null) {
+							syntaxIndication.hide();
+						} else {
+							String at = col instanceof Number n && n.intValue() > 0 ? " (column " + n.intValue() + ")" : "";
+							syntaxIndication.setDescriptionText("Syntax error" + at + ": " + error);
+							syntaxIndication.show();
+						}
+					});
+				});
+			});
 		});
 	}
 

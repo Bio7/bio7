@@ -310,7 +310,7 @@ public class RShellView extends ViewPart {
 		// gd_text.widthHint = 570;
 		text.setLayoutData(gd_text);
 		Util.updateTextHeight(text, font, parent);
-		txtIndication = new ControlDecoration(text, SWT.TOP | SWT.LEFT);
+		txtIndication = new ControlDecoration(text, SWT.TOP | SWT.RIGHT);
 		FieldDecoration textDecoration = FieldDecorationRegistry.getDefault()
 				.getFieldDecoration(FieldDecorationRegistry.DEC_ERROR);
 		Image img = textDecoration.getImage();
@@ -537,6 +537,11 @@ public class RShellView extends ViewPart {
 					cmdError = parse.parseShellSource(command, text.getCaretPosition());
 				}
 				if (cmdError) {
+					/* The message of the error (e.g., "Column 7: unexpected ')'") */
+					String message = parse.getShellError();
+					if (message != null) {
+						txtIndication.setDescriptionText(message);
+					}
 					txtIndication.show();
 				} else {
 					txtIndication.hide();
@@ -564,6 +569,11 @@ public class RShellView extends ViewPart {
 					cmdError = parse.parseShellSource(command, text.getCaretPosition());
 				}
 				if (cmdError) {
+					/* The message of the error (e.g., "Column 7: unexpected ')'") */
+					String message = parse.getShellError();
+					if (message != null) {
+						txtIndication.setDescriptionText(message);
+					}
 					txtIndication.show();
 				} else {
 					txtIndication.hide();
