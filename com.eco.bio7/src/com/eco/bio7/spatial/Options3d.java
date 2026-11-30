@@ -3544,6 +3544,7 @@ public class Options3d extends ViewPart {
 					+ "drag a handle over the surface, the measurement is measured again and the row of the table is updated (an "
 					+ "area in the current view). With the Rotate tool, press on a point of any measurement (also a single point) "
 					+ "to select and move it; a click inside an area or on a line selects the whole measurement (dragging rotates the view). "
+					+ "\"Hide Selections Behind the Surface\" hides the measurements behind the surface (not through a transparent surface). "
 					+ "\"Show Numbers\" shows the rows of the tables at the measurements. Selecting \"Fit Spline\" changes the selected "
 					+ "line or area. A click elsewhere ends the selection." },
 			{ "Cutting the Surface Open", "The Surface Eraser (tool bar) removes the visible triangles under the brush while "
@@ -4570,6 +4571,23 @@ public class Options3d extends ViewPart {
 				}
 			}
 		});
+		/* The selections behind the surface are hidden (a spatial impression when the view is rotated) */
+		final Button hideButton = new Button(compositeMeasure, SWT.CHECK);
+		hideButton.setText("Hide Selections Behind the Surface");
+		hideButton.setToolTipText("Points, lines, polygons and freehand areas (with their handles and numbers) are hidden by the surface"
+				+ "\nin front of them, e.g., when the view is rotated. Straight lines in 3D are hidden where they are inside of an object."
+				+ "\nOff: they are visible through the objects (the default). A transparent surface doesn't hide them.");
+		hideButton.setLayoutData(new GridData(SWT.FILL, SWT.CENTER, true, false, 2, 1));
+		Measurement3d hideMeasurement = SpatialUtil.getMeasurement();
+		hideButton.setSelection(hideMeasurement != null && hideMeasurement.isHideBehind());
+		hideButton.addSelectionListener(new SelectionAdapter() {
+			public void widgetSelected(final SelectionEvent e) {
+				Measurement3d measurement = SpatialUtil.getMeasurement();
+				if (measurement != null) {
+					measurement.setHideBehind(hideButton.getSelection());
+				}
+			}
+		});
 		/* The lines (straight and segmented) follow the surface or are straight in 3D */
 		final Button followButton = new Button(compositeMeasure, SWT.CHECK);
 		followButton.setText("Lines Follow the Surface");
@@ -4713,7 +4731,7 @@ public class Options3d extends ViewPart {
 			public void widgetSelected(final SelectionEvent e) {
 				Measurement3d measurement = SpatialUtil.getMeasurement();
 				if (measurement != null && !measurement.removeAreaSurface()) {
-					infoLabel.setText("Measure an area (polygon, freehand, object or cavity) first!");
+					infoLabel.setText("No surface to remove: measure an area (polygon, freehand, object or cavity) first!");
 				}
 			}
 		});

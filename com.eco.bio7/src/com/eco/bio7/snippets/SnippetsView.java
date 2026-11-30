@@ -32,7 +32,9 @@ import org.eclipse.jface.resource.ImageDescriptor;
 import org.eclipse.jface.resource.JFaceResources;
 import org.eclipse.jface.text.BadLocationException;
 import org.eclipse.jface.text.IDocument;
+import org.eclipse.jface.text.IRegion;
 import org.eclipse.jface.text.ITextSelection;
+import org.eclipse.jface.text.TextUtilities;
 import org.eclipse.jface.viewers.ArrayContentProvider;
 import org.eclipse.jface.viewers.ColumnLabelProvider;
 import org.eclipse.jface.viewers.ColumnWeightData;
@@ -304,16 +306,48 @@ public abstract class SnippetsView extends ViewPart {
 		}
 		try {
 			int offset = sel.getOffset();
-			int lineStart = doc.getLineInformationOfOffset(offset).getOffset();
-			String before = doc.get(lineStart, offset - lineStart);
-			/* On an empty line the recipe, else the recipe on the next line */
-			String text = before.isBlank() ? code + System.lineSeparator() : System.lineSeparator() + code;
-			doc.replace(offset, sel.getLength(), text);
+			int length = sel.getLength();
+			IRegion line = doc.getLineInformationOfOffset(offset);
+			String before = doc.get(line.getOffset(), offset - line.getOffset());
+			String content = doc.get(line.getOffset(), line.getLength());
+			String indent = content.substring(0, content.length() - content.stripLeading().length());
+			String delimiter = TextUtilities.getDefaultLineDelimiter(doc);
+			String text;
+			if (before.isBlank() && length == 0 && !content.isBlank()) {
+				/* At the start of a line with code: the recipe above it, with its indentation */
+				offset = line.getOffset();
+				text = indent + indent(code, indent, delimiter) + delimiter;
+			} else if (before.isBlank()) {
+				/* An empty line or a selection: the recipe with the indentation before the cursor */
+				text = indent(code, before, delimiter) + delimiter + (length == 0 ? "" : before);
+			} else {
+				/* Else on the next line (the line is not split), with the indentation of the line */
+				if (length == 0) {
+					offset = line.getOffset() + line.getLength();
+				}
+				text = delimiter + indent + indent(code, indent, delimiter);
+				/* Text after a selection: on its own line */
+				IRegion last = doc.getLineInformationOfOffset(offset + length);
+				if (!doc.get(offset + length, last.getOffset() + last.getLength() - offset - length).isBlank()) {
+					text += delimiter + indent;
+				}
+			}
+			doc.replace(offset, length, text);
 			editor.selectAndReveal(offset + text.length(), 0);
 			getSite().getPage().activate(editor);
 		} catch (BadLocationException e) {
 			/* The document has changed */
 		}
+	}
+
+	/* The lines after the first one with the indentation (e.g., of a Python block; not the empty lines) */
+	private static String indent(String code, String indentation, String delimiter) {
+		String[] lines = code.split("\n", -1);
+		StringBuilder b = new StringBuilder(lines[0]);
+		for (int i = 1; i < lines.length; i++) {
+			b.append(delimiter).append(lines[i].isEmpty() ? "" : indentation + lines[i]);
+		}
+		return b.toString();
 	}
 
 	/* The file of the own recipes (created with an example) in an editor of Bio7 */

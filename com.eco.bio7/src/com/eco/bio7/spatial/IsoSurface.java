@@ -2192,9 +2192,10 @@ public class IsoSurface {
 
 	/*
 	 * Removes parts of the surface (keys of voxels, see removalKeys): one
-	 * operation for undo, or a part of the operation started with beginRemoval
+	 * operation for undo, or a part of the operation started with beginRemoval;
+	 * false if they were already removed
 	 */
-	synchronized void removeSurface(java.util.Set<Long> keys) {
+	synchronized boolean removeSurface(java.util.Set<Long> keys) {
 		java.util.Set<Long> added = new java.util.HashSet<>();
 		for (long k : keys) {
 			if (removedVoxels.add(k)) {
@@ -2202,7 +2203,7 @@ public class IsoSurface {
 			}
 		}
 		if (added.isEmpty()) {
-			return;
+			return false;
 		}
 		if (removing != null) {
 			removing.addAll(added);
@@ -2211,6 +2212,7 @@ public class IsoSurface {
 			removedRedo.clear();
 		}
 		removedChanged();
+		return true;
 	}
 
 	/* Starts an operation of several removals (e.g., a stroke of the eraser) */

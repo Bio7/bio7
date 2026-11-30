@@ -698,12 +698,9 @@ public class PythonShellView extends ViewPart {
 
 	private void save() {
 		List<String> s = selectedNames();
-		FileDialog d = new FileDialog(getSite().getShell(), SWT.SAVE);
-		d.setOverwrite(true);
 		if (s.isEmpty()) {
 			/* The history as Python script */
-			d.setFileName("history.py");
-			String file = d.open();
+			String file = saveDialog("Save History", "history", new String[] { "*.py" }, new String[] { "Python script (*.py)" });
 			if (file != null) {
 				try {
 					java.nio.file.Files.writeString(java.nio.file.Path.of(file), String.join("\n", history) + "\n");
@@ -715,13 +712,43 @@ public class PythonShellView extends ViewPart {
 			return;
 		}
 		String name = s.get(0);
-		d.setFileName(name + ".npy");
-		d.setFilterExtensions(new String[] { "*.npy", "*.csv", "*.xlsx", "*.pkl" });
-		String file = d.open();
+		String file = saveDialog("Save " + name, name, new String[] { "*.npy", "*.csv", "*.xlsx", "*.pkl" },
+				new String[] { "NumPy array (*.npy)", "CSV table (*.csv)", "Excel table (*.xlsx)", "Python pickle (*.pkl)" });
 		if (file == null) {
 			return;
 		}
 		runShowCall("save_object", name, file);
+	}
+
+	/*
+	 * A save dialog with the file types: without an extension of the types the one of
+	 * the selected type is appended (not all OS do this, e.g., Linux). Null: canceled.
+	 */
+	private String saveDialog(String title, String fileName, String[] extensions, String[] names) {
+		FileDialog d = new FileDialog(getSite().getShell(), SWT.SAVE);
+		d.setText(title);
+		d.setFileName(fileName);
+		d.setFilterExtensions(extensions);
+		d.setFilterNames(names);
+		d.setFilterIndex(0);
+		d.setOverwrite(true);
+		String file = d.open();
+		if (file == null) {
+			return null;
+		}
+		String lower = file.toLowerCase(Locale.ROOT);
+		for (String extension : extensions) {
+			if (lower.endsWith(extension.substring(1))) {
+				return file;
+			}
+		}
+		file += extensions[Math.max(0, Math.min(d.getFilterIndex(), extensions.length - 1))].substring(1);
+		/* The dialog has only asked for the name without the extension */
+		if (new java.io.File(file).exists()
+				&& !MessageDialog.openQuestion(getSite().getShell(), title, "The file already exists. Replace it?\n\n" + file)) {
+			return null;
+		}
+		return file;
 	}
 
 	/*
@@ -730,12 +757,7 @@ public class PythonShellView extends ViewPart {
 	 * {name: object} in a pickle file; the others are reported.
 	 */
 	private void saveWorkspace() {
-		FileDialog d = new FileDialog(getSite().getShell(), SWT.SAVE);
-		d.setText("Save All Objects");
-		d.setFileName("objects.pkl");
-		d.setFilterExtensions(new String[] { "*.pkl", "*" });
-		d.setOverwrite(true);
-		String file = d.open();
+		String file = saveDialog("Save All Objects", "objects", new String[] { "*.pkl" }, new String[] { "Python pickle (*.pkl)" });
 		if (file == null) {
 			return;
 		}

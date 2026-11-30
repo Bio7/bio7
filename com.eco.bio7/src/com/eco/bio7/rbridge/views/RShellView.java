@@ -2912,10 +2912,8 @@ public class RShellView extends ViewPart {
 
 				if (tex.contains(";")) {
 
-					// See:
-					// http://stackoverflow.com/questions/1757065/java-splitting-a-comma-separated-string-but-ignoring-commas-in-quotes
-					// Changed to exclude quoted semicolons!
-					String[] t = tex.split(";(?=([^\"]*\"[^\"]*\")*[^\"]*$)", -1);
+					/* Not the semicolons in quotes and brackets! */
+					String[] t = splitExpressions(tex);
 					/*
 					 * Before the job runs we store the package size if we need to reload the
 					 * package completion (the job will get 0!)
@@ -2962,6 +2960,40 @@ public class RShellView extends ViewPart {
 		/* Add text to history! */
 		history();
 
+	}
+
+	/*
+	 * The expressions of a line separated by semicolons. A semicolon in a text
+	 * ("...", '...' or `...`, e.g., a macro: bio7_ij_macro('run("Blobs (25K)");'))
+	 * or in brackets (e.g., function(x) { a; b }) does not separate.
+	 */
+	static String[] splitExpressions(String line) {
+		java.util.List<String> expressions = new java.util.ArrayList<>();
+		int start = 0;
+		int depth = 0;
+		char quote = 0;
+		for (int i = 0; i < line.length(); i++) {
+			char c = line.charAt(i);
+			if (quote != 0) {
+				if (c == '\\' && quote != '`') {
+					/* The escaped character */
+					i++;
+				} else if (c == quote) {
+					quote = 0;
+				}
+			} else if (c == '"' || c == '\'' || c == '`') {
+				quote = c;
+			} else if (c == '(' || c == '[' || c == '{') {
+				depth++;
+			} else if (c == ')' || c == ']' || c == '}') {
+				depth--;
+			} else if (c == ';' && depth <= 0) {
+				expressions.add(line.substring(start, i));
+				start = i + 1;
+			}
+		}
+		expressions.add(line.substring(start));
+		return expressions.toArray(new String[0]);
 	}
 
 	/*

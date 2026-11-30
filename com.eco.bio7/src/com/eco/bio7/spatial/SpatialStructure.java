@@ -368,7 +368,7 @@ public class SpatialStructure implements KeyListener, MouseListener {
 
 		GLProfile glprofile = getSceneProfile();
 
-		glWindow = GLWindow.create(new GLCapabilities(glprofile));
+		glWindow = GLWindow.create(capabilities(glprofile));
 		// canvas = new GLCanvas(new GLCapabilities(glprofile));
 
 		canvas = new NewtCanvasSWT(view.top, SWT.NO_BACKGROUND, glWindow);
@@ -440,6 +440,17 @@ public class SpatialStructure implements KeyListener, MouseListener {
 		textures.createNewTexture = true;
 
 		walkCamera.reset();
+	}
+
+	/*
+	 * The capabilities of the 3D window: a depth buffer with 24 bits (the default of
+	 * JOGL is 16 bits: close surfaces can't be separated at a distance). Without
+	 * it the closest available format is chosen.
+	 */
+	private static GLCapabilities capabilities(GLProfile profile) {
+		GLCapabilities capabilities = new GLCapabilities(profile);
+		capabilities.setDepthBits(24);
+		return capabilities;
 	}
 
 	/**
@@ -522,7 +533,7 @@ public class SpatialStructure implements KeyListener, MouseListener {
 			if (animator != null) {
 				animator.remove(oldWindow);
 			}
-			GLWindow window = GLWindow.create(new GLCapabilities(profile));
+			GLWindow window = GLWindow.create(capabilities(profile));
 			window.addGLEventListener(profileName == null ? renderer : modelRenderer);
 			window.addKeyListener(this);
 			window.addMouseListener(this);

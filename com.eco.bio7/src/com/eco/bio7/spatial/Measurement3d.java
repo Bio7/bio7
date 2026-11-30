@@ -3192,6 +3192,9 @@ public class Measurement3d {
 		/* The triangles of the surface inside of the outline (the measured surface, full resolution) */
 		int[] fullMesh;
 		int[] fullTriangles;
+		/* The sides of a polygon on the surface (see setHideBehind) and the corners they are made of */
+		List<double[]> drape;
+		List<double[]> drapeCorners;
 
 		Area(int type) {
 			this.type = type;
@@ -3461,7 +3464,7 @@ public class Measurement3d {
 				}
 				double[] w = window2(view, p);
 				double d = w == null ? Double.MAX_VALUE : Math.hypot(w[0] - x, w[1] - y);
-				if (d <= best) {
+				if (d <= best && !isBehind(w, p)) {
 					best = d;
 					h = new Handle();
 					h.point = i;
@@ -3475,7 +3478,7 @@ public class Measurement3d {
 				for (int c = 0; c < a.controls.size(); c++) {
 					double[] w = window2(view, a.controls.get(c));
 					double d = w == null ? Double.MAX_VALUE : Math.hypot(w[0] - x, w[1] - y);
-					if (d <= best) {
+					if (d <= best && !isBehind(w, a.controls.get(c))) {
 						best = d;
 						h = new Handle();
 						h.area = i;
@@ -3512,7 +3515,7 @@ public class Measurement3d {
 					continue;
 				}
 				double d = segmentDistance(x, y, window2(view, p), window2(view, q));
-				if (d <= best) {
+				if (d <= best && !(isBehind(window2(view, p), p) && isBehind(window2(view, q), q))) {
 					best = d;
 					h = new Handle();
 					h.point = i;
@@ -3543,7 +3546,7 @@ public class Measurement3d {
 						ys[k] = w[1];
 					}
 				}
-				if (!visible || !containsPoint(xs, ys, x, y)) {
+				if (!visible || !containsPoint(xs, ys, x, y) || areBehind(view, boundary)) {
 					continue;
 				}
 				double size = Math.abs(polygonArea(xs, ys));
@@ -4234,24 +4237,31 @@ public class Measurement3d {
 	 * displayed iso surface: the surface is cut open (e.g., to measure inside of
 	 * an object). The removed parts are kept when the surface is computed again;
 	 * see IsoSurface.undoRemoval, redoRemoval and restoreSurface. The measurement
-	 * of the objects uses the complete surface.
+	 * of the objects uses the complete surface. If the surface of the selected area
+	 * is already removed: the last area measured after it (e.g., inside, through
+	 * the opening).
 	 *
 	 * @return true if a part of the surface has been removed
 	 */
 	public boolean removeAreaSurface() {
-		Area a = null;
+		Area selected = null, last = null;
 		synchronized (this) {
 			if (selectedArea >= 0 && selectedArea < areas.size()) {
-				a = areas.get(selectedArea);
-			} else {
-				for (int i = areas.size() - 1; i >= 0 && a == null; i--) {
-					Area b = areas.get(i);
-					if ((b.fullTriangles != null && b.fullTriangles.length > 0) || (b.displayTriangles != null && b.displayTriangles.length > 0)) {
-						a = b;
-					}
+				selected = areas.get(selectedArea);
+			}
+			int first = selected != null ? selectedArea + 1 : 0;
+			for (int i = areas.size() - 1; i >= first && last == null; i--) {
+				Area b = areas.get(i);
+				if ((b.fullTriangles != null && b.fullTriangles.length > 0) || (b.displayTriangles != null && b.displayTriangles.length > 0)) {
+					last = b;
 				}
 			}
 		}
+		return removeSurfaceOf(selected) || removeSurfaceOf(last);
+	}
+
+	/* Removes the surface of an area; false if it has none (e.g., the mesh has changed) or if it is already removed */
+	private boolean removeSurfaceOf(Area a) {
 		if (a == null) {
 			return false;
 		}
@@ -4263,11 +4273,7 @@ public class Measurement3d {
 		if (display != null && a.displayTriangles != null && a.displayMesh == display.triangles) {
 			keys.addAll(iso.removalKeys(display.vertices, display.triangles, display.nx, display.ny, display.nz, a.displayTriangles));
 		}
-		if (keys.isEmpty()) {
-			return false;
-		}
-		iso.removeSurface(keys);
-		return true;
+		return iso.removeSurface(keys);
 	}
 
 	/* The number of points of the kind in the current line */
@@ -4559,8 +4565,48 @@ public class Measurement3d {
 			a.displayTriangles = displayTriangles;
 			a.fullMesh = full.triangles;
 			a.fullTriangles = rf.triangles;
+			a.drape = null;
+		}
+		if (a.type == AREA_POLYGON && !a.spline) {
+			drapePolygon(a, view, outline);
 		}
 		return true;
+	}
+
+	/*
+	 * The sides of a polygon on the visible surface: the straight sides between the
+	 * corners are partly inside of the object (hidden with the option to hide the
+	 * selections behind the surface, see setHideBehind)
+	 */
+	private void drapePolygon(Area a, Clipping.View view, List<double[]> corners) {
+		List<double[]> window = new ArrayList<>();
+		double step = 2 * lastPixelScale, length = 0;
+		int n = corners.size();
+		for (int i = 0; i < n; i++) {
+			double[] p = corners.get(i), q = corners.get((i + 1) % n);
+			length += Math.hypot(q[0] - p[0], q[1] - p[1]);
+		}
+		step = Math.max(step, length / 4000);
+		for (int i = 0; i < n; i++) {
+			double[] p = corners.get(i), q = corners.get((i + 1) % n);
+			int parts = Math.max(1, (int) Math.ceil(Math.hypot(q[0] - p[0], q[1] - p[1]) / step));
+			for (int k = 0; k < parts; k++) {
+				double f = k / (double) parts;
+				window.add(new double[] { p[0] + (q[0] - p[0]) * f, p[1] + (q[1] - p[1]) * f });
+			}
+		}
+		SurfacePicker picker = new SurfacePicker(view, window);
+		List<double[]> path = new ArrayList<>();
+		for (double[] w : window) {
+			double[] hit = picker.pick(w[0], w[1]);
+			if (hit != null) {
+				path.add(hit);
+			}
+		}
+		synchronized (this) {
+			a.drape = path.size() >= 3 ? path : null;
+			a.drapeCorners = new ArrayList<>(a.hits);
+		}
 	}
 
 	/* The volume of the clicked object (measured if not measured before) */
@@ -4626,6 +4672,9 @@ public class Measurement3d {
 			a.hits.add(h.point);
 			a.insideOnly = h.backside;
 			a.row = new double[] { AREA_CAVITY, 1, Double.NaN, Double.NaN, surfaceArea, cavityVolume, object };
+			/* The wall of the measured surface (see removeAreaSurface) */
+			a.fullMesh = mt;
+			a.fullTriangles = surface;
 			/* The displayed triangles of the cavity (the same mesh or the reduced display) */
 			a.displayMesh = h.displayMesh;
 			IsoSurface.MeasureData shown = null;
@@ -4646,6 +4695,8 @@ public class Measurement3d {
 			}
 			synchronized (this) {
 				areas.add(a);
+				/* The new measurement is the last one (not a former selected area, see removeAreaSurface) */
+				clearSelection();
 			}
 			showArea(a);
 			return;
@@ -4685,9 +4736,33 @@ public class Measurement3d {
 		if (shown != null) {
 			/* The triangles of an object are whole surfaces: the outer ones from the cached surfaces */
 			a.mainTriangles = surfaces(shown).outer(a.displayTriangles);
+			if (filled) {
+				/* Measured without the walls of its cavities: they stay if the surface is removed */
+				a.displayTriangles = a.mainTriangles;
+			}
+		}
+		/* The triangles of the measured surface (see removeAreaSurface) */
+		a.fullMesh = mt;
+		if (filled) {
+			a.fullTriangles = surface;
+		} else {
+			synchronized (this) {
+				if (measuredData != null && measuredData.triangles == mt && measuredObject != null) {
+					int[] found = new int[mt.length / 3];
+					int n = 0;
+					for (int i = 0; i < mt.length; i += 3) {
+						if (measuredObject[mt[i]] == object) {
+							found[n++] = i / 3;
+						}
+					}
+					a.fullTriangles = java.util.Arrays.copyOf(found, n);
+				}
+			}
 		}
 		synchronized (this) {
 			areas.add(a);
+			/* The new measurement is the last one (not a former selected area, see removeAreaSurface) */
+			clearSelection();
 		}
 		showArea(a);
 	}
@@ -4838,7 +4913,10 @@ public class Measurement3d {
 	/*
 	 * The surface inside of the outline: the triangles which face the camera and
 	 * are inside of the outline (a vertex or the center), connected with the seed
-	 * triangles (the clicked points) or all (no seeds); the area of a triangle at
+	 * triangles (the clicked points) or all (no seeds). If most of the clicked
+	 * points are on a surface seen from behind (e.g., the wall of a cavity after the
+	 * outer surface has been removed, or a wall from inside of the material): the
+	 * triangles which face away from the camera. The area of a triangle at
 	 * the border is the part inside (10 sample points)!
 	 */
 	private SurfaceRegion surfaceRegion(IsoSurface.MeasureData m, Clipping.View view, OutlineMask mask, int[] seeds,
@@ -4868,6 +4946,19 @@ public class Measurement3d {
 				: new double[] { view.eye[0] * m.nx - 0.5, view.eye[1] * m.ny - 0.5, view.eye[2] * m.nz - 0.5 };
 		boolean[] candidate = new boolean[nt];
 		java.util.BitSet hidden = m.hidden;
+		boolean behind = false;
+		if (connected && eye != null) {
+			int back = 0, valid = 0;
+			for (int sd : seeds) {
+				if (sd >= 0 && sd < nt) {
+					valid++;
+					if (facing(v, t, sd, eye) > 0) {
+						back++;
+					}
+				}
+			}
+			behind = back * 2 > valid;
+		}
 		for (int k = 0; k < nt; k++) {
 			if (hidden != null && hidden.get(k)) {
 				continue;
@@ -4882,13 +4973,9 @@ public class Measurement3d {
 				continue;
 			}
 			if (eye != null) {
-				/* The faces are oriented to the outside: facing the camera */
-				double ux = v[b * 3] - v[a * 3], uy = v[b * 3 + 1] - v[a * 3 + 1], uz = v[b * 3 + 2] - v[a * 3 + 2];
-				double qx = v[c * 3] - v[a * 3], qy = v[c * 3 + 1] - v[a * 3 + 1], qz = v[c * 3 + 2] - v[a * 3 + 2];
-				double nx = uy * qz - uz * qy, ny = uz * qx - ux * qz, nz = ux * qy - uy * qx;
-				double cx = (v[a * 3] + v[b * 3] + v[c * 3]) / 3 - eye[0], cy = (v[a * 3 + 1] + v[b * 3 + 1] + v[c * 3 + 1]) / 3 - eye[1],
-						cz = (v[a * 3 + 2] + v[b * 3 + 2] + v[c * 3 + 2]) / 3 - eye[2];
-				if (nx * cx + ny * cy + nz * cz >= 0) {
+				/* The faces are oriented to the outside: facing the camera (seen from behind: facing away) */
+				double f = facing(v, t, k, eye);
+				if (behind ? f <= 0 : f >= 0) {
 					continue;
 				}
 			}
@@ -4966,6 +5053,17 @@ public class Measurement3d {
 		r.area = area;
 		r.triangles = java.util.Arrays.copyOf(list, n);
 		return r;
+	}
+
+	/* The side of a triangle seen from the camera (voxel coordinates of the mesh): < 0 the front (outside), > 0 the back */
+	private static double facing(float[] v, int[] t, int k, double[] eye) {
+		int a = t[k * 3] * 3, b = t[k * 3 + 1] * 3, c = t[k * 3 + 2] * 3;
+		double ux = v[b] - v[a], uy = v[b + 1] - v[a + 1], uz = v[b + 2] - v[a + 2];
+		double qx = v[c] - v[a], qy = v[c + 1] - v[a + 1], qz = v[c + 2] - v[a + 2];
+		double nx = uy * qz - uz * qy, ny = uz * qx - ux * qz, nz = ux * qy - uy * qx;
+		double cx = (v[a] + v[b] + v[c]) / 3 - eye[0], cy = (v[a + 1] + v[b + 1] + v[c + 1]) / 3 - eye[1],
+				cz = (v[a + 2] + v[b + 2] + v[c + 2]) / 3 - eye[2];
+		return nx * cx + ny * cy + nz * cz;
 	}
 
 	/*
@@ -5354,11 +5452,12 @@ public class Measurement3d {
 				}
 			}
 		}
-		gl.glPushAttrib(GL2.GL_ENABLE_BIT | GL2.GL_CURRENT_BIT | GL2.GL_LINE_BIT | GL2.GL_POINT_BIT | GL2.GL_COLOR_BUFFER_BIT);
+		gl.glPushAttrib(GL2.GL_ENABLE_BIT | GL2.GL_CURRENT_BIT | GL2.GL_LINE_BIT | GL2.GL_POINT_BIT | GL2.GL_COLOR_BUFFER_BIT
+				| GL2.GL_DEPTH_BUFFER_BIT);
 		gl.glDisable(GL2.GL_LIGHTING);
 		gl.glDisable(GL2.GL_TEXTURE_2D);
 		gl.glDisable(GL2.GL_TEXTURE_3D);
-		gl.glDisable(GL2.GL_DEPTH_TEST);
+		beginSelections(gl);
 		gl.glLineWidth(2);
 		gl.glColor3f(AREA_COLOR[0] * 0.6f, AREA_COLOR[1] * 0.6f, AREA_COLOR[2] * 0.6f);
 		/* The outlines of the polygons and freehand areas (the selected area in the color of the selection) */
@@ -5370,14 +5469,18 @@ public class Measurement3d {
 				} else {
 					gl.glColor3f(AREA_COLOR[0] * 0.6f, AREA_COLOR[1] * 0.6f, AREA_COLOR[2] * 0.6f);
 				}
+				/* The sides of a polygon on the surface (if its corners have not been moved) */
+				List<double[]> line = hiding && a.drape != null && a.hits.equals(a.drapeCorners) ? a.drape : a.hits;
 				gl.glBegin(GL2.GL_LINE_LOOP);
-				for (double[] r : a.hits) {
+				for (double[] r : line) {
 					vertex(gl, bounds, flip, r);
 				}
 				gl.glEnd();
 			}
 		}
-		/* The area which is drawn: the line and the corners */
+		endSelections(gl);
+		gl.glDisable(GL2.GL_DEPTH_TEST);
+		/* The area which is drawn (always visible): the line and the corners */
 		Area d = drawing;
 		if (d != null && !d.hits.isEmpty()) {
 			gl.glColor3f(AREA_COLOR[0], AREA_COLOR[1], AREA_COLOR[2]);
@@ -6102,6 +6205,7 @@ public class Measurement3d {
 		if (bounds == null) {
 			return;
 		}
+		prepareHiding(gl, bounds);
 		renderDistanceLines(gl, bounds, flip);
 		renderObjectLabels(gl, bounds, flip, pixelScale);
 		lastPixelScale = pixelScale > 0 ? pixelScale : 1;
@@ -6129,11 +6233,12 @@ public class Measurement3d {
 				iso.renderTriangles(gl, cartesian, highlight[0], highlight[1], OUTLINE_COLOR, false, 1);
 			}
 		}
-		gl.glPushAttrib(GL2.GL_ENABLE_BIT | GL2.GL_CURRENT_BIT | GL2.GL_LINE_BIT | GL2.GL_POINT_BIT | GL2.GL_COLOR_BUFFER_BIT);
+		gl.glPushAttrib(GL2.GL_ENABLE_BIT | GL2.GL_CURRENT_BIT | GL2.GL_LINE_BIT | GL2.GL_POINT_BIT | GL2.GL_COLOR_BUFFER_BIT
+				| GL2.GL_DEPTH_BUFFER_BIT);
 		gl.glDisable(GL2.GL_LIGHTING);
 		gl.glDisable(GL2.GL_TEXTURE_2D);
 		gl.glDisable(GL2.GL_TEXTURE_3D);
-		gl.glDisable(GL2.GL_DEPTH_TEST);
+		beginSelections(gl);
 		gl.glColor3f(1f, 0.25f, 0.6f);
 		gl.glLineWidth(2);
 		/* The lines (single points are not connected) */
@@ -6192,6 +6297,7 @@ public class Measurement3d {
 			}
 			gl.glEnd();
 		}
+		endSelections(gl);
 		gl.glPopAttrib();
 		renderHandles(gl, bounds, flip, scale);
 	}
@@ -6213,11 +6319,11 @@ public class Measurement3d {
 		if (handles.isEmpty()) {
 			return;
 		}
-		gl.glPushAttrib(GL2.GL_ENABLE_BIT | GL2.GL_CURRENT_BIT | GL2.GL_POINT_BIT);
+		gl.glPushAttrib(GL2.GL_ENABLE_BIT | GL2.GL_CURRENT_BIT | GL2.GL_POINT_BIT | GL2.GL_DEPTH_BUFFER_BIT);
 		gl.glDisable(GL2.GL_LIGHTING);
 		gl.glDisable(GL2.GL_TEXTURE_2D);
 		gl.glDisable(GL2.GL_TEXTURE_3D);
-		gl.glDisable(GL2.GL_DEPTH_TEST);
+		beginSelections(gl);
 		gl.glDisable(GL2.GL_POINT_SMOOTH);
 		for (int pass = 0; pass < 2; pass++) {
 			gl.glPointSize((pass == 0 ? 10 : 7) * scale);
@@ -6247,7 +6353,154 @@ public class Measurement3d {
 			vertex(gl, bounds, flip, active);
 			gl.glEnd();
 		}
+		endSelections(gl);
 		gl.glPopAttrib();
+	}
+
+	/* The selections (points, lines, areas) behind the surface are hidden (see setHideBehind) */
+	private volatile boolean hideBehind;
+	/* The state of the current frame: hidden behind the surface, the model view matrix of the selections */
+	private boolean hiding;
+	private double[] hidingMatrix;
+
+	/**
+	 * Hides the selections (points, lines, polygons, freehand areas, their handles
+	 * and numbers) behind the iso surface, e.g., on the back of an object. A
+	 * transparent surface or a volume doesn't hide them. Hidden selections can't be
+	 * selected with the mouse.
+	 *
+	 * @param hide true to hide them, false to show them through the surface (the
+	 *             default)
+	 */
+	public void setHideBehind(boolean hide) {
+		hideBehind = hide;
+	}
+
+	/** Returns true if the selections behind the surface are hidden (see setHideBehind). */
+	public boolean isHideBehind() {
+		return hideBehind;
+	}
+
+	/*
+	 * The model view matrix of the selections of this frame: everything is moved a
+	 * little towards the camera (scaled around the eye: the positions in the window
+	 * don't change), so the selections on the surface are in front of it (a
+	 * polygon offset has no effect on lines and points)
+	 */
+	private void prepareHiding(GL2 gl, double[] b) {
+		hiding = hideBehind;
+		if (!hiding) {
+			return;
+		}
+		double[] mv = new double[16], pr = new double[16];
+		gl.glGetDoublev(GL2.GL_MODELVIEW_MATRIX, mv, 0);
+		gl.glGetDoublev(GL2.GL_PROJECTION_MATRIX, pr, 0);
+		double wx = Math.abs(b[1] - b[0]), wy = Math.abs(b[3] - b[2]), wz = Math.abs(b[5] - b[4]);
+		double diagonal = Math.sqrt(wx * wx + wy * wy + wz * wz);
+		double bias = 0.004 * diagonal;
+		/* At least 1.5 voxels of the displayed (maybe reduced) surface */
+		int[] size = iso.getDataSize();
+		if (size != null) {
+			bias = Math.max(bias, 1.5 * Math.max(wx / Math.max(1, size[0]), Math.max(wy / Math.max(1, size[1]), wz / Math.max(1, size[2]))));
+		}
+		bias = Math.min(bias, 0.02 * diagonal);
+		double scale = Math.sqrt(mv[0] * mv[0] + mv[1] * mv[1] + mv[2] * mv[2]);
+		double[] c = Clipping.transform(mv, new double[] { (b[0] + b[1]) / 2, (b[2] + b[3]) / 2, (b[4] + b[5]) / 2, 1 });
+		double distance = Math.sqrt(c[0] * c[0] + c[1] * c[1] + c[2] * c[2]);
+		bias *= scale;
+		/* The resolution of the depth buffer at this distance */
+		double near = pr[14] / (pr[10] - 1);
+		int[] bits = new int[1];
+		gl.glGetIntegerv(GL2.GL_DEPTH_BITS, bits, 0);
+		if (near > 0 && bits[0] > 0) {
+			bias += Math.min(0.02 * diagonal * scale, 3 * distance * distance / (near * Math.pow(2, bits[0])));
+		}
+		double f = distance > 0 ? 1 - Math.min(0.2, bias / distance) : 1;
+		for (int col = 0; col < 4; col++) {
+			for (int row = 0; row < 3; row++) {
+				mv[col * 4 + row] *= f;
+			}
+		}
+		hidingMatrix = mv;
+	}
+
+	/* Selections: in front of the scene or hidden behind the surface (GL_ENABLE_BIT and GL_DEPTH_BUFFER_BIT are saved) */
+	private void beginSelections(GL2 gl) {
+		if (!hiding) {
+			gl.glDisable(GL2.GL_DEPTH_TEST);
+			return;
+		}
+		gl.glEnable(GL2.GL_DEPTH_TEST);
+		gl.glDepthFunc(GL2.GL_LEQUAL);
+		gl.glDepthMask(false);
+		gl.glPushMatrix();
+		gl.glLoadMatrixd(hidingMatrix, 0);
+	}
+
+	private void endSelections(GL2 gl) {
+		if (hiding) {
+			gl.glPopMatrix();
+		}
+	}
+
+	/* True if a position is visible in this frame (the depth buffer, for the numbers of the selections) */
+	private boolean isVisible(GL2 gl, double[] matrix, int[] vp, double[] b, boolean flip, double[] r) {
+		double y = flip ? b[2] + r[1] * (b[3] - b[2]) : b[3] - r[1] * (b[3] - b[2]);
+		double[] c = Clipping.transform(matrix, new double[] { b[0] + r[0] * (b[1] - b[0]), y, b[4] + r[2] * (b[5] - b[4]), 1 });
+		if (c[3] <= 0) {
+			return false;
+		}
+		int px = vp[0] + (int) Math.floor((c[0] / c[3] + 1) / 2 * vp[2]), py = vp[1] + (int) Math.floor((c[1] / c[3] + 1) / 2 * vp[3]);
+		if (px < vp[0] || py < vp[1] || px >= vp[0] + vp[2] || py >= vp[1] + vp[3]) {
+			return false;
+		}
+		java.nio.FloatBuffer depth = com.jogamp.common.nio.Buffers.newDirectFloatBuffer(1);
+		depth.put(0, 1f);
+		gl.glReadPixels(px, py, 1, 1, GL2.GL_DEPTH_COMPONENT, GL2.GL_FLOAT, depth);
+		return (c[2] / c[3] + 1) / 2 <= depth.get(0) + 1e-6;
+	}
+
+	/*
+	 * True if a position (window position w, relative position r) is hidden behind
+	 * the displayed surface: not selected with the mouse (see setHideBehind)
+	 */
+	private boolean isBehind(double[] w, double[] r) {
+		if (!hideBehind || w == null || !iso.isDisplayed() || iso.isSurfaceHidden() || iso.getOpacity() < 1 || iso.isOpacityMapping()) {
+			return false;
+		}
+		IsoSurface.MeasureData m = iso.getMeasureData();
+		double[] extent = displayedExtent();
+		double[][] ray = clipping.rayAt(w[0], w[1]);
+		if (m == null || extent == null || ray == null) {
+			return false;
+		}
+		double[] hit = intersect(m, ray, clipping.getRegion(extent, HeightMaps.isFlipVertically()));
+		if (hit == null) {
+			return false;
+		}
+		/* The distance of the position to the hit along the ray (voxels of the displayed surface) */
+		double dx = (ray[1][0] - ray[0][0]) * m.nx, dy = (ray[1][1] - ray[0][1]) * m.ny, dz = (ray[1][2] - ray[0][2]) * m.nz;
+		double length2 = dx * dx + dy * dy + dz * dz;
+		if (length2 <= 0) {
+			return false;
+		}
+		double t = ((r[0] - ray[0][0]) * m.nx * dx + (r[1] - ray[0][1]) * m.ny * dy + (r[2] - ray[0][2]) * m.nz * dz) / length2;
+		return (t - hit[1]) * Math.sqrt(length2) > 3;
+	}
+
+	/* True if all positions (at most 8 of them are tested) are hidden behind the surface */
+	private boolean areBehind(Clipping.View view, List<double[]> positions) {
+		if (!hideBehind || positions.isEmpty()) {
+			return false;
+		}
+		int step = Math.max(1, (positions.size() + 7) / 8);
+		for (int i = 0; i < positions.size(); i += step) {
+			double[] w = window2(view, positions.get(i));
+			if (w != null && !isBehind(w, positions.get(i))) {
+				return false;
+			}
+		}
+		return true;
 	}
 
 	/* True if a distance line is the line of the selected object */
@@ -6572,6 +6825,24 @@ public class Measurement3d {
 		gl.glGetDoublev(GL2.GL_PROJECTION_MATRIX, pr, 0);
 		gl.glGetIntegerv(GL2.GL_VIEWPORT, vp, 0);
 		double[] matrix = Clipping.multiply(pr, mv);
+		if (hiding) {
+			/* Not the numbers of hidden points and areas (an area: if no part of its outline is visible) */
+			double[] front = Clipping.multiply(pr, hidingMatrix);
+			labels.removeIf(l -> {
+				if (l[4] == 0) {
+					return !isVisible(gl, front, vp, b, flip, l);
+				}
+				Area area = areas.get((int) l[6]);
+				List<double[]> boundary = area.hits.isEmpty() ? area.controls : area.hits;
+				int step = Math.max(1, (boundary.size() + 15) / 16);
+				for (int i = 0; i < boundary.size(); i += step) {
+					if (isVisible(gl, front, vp, b, flip, boundary.get(i))) {
+						return false;
+					}
+				}
+				return true;
+			});
+		}
 		/* {x0, y0, x1, y1, number, kind, selected, the box with the mark x0, y0, x1, y1} in window pixels, the selected labels first */
 		List<int[]> placed = new ArrayList<>();
 		int pad = Math.max(1, Math.round(pixelScale));

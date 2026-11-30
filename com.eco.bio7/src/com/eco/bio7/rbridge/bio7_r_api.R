@@ -36,7 +36,9 @@ local({
 
   env$bio7_ij_macro_file <- function(file, argument = "") {
     "Runs an ImageJ macro file (or a file of the macros folder of ImageJ)."
-    call("ij_macro_file", c(normalizePath(file, mustWork = FALSE), argument), NULL)
+    # The full path only if the file exists in R (else relative to the macros folder of ImageJ)
+    if (file.exists(file)) file <- normalizePath(file)
+    call("ij_macro_file", c(file, argument), NULL)
   }
 
   env$bio7_ij_run <- function(command, options = "") {

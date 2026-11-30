@@ -34,7 +34,8 @@ import org.eclipse.ui.PlatformUI;
  * background (the native bezel stays). The buttons are painted over the native
  * drawing (the paint event comes after it): the background of the parent, the
  * box (lighter when the mouse is over it, darker when pressed), the border, the
- * image and the text (dimmed if disabled).
+ * image and the text (dimmed if disabled). On Windows without the native drawing
+ * (it would flicker, see {@link WindowsButtonPaint}).
  */
 final class ThemeButtons {
 
@@ -101,8 +102,8 @@ final class ThemeButtons {
 	}
 
 	/* A push button of a workbench window (the views, not the dialogs) */
-	private static boolean styled(Object widget) {
-		if ("native".equals(style) || !(widget instanceof Button button) || button.isDisposed()) {
+	static boolean styled(Object widget) {
+		if ("native".equals(style) || background == null ||!(widget instanceof Button button) || button.isDisposed()) {
 			return false;
 		}
 		/* The push buttons and the toggle buttons (e.g., play/pause), not the check boxes, radio and arrow buttons */
@@ -141,6 +142,8 @@ final class ThemeButtons {
 			return;
 		}
 		Button button = (Button) event.widget;
+		/* Windows: the next paint events come without the native drawing (no flicker) */
+		WindowsButtonPaint.install(button);
 		GC gc = event.gc;
 		Point size = button.getSize();
 		Rectangle area = new Rectangle(0, 0, size.x, size.y);

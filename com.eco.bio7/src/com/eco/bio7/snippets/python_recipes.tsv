@@ -275,7 +275,7 @@ Statistics	stats.ttest_rel(x, y)	Paired t-test
 Statistics	stats.mannwhitneyu(x, y)	Mann-Whitney (Wilcoxon rank sum) test
 Statistics	stats.kruskal(x, y, z)	Kruskal-Wallis test
 Statistics	stats.shapiro(a)	Shapiro-Wilk test of normality
-Statistics	stats.kstest(a, "norm", args=(a.mean(), a.std()))	Kolmogorov-Smirnov test against a distribution
+Statistics	stats.kstest(a, stats.norm(a.mean(), a.std(ddof=1)).cdf)	Kolmogorov-Smirnov test against a distribution
 Statistics	stats.bartlett(x, y, z)	Bartlett's test of the homogeneity of variances
 Statistics	stats.chi2_contingency(table)	Chi-squared test of a contingency table
 Statistics	stats.fisher_exact([[8, 2], [1, 5]])	Fisher's exact test of a 2 x 2 table

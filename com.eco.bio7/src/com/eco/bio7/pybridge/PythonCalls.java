@@ -178,11 +178,11 @@ public final class PythonCalls implements PyCallHandler {
 		case "ij_macro_file": {
 			java.nio.file.Path file = java.nio.file.Path.of(required(args, 0, "macro file"));
 			if (!java.nio.file.Files.isRegularFile(file) && IJ.getDirectory("macros") != null) {
-				/* Relative to the macros folder of ImageJ */
-				file = java.nio.file.Path.of(IJ.getDirectory("macros"), file.toString());
+				/* Relative to the macros folder of ImageJ (an absolute path stays as it is) */
+				file = java.nio.file.Path.of(IJ.getDirectory("macros")).resolve(file);
 			}
 			if (!java.nio.file.Files.isRegularFile(file)) {
-				throw new IllegalArgumentException("The macro file was not found: " + args[0]);
+				throw new IllegalArgumentException("The macro file was not found: " + file);
 			}
 			return runMacro(java.nio.file.Files.readString(file), arg(args, 1));
 		}
