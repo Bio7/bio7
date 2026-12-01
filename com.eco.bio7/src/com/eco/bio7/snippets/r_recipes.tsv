@@ -63,7 +63,7 @@ Vectors and Arrays	cbind(1:3, 4:6); rbind(1:3, 4:6)	A matrix from vectors as col
 Vectors and Arrays	outer(1:9, 1:9)	A matrix from a function of the row and column (here the multiplication table)
 Vectors and Arrays	array(0, dim = c(2, 3, 4))	A 3D array of zeros
 Vectors and Arrays	array(1:24, dim = c(2, 3, 4))	A 3D array of values
-Vectors and Arrays	dim(x) <- c(2, 2)	Turns a vector into a matrix
+Vectors and Arrays	v <- 1:4; dim(v) <- c(2, 2); v	Turns a vector into a matrix
 Vectors and Arrays	as.vector(m)	Turns a matrix into a vector
 Vectors and Arrays	expand.grid(x = 1:3, y = c("a", "b"))	All combinations of values
 Vectors and Arrays	list(1, "a", TRUE)	A list (values of any type)
@@ -150,7 +150,7 @@ Data	droplevels(g)	Removes unused levels of a factor
 Data	xtabs(~ a + b, data = df)	A contingency table with a formula
 Data	prop.table(table(x))	The relative frequencies
 # ---- Control Flow
-Control Flow	if (x > 10) {⏎  print("big")⏎} else if (x > 5) {⏎  print("medium")⏎} else {⏎  print("small")⏎}	if, else if, else
+Control Flow	value <- 7⏎if (value > 10) {⏎  print("big")⏎} else if (value > 5) {⏎  print("medium")⏎} else {⏎  print("small")⏎}	if, else if, else
 Control Flow	ifelse(x > 10, "big", "small")	A condition for each value of a vector
 Control Flow	for (i in 1:10) {⏎  print(i)⏎}	A for loop over numbers
 Control Flow	for (v in x) {⏎  print(v)⏎}	A for loop over the values of a vector
@@ -161,7 +161,7 @@ Control Flow	for (i in 1:3) {⏎  for (j in 1:3) {⏎    cat(i, j, "\n")⏎  }�
 Control Flow	i <- 0⏎while (i < 10) {⏎  i <- i + 1⏎}	A while loop
 Control Flow	repeat {⏎  v <- runif(1)⏎  if (v > 0.9) break⏎}	A repeat loop with break
 Control Flow	for (i in 1:10) {⏎  if (i %% 2 == 0) next⏎  print(i)⏎}	Skips to the next iteration (next)
-Control Flow	switch(type,⏎  a = "first",⏎  b = "second",⏎  "other")	Chooses a value by a name
+Control Flow	type <- "b"⏎switch(type,⏎  a = "first",⏎  b = "second",⏎  "other")	Chooses a value by a name
 Control Flow	f <- function(x, n = 2) {⏎  x^n⏎}	A function with a default argument
 Control Flow	f <- function(...) {⏎  args <- list(...)⏎  length(args)⏎}	A function with any arguments
 Control Flow	f <- function(x) {⏎  if (x < 0) return(NA)⏎  sqrt(x)⏎}	A function with an early return
@@ -281,7 +281,7 @@ Statistics	pairwise.t.test(x, g, p.adjust.method = "bonferroni")	Pairwise t-test
 Statistics	fit <- lm(y ~ x)	A linear model (regression)
 Statistics	summary(lm(y ~ x))	The coefficients, R² and tests of a linear model
 Statistics	predict(fit, newdata = data.frame(x = 20))	Predictions of a model
-Statistics	glm(cbind(succ, fail) ~ x, family = binomial)	A generalized linear model (logistic)
+Statistics	succ <- c(1, 3, 5, 8); fail <- 10 - succ; dose <- 1:4; glm(cbind(succ, fail) ~ dose, family = binomial)	A generalized linear model (logistic)
 Statistics	hc <- hclust(dist(USArrests))	Hierarchical cluster analysis
 Statistics	cl <- kmeans(iris[, 1:4], 3)	k-means clustering
 Statistics	prcomp(USArrests, scale. = TRUE)	Principal component analysis
@@ -317,7 +317,7 @@ Statistics	loess(y ~ x)	A local regression (smoothing)
 Statistics	cutree(hc, k = 3)	The clusters of a hierarchical clustering
 Statistics	acf(x)	The autocorrelation function
 Statistics	ts(x, start = 2000, frequency = 12)	A monthly time series
-Statistics	decompose(ts(x, frequency = 12))	Trend, season and rest of a time series
+Statistics	decompose(co2)	Trend, season and rest of a monthly time series (here the CO2 data of R)
 Statistics	boot::boot(x, function(d, i) mean(d[i]), R = 1000)	A bootstrap of the mean
 # ---- Matrix
 Matrix	m1 <- matrix(c(29, 26, 58, 53, 61, 54, 33, 21, 46), 3, 3)	A 3 x 3 matrix
@@ -391,7 +391,7 @@ Plots	library(ggplot2); ggplot(df, aes(x, y)) + geom_point()	A scatter plot with
 Plots	ggplot(df, aes(x)) + geom_histogram(bins = 20)	A histogram with ggplot2
 Plots	ggplot(df, aes(g, x)) + geom_boxplot()	Box plots with ggplot2
 Plots	ggplot(df, aes(x, y)) + geom_point() + geom_smooth(method = "lm")	Points with a regression line
-Plots	ggplot(df, aes(x, y, colour = g)) + geom_point() + facet_wrap(~ g)	Small multiples by groups
+Plots	ggplot(df, aes(x, y, colour = group)) + geom_point() + facet_wrap(~ group)	Small multiples by groups
 Plots	png("plot.png", 800, 600); plot(x); dev.off()	Saves a plot as PNG
 Plots	pdf("plot.pdf"); plot(x); dev.off()	Saves a plot as PDF
 Plots	ggsave("plot.png", width = 6, height = 4)	Saves the last ggplot
@@ -409,7 +409,7 @@ Files and I/O	read.csv2("data.csv")	Reads a CSV with ; and decimal commas
 Files and I/O	readxl::read_excel("data.xlsx", sheet = 1)	Reads an Excel sheet
 Files and I/O	jsonlite::fromJSON("data.json")	Reads a JSON file
 Files and I/O	save(x, y, file = "data.RData"); load("data.RData")	Saves and loads several objects
-Files and I/O	sink("output.txt"); print(summary(x)); sink()	Writes the output to a file
+Files and I/O	capture.output(summary(x), file = "output.txt")	Writes the output to a file (also in the R-Shell)
 Files and I/O	source("script.R")	Runs an R script
 Files and I/O	download.file(url, "file.zip"); unzip("file.zip")	Downloads and unpacks a file
 Files and I/O	lapply(list.files(pattern = "\\.csv$"), read.csv)	Reads all CSV files of the folder
@@ -432,7 +432,7 @@ Spatial Statistics	st_area(v); st_buffer(v, 10)	Area and buffer of the geometrie
 Spatial Statistics	library(terra)	Loads terra (raster data)
 Spatial Statistics	r <- rast("file.tif")	Reads a raster file
 Spatial Statistics	values(r)	The values of a raster
-Spatial Statistics	writeRaster(r, "out.tif")	Writes a raster file
+Spatial Statistics	writeRaster(r, "out.tif", overwrite = TRUE)	Writes a raster file
 Spatial Statistics	Gest(X); Fest(X)	The nearest neighbour (G) and empty space (F) functions
 Spatial Statistics	clarkevans(X)	The Clark-Evans index of aggregation
 Spatial Statistics	quadratcount(X, 4, 4)	The counts of points in quadrats
@@ -442,11 +442,11 @@ Spatial Statistics	marks(X) <- runif(npoints(X))	Values (marks) of the points
 Spatial Statistics	st_crs(v); st_transform(v, 3857)	The coordinate system and a transformation
 Spatial Statistics	st_intersection(a, b)	The intersection of geometries
 Spatial Statistics	st_distance(a, b)	The distances of geometries
-Spatial Statistics	st_join(points, polygons)	A spatial join (the polygon of each point)
+Spatial Statistics	st_join(pts, polygons)	A spatial join (the polygon of each point; pts: sf points)
 Spatial Statistics	st_as_sf(df, coords = c("lon", "lat"), crs = 4326)	Points from a data frame with coordinates
 Spatial Statistics	plot(st_geometry(v))	Plots the geometries
 Spatial Statistics	crop(r, ext(0, 10, 0, 10))	Crops a raster to an extent
-Spatial Statistics	extract(r, points)	The raster values at points
+Spatial Statistics	extract(r, pts)	The raster values at points (pts: a matrix of x, y or vector points)
 Spatial Statistics	terrain(r, "slope")	The slope of an elevation raster
 Spatial Statistics	aggregate(r, fact = 2)	A raster with a coarser resolution
 Spatial Statistics	focal(r, w = matrix(1, 3, 3), fun = mean)	A moving window (3 x 3 mean) of a raster

@@ -46,32 +46,22 @@ public class PythonSnippetsView extends SnippetsView {
 		}
 	}
 
+	/* A recipe (also of several lines: the input grows) into the input */
 	@Override
 	protected void toShell(String code) {
 		PythonShellView shell = shell();
 		if (shell != null) {
-			shell.setCode(oneLine(code));
+			shell.setCode(code);
 		}
 	}
 
+	/* A recipe runs as if typed: shown with its lines (>>> and ...) */
 	@Override
 	protected void runInShell(String code) {
 		PythonShellView shell = shell();
 		if (shell != null) {
-			shell.evaluate(oneLine(code));
+			shell.evaluate(code);
 		}
-	}
-
-	/*
-	 * A recipe of several lines (e.g., a loop) for the input of the Python-Shell
-	 * (one line): executed from a temporary script in the namespace of the shell
-	 */
-	private static String oneLine(String code) {
-		if (!code.contains("\n")) {
-			return code;
-		}
-		String file = script(code, ".py");
-		return file == null ? code : "exec(open(r\"" + file + "\", encoding=\"utf-8\").read())";
 	}
 
 	@Override

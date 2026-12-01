@@ -6,7 +6,7 @@
 | Windows (x86_64) | `bio7-VERSION-windows-x86_64.zip`: unzip and start `Bio7.exe` |
 | Linux (x86_64, aarch64) | `bio7-VERSION-linux-<arch>.tar.gz`: unpack and start `Bio7` |
 
-Bio7 includes its Java runtime (Eclipse Temurin 27 with Nashorn): no Java installation is needed.
+Bio7 includes its Java runtime (Eclipse Temurin JDK_RELEASE with Nashorn): no Java installation is needed.
 The checksums of all files are in `SHA256SUMS.txt` (`shasum -a 256 -c SHA256SUMS.txt`).
 Bio7 is licensed under the EPL-2.0 (`LICENSE.txt`); the included third-party components
 and their licenses are listed in `THIRD-PARTY-NOTICES.md` (also in every download).

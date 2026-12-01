@@ -137,7 +137,19 @@ public class RTools {
 	 * @param expression a R expression as a string.
 	 */
 	public static void printJob(String expression) {// helper class to print
+		printJob(expression, null);
+	}
+
+	/**
+	 * Evaluates and prints an expression to the Bio7 console executed in a job.
+	 * 
+	 * @param expression a R expression as a string.
+	 * @param done       called when the evaluation has ended (also if it was not
+	 *                   started, e.g., without R) or null
+	 */
+	public static void printJob(String expression, Runnable done) {
 		if (!connected()) {
+			run(done);
 			return;
 		}
 		if (RState.isBusy() == false) {
@@ -161,6 +173,7 @@ public class RTools {
 
 						System.out.flush();
 					}
+					run(done);
 				}
 
 			});
@@ -180,7 +193,7 @@ public class RTools {
 
 			/* Embedded R (no process of R): the expression waits for R (it was lost before) */
 			if (p == null) {
-				RWait.whenFree("the R expression", () -> printJob(expression));
+				RWait.whenFree("the R expression", () -> printJob(expression, done));
 				return;
 			}
 			// Write to the output!
@@ -205,9 +218,36 @@ public class RTools {
 			}
 
 			// Bio7Dialog.message("R is busy!");
+			run(done);
 
 		}
 
+	}
+
+	/**
+	 * The R code which evaluates an expression of the R-Shell (and the console of
+	 * Bio7) and returns its printed output as text; an error is a message. With
+	 * the preference "Show the value of assignments" (default) the value is always
+	 * printed (also of x <- 5), else only a visible value as in the console of R
+	 * (no output of assignments and invisible()).
+	 *
+	 * @param expression an R expression
+	 * @return the R code
+	 */
+	public static String shellExpression(String expression) {
+		String error = "error = function(e) {message(paste(\"Error: \",e$message))";
+		if (Bio7Plugin.getDefault().getPreferenceStore().getBoolean("SHELL_SHOW_ASSIGNMENTS")) {
+			return "paste(capture.output(print(tryCatch({(" + expression + ")}," + error + "}))),collapse=\"\\n\")";
+		}
+		return "paste(capture.output((function(v) if (is.list(v) && isTRUE(v$visible)) print(v$value))(tryCatch(withVisible({" + expression
+				+ "})," + error + "; NULL}))),collapse=\"\\n\")";
+	}
+
+	/* Runs a callback (null: none) */
+	private static void run(Runnable done) {
+		if (done != null) {
+			done.run();
+		}
 	}
 
 	/**
@@ -303,7 +343,19 @@ public class RTools {
 	 * @param expressions a R expression as a string.
 	 */
 	public static void printJobs(String[] expressions) {// helper class to print
+		printJobs(expressions, null);
+	}
+
+	/**
+	 * Evaluates and prints expressions to the Bio7 console executed in a job.
+	 * 
+	 * @param expressions R expressions.
+	 * @param done        called when the evaluation has ended (also if it was not
+	 *                    started) or null
+	 */
+	public static void printJobs(String[] expressions, Runnable done) {
 		if (!connected()) {
+			run(done);
 			return;
 		}
 		if (RState.isBusy() == false) {
@@ -327,6 +379,7 @@ public class RTools {
 						System.out.flush();
 						RState.setBusy(false);
 					}
+					run(done);
 				}
 			});
 
@@ -335,6 +388,7 @@ public class RTools {
 		} else {
 
 			Bio7Dialog.message("R is busy!");
+			run(done);
 
 		}
 

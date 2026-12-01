@@ -25,21 +25,48 @@ def _pd():
     return sys.modules.get("pandas")
 
 
-def run(code):
-    """Runs code like the console (the value of a last expression is printed); returns the output."""
+def _assigned_names(stmt):
+    """The names of an assignment (x = 1, a, b = 1, 2, x += 1, x: int = 1) or None (e.g., to an attribute)."""
+    if isinstance(stmt, ast.Assign):
+        targets = stmt.targets[-1:]
+    elif isinstance(stmt, (ast.AugAssign, ast.AnnAssign)) and getattr(stmt, "value", None) is not None:
+        targets = [stmt.target]
+    else:
+        return None
+    names = []
+    for t in targets:
+        if isinstance(t, ast.Name):
+            names.append(t.id)
+        elif isinstance(t, (ast.Tuple, ast.List)) and all(isinstance(e, ast.Name) for e in t.elts):
+            names.extend(e.id for e in t.elts)
+        else:
+            return None
+    return names or None
+
+
+def run(code, show_assignments="0"):
+    """Runs code like the console (the value of a last expression is printed); returns the output.
+    show_assignments "1": the value of a last assignment to names is printed too (x = 5 shows 5)."""
     out = io.StringIO()
     with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
         try:
             tree = ast.parse(code, "<shell>", "exec")
             last = None
+            assigned = None
             if tree.body and isinstance(tree.body[-1], ast.Expr):
                 last = ast.Expression(tree.body.pop().value)
+            elif str(show_assignments) == "1" and tree.body:
+                assigned = _assigned_names(tree.body[-1])
             exec(compile(tree, "<shell>", "exec"), _main.__dict__)
             if last is not None:
                 value = eval(compile(last, "<shell>", "eval"), _main.__dict__)
                 if value is not None:
                     _main.__dict__["_"] = value
                     print(repr(value))
+            elif assigned:
+                values = [_main.__dict__[n] for n in assigned if n in _main.__dict__]
+                if values:
+                    print(repr(values[0] if len(values) == 1 else tuple(values)))
         except SystemExit:
             print("exit() is not available in the embedded Python of Bio7")
         except BaseException as e:

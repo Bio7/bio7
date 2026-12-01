@@ -65,6 +65,16 @@ public class Python extends FieldEditorPreferencePage implements IWorkbenchPrefe
 				"Remove all variables before a script runs (a clean run; not with flows: their steps use the variables of earlier steps)",
 				BooleanFieldEditor.DEFAULT, getFieldEditorParent()));
 		addField(new SpacerFieldEditor(getFieldEditorParent()));
+		/* As the R-Shell (Preferences > R): the output of Python (scripts, console, threads) also in the Python-Shell */
+		addField(new LabelFieldEditor("Python-Shell:", getFieldEditorParent()));
+		addField(new BooleanFieldEditor("STREAM_TO_PYSHELL", "Display output/error stream of console (the output of Python, errors in red)",
+				getFieldEditorParent()));
+		IntegerFieldEditor pyLines = new IntegerFieldEditor("PYSHELL_INPUT_LINES", "Maximum lines of the input (Shift+Return: a new line; more lines: a scrollbar)", getFieldEditorParent());
+		pyLines.setValidRange(1, 50);
+		addField(pyLines);
+		addField(new BooleanFieldEditor("SHELL_SHOW_ASSIGNMENTS", "Show the value of assignments (x = 5; off: as the console of Python; also for the R-Shell)",
+				getFieldEditorParent()));
+		addField(new SpacerFieldEditor(getFieldEditorParent()));
 		/* As the R-Shell code completion (Preferences > R) */
 		addField(new LabelFieldEditor("Python-Shell code completion (close and reopen the Python-Shell view or restart to apply):", getFieldEditorParent()));
 		addField(new BooleanFieldEditor("PYSHELL_TYPED_CODE_COMPLETION", "Open code completion when typing", getFieldEditorParent()));

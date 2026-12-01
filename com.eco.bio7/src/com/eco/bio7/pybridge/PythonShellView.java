@@ -66,6 +66,8 @@ public class PythonShellView extends ViewPart {
 	private StyledText output;
 	private final List<String> names = new ArrayList<>();
 	private final List<String> history = new ArrayList<>();
+	/* The styles of the output (colors, links) */
+	private com.eco.bio7.rbridge.views.ShellOutput outputStyles;
 	private int historyIndex;
 	private String filter = "all";
 	private Font font;
@@ -79,12 +81,32 @@ public class PythonShellView extends ViewPart {
 
 	@Override
 	public void createPartControl(Composite parent) {
+		instance = this;
 		/* The layout of the R-Shell: 6 equal columns, the input, two rows of buttons, list and output */
 		parent.setLayout(new GridLayout(6, true));
-		input = new com.eco.bio7.rbridge.views.RShellText(parent, SWT.SINGLE | SWT.BORDER);
+		input = new com.eco.bio7.rbridge.views.RShellText(parent, SWT.MULTI | SWT.BORDER | SWT.V_SCROLL);
 		GridData gdInput = new GridData(SWT.FILL, SWT.FILL, true, false, 6, 1);
 		input.setLayoutData(gdInput);
-		input.setToolTipText("Python code (Enter: evaluate, Up/Down: history, " + PythonShellCompletion.activationKey().format() + ": code completion)");
+		/* Colors of the code; the input grows with its lines (Shift+Return) up to the lines of the preferences, then a scrollbar */
+		input.setSyntax("python");
+		input.setGrowing(Bio7Plugin.getDefault().getPreferenceStore().getInt("PYSHELL_INPUT_LINES"));
+		/* A change of the preference applies at once */
+		org.eclipse.jface.util.IPropertyChangeListener linesListener = event -> {
+			if ("PYSHELL_INPUT_LINES".equals(event.getProperty()) && !input.isDisposed()) {
+				input.getDisplay().asyncExec(() -> {
+					if (!input.isDisposed()) {
+						input.setMaxLines(Bio7Plugin.getDefault().getPreferenceStore().getInt("PYSHELL_INPUT_LINES"));
+					}
+				});
+			}
+		};
+		Bio7Plugin.getDefault().getPreferenceStore().addPropertyChangeListener(linesListener);
+		input.addDisposeListener(e -> Bio7Plugin.getDefault().getPreferenceStore().removePropertyChangeListener(linesListener));
+		input.setToolTipText("Python code (Enter: evaluate, Shift+Enter: new line, Up/Down: history (first/last line), Ctrl+R: search the history, "
+				+ PythonShellCompletion.activationKey().format() + ": code completion)");
+		/* The history of the former sessions */
+		history.addAll(com.eco.bio7.rbridge.views.ShellHistory.load("python"));
+		historyIndex = history.size();
 		syntaxCheck();
 		/* Before the key listener: an open popup takes Return and the arrow keys */
 		completion = new PythonShellCompletion(input);
@@ -92,12 +114,23 @@ public class PythonShellView extends ViewPart {
 			if (!e.doit || completion.isOpen()) {
 				return;
 			}
+			int modifiers = e.stateMask & SWT.MODIFIER_MASK;
 			if (e.keyCode == SWT.CR || e.keyCode == SWT.KEYPAD_CR) {
 				e.doit = false;
-				evaluate();
-			} else if (e.keyCode == SWT.ARROW_UP || e.keyCode == SWT.ARROW_DOWN) {
+				if (modifiers == SWT.SHIFT) {
+					/* A new line (the input grows) */
+					input.insert("\n");
+				} else if (modifiers == 0) {
+					evaluate();
+				}
+			} else if (modifiers == 0 && ((e.keyCode == SWT.ARROW_UP && input.isCaretOnFirstLine())
+					|| (e.keyCode == SWT.ARROW_DOWN && input.isCaretOnLastLine()))) {
+				/* The history (in a block of several lines the arrows move between the lines) */
 				e.doit = false;
 				browseHistory(e.keyCode == SWT.ARROW_UP ? -1 : 1);
+			} else if (modifiers == SWT.CTRL && (e.keyCode == 'r' || e.keyCode == 'R')) {
+				e.doit = false;
+				searchHistory();
 			}
 		});
 
@@ -133,6 +166,8 @@ public class PythonShellView extends ViewPart {
 		objectList.addListener(SWT.DefaultSelection, _ -> showSelected("show"));
 		objectList.setMenu(createMenu());
 		output = new StyledText(sash, SWT.MULTI | SWT.V_SCROLL | SWT.H_SCROLL | SWT.BORDER | SWT.READ_ONLY);
+		/* Colors (code, errors, warnings, the run time) and links of file references of errors */
+		outputStyles = com.eco.bio7.rbridge.views.ShellOutput.install(output);
 		sash.setWeights(233, 319);
 		applyFont(loadFont());
 		OPEN.add(this);
@@ -261,6 +296,45 @@ public class PythonShellView extends ViewPart {
 		void run() throws Exception;
 	}
 
+	@Override
+	public void dispose() {
+		if (instance == this) {
+			instance = null;
+		}
+		super.dispose();
+	}
+
+	/* The open Python-Shell (for the output of Python, see stream) */
+	private static volatile PythonShellView instance;
+
+	/**
+	 * Appends output of Python (e.g., of a script, the console or a thread) to the
+	 * output of the open Python-Shell, errors in red (preference "Display
+	 * output/error stream of console"). Does not wait for the UI thread.
+	 *
+	 * @param text  the text
+	 * @param error true for sys.stderr
+	 */
+	public static void stream(String text, boolean error) {
+		PythonShellView view = instance;
+		if (view == null || text == null || text.isEmpty()) {
+			return;
+		}
+		Display.getDefault().asyncExec(() -> {
+			StyledText out = view.output;
+			if (out == null || out.isDisposed()) {
+				return;
+			}
+			String t = text.replace("\r", "");
+			if (error && view.outputStyles != null) {
+				view.outputStyles.appendError(t);
+			} else {
+				out.append(t);
+			}
+			out.setTopIndex(out.getLineCount() - 1);
+		});
+	}
+
 	private void print(String text) {
 		Display.getDefault().asyncExec(() -> {
 			if (output != null && !output.isDisposed()) {
@@ -354,23 +428,72 @@ public class PythonShellView extends ViewPart {
 	}
 
 	private void evaluate() {
-		String code = input.getText();
+		String code = input.getText().replace("\r\n", "\n").replace('\r', '\n');
 		if (code.isBlank()) {
 			return;
 		}
 		history.remove(code);
 		history.add(code);
 		historyIndex = history.size();
+		/* The history for the next sessions */
+		com.eco.bio7.rbridge.views.ShellHistory.save("python", history);
 		input.setText("");
-		print(">>> " + code + "\n");
+		/* The lines as in the console of Python: >>> and ... */
+		StringBuilder shown = new StringBuilder();
+		String[] lines = code.split("\n", -1);
+		for (int i = 0; i < lines.length; i++) {
+			shown.append(i == 0 ? ">>> " : "... ").append(lines[i]).append('\n');
+		}
+		print(shown.toString());
 		runShow(code);
+	}
+
+	/* The history searched (Ctrl+R): the selected entry in the input */
+	private void searchHistory() {
+		String entry = com.eco.bio7.rbridge.views.ShellHistory.search(getSite().getShell(), history);
+		if (entry != null) {
+			input.setText(entry);
+			input.setCaretOffset(input.getCharCount());
+			input.setFocus();
+		}
+	}
+
+	/* The view as busy (its tab) while code runs */
+	private void busy(boolean on) {
+		Display.getDefault().asyncExec(() -> {
+			if (input == null || input.isDisposed()) {
+				return;
+			}
+			org.eclipse.ui.progress.IWorkbenchSiteProgressService service = getSite().getService(org.eclipse.ui.progress.IWorkbenchSiteProgressService.class);
+			if (service != null) {
+				if (on) {
+					service.incrementBusy();
+				} else {
+					service.decrementBusy();
+				}
+			}
+		});
 	}
 
 	/* Runs code, prints the output and lists the objects again */
 	private void runShow(String code) {
+		boolean assignments = Bio7Plugin.getDefault().getPreferenceStore().getBoolean("SHELL_SHOW_ASSIGNMENTS");
+		long start = System.nanoTime();
+		busy(true);
 		async(() -> {
-			PyValue out = call("run", code);
-			print(text(out));
+			try {
+				PyValue out = call("run", code, assignments ? "1" : "0");
+				print(text(out));
+			} finally {
+				busy(false);
+				long nanos = System.nanoTime() - start;
+				/* The run time of a longer evaluation */
+				Display.getDefault().asyncExec(() -> {
+					if (outputStyles != null && output != null && !output.isDisposed()) {
+						outputStyles.appendTime(nanos);
+					}
+				});
+			}
 			refreshNow();
 		});
 	}
@@ -855,7 +978,8 @@ public class PythonShellView extends ViewPart {
 				Python-Shell (embedded Python of Bio7)
 
 				Text field: Python code, Enter evaluates (the value of an expression is shown),
-				Up/Down: the history. The workspace is shared with the Python console and the scripts.
+				Shift+Enter: a new line (a block of several lines), Up/Down: the history (on the first or last line),
+				Ctrl+R: search the history (also of the former sessions). The workspace is shared with the Python console and the scripts.
 
 				List: the objects (select: description, double click: show).
 				Menu of the list: Show, Summary, Filter, Convert, Transfer to Table,
@@ -902,6 +1026,7 @@ public class PythonShellView extends ViewPart {
 		output.setFont(use);
 		/* The height of the input from the font (as in the R-Shell) */
 		com.eco.bio7.util.Util.updateTextHeight(input, use, input.getParent());
+		input.updateHeight();
 		if (old != null) {
 			old.dispose();
 		}

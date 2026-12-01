@@ -2,18 +2,29 @@
 # Downloads the JDKs bundled with Bio7 (Eclipse Temurin) and Nashorn (the
 # JavaScript engine, as modules on the --module-path of Bio7.product) into the
 # platform folders of this feature (<platform>/jdk, not in git). Used by the
-# GitHub workflows before the Maven build, and locally to update the JDKs.
+# GitHub workflows before the Maven build (a release bundles the latest JDK),
+# and locally to update the JDKs.
 #
-#   ./fetch_jdks.sh                  all platforms
+#   ./fetch_jdks.sh                  all platforms, the latest release of JDK 27
 #   ./fetch_jdks.sh mac_aarch64      one or more platforms
-#   BIO7_JDK_RELEASE=jdk-27+35 ./fetch_jdks.sh   another Temurin release
+#   BIO7_JDK_FEATURE=28 ./fetch_jdks.sh      the latest release of another JDK version
+#   BIO7_JDK_FEATURE=latest ./fetch_jdks.sh  the latest release of the newest JDK version
+#   BIO7_JDK_RELEASE=jdk-27+35 ./fetch_jdks.sh   a given Temurin release
+#
+# The latest release is the newest general availability release of Adoptium
+# which is available for all platforms (a new release can come a few days later
+# for some platforms). The release is written to the environment of a GitHub
+# workflow as BIO7_JDK_RELEASE (e.g., for the release notes).
+# BIO7_JDK_RESOLVE_ONLY=1 ./fetch_jdks.sh only prints the release (no download).
 #
 # Every download is checked: the JDK against the SHA-256 of Adoptium, the
 # Nashorn jars against the SHA-256 below. A JDK of the same release already
 # in place is kept.
 set -euo pipefail
 
-RELEASE="${BIO7_JDK_RELEASE:-jdk-27.0.1.0.2+1}"
+FEATURE="${BIO7_JDK_FEATURE:-27}"
+# Without the API of Adoptium (offline): this release
+FALLBACK_RELEASE=jdk-27.0.1.1+4
 HERE="$(cd "$(dirname "$0")" && pwd)"
 API=https://api.adoptium.net/v3
 MAVEN=https://repo1.maven.org/maven2
@@ -70,14 +81,72 @@ fetch() {   # <platform folder> <Adoptium os> <Adoptium arch> <archive type> <Ja
 	cp "$HERE/nashorn/LICENSE" "$nashorn/LICENSE"
 }
 
+# The Adoptium os and arch of a platform folder
+target() {
+	case "$1" in
+	linux_x86_64)  echo "linux x64" ;;
+	linux_aarch64) echo "linux aarch64" ;;
+	win_x86_64)    echo "windows x64" ;;
+	mac_aarch64)   echo "mac aarch64" ;;
+	*) echo "Unknown platform: $1 (linux_x86_64, linux_aarch64, win_x86_64, mac_aarch64)" >&2; exit 1 ;;
+	esac
+}
+
+# The newest release of the JDK version which is available for all platforms
+latest_release() {
+	local feature="$FEATURE" names name p os arch ok
+	if [ "$feature" = latest ]; then
+		feature="$(curl -fsSL "$API/info/available_releases" | sed -n 's/.*"most_recent_feature_release" *: *\([0-9]*\).*/\1/p')"
+		[ -n "$feature" ] || return 1
+	fi
+	names="$(curl -fsSL "$API/info/release_names?version=%5B$feature%2C$((feature + 1))%29&image_type=jdk&vendor=eclipse&release_type=ga&sort_order=DESC&page_size=20" \
+		| sed -n 's/^ *"\(jdk-[^"]*\)",\{0,1\} *$/\1/p')" || return 1
+	for name in $names; do
+		ok=1
+		for p in "${platforms[@]}"; do
+			read -r os arch <<< "$(target "$p")"
+			if ! curl -fsSL -o /dev/null "$API/checksum/version/${name//+/%2B}/$os/$arch/jdk/hotspot/normal/eclipse"; then
+				ok=0
+				break
+			fi
+		done
+		if [ "$ok" = 1 ]; then
+			echo "$name"
+			return 0
+		fi
+	done
+	return 1
+}
+
 platforms=("$@")
 [ ${#platforms[@]} -gt 0 ] || platforms=(linux_x86_64 linux_aarch64 win_x86_64 mac_aarch64)
+for p in "${platforms[@]}"; do target "$p" > /dev/null; done
+
+if [ -n "${BIO7_JDK_RELEASE:-}" ]; then
+	RELEASE="$BIO7_JDK_RELEASE"
+	echo "The given Temurin release: $RELEASE"
+elif RELEASE="$(latest_release)" && [ -n "$RELEASE" ]; then
+	if [ "$FEATURE" = latest ]; then
+		echo "The latest Temurin release (newest JDK version) for the platforms: $RELEASE"
+	else
+		echo "The latest Temurin release of JDK $FEATURE for the platforms: $RELEASE"
+	fi
+else
+	RELEASE="$FALLBACK_RELEASE"
+	echo "The latest release could not be found (API of Adoptium): $RELEASE" >&2
+fi
+if [ -n "${BIO7_JDK_RESOLVE_ONLY:-}" ]; then
+	exit 0
+fi
+if [ -n "${GITHUB_ENV:-}" ]; then
+	echo "BIO7_JDK_RELEASE=$RELEASE" >> "$GITHUB_ENV"
+fi
+
 for p in "${platforms[@]}"; do
+	read -r os arch <<< "$(target "$p")"
 	case "$p" in
-	linux_x86_64)  fetch linux_x86_64  linux   x64     tar.gz "" ;;
-	linux_aarch64) fetch linux_aarch64 linux   aarch64 tar.gz "" ;;
-	win_x86_64)    fetch win_x86_64    windows x64     zip    "" ;;
-	mac_aarch64)   fetch mac_aarch64   mac     aarch64 tar.gz Contents/Home ;;
-	*) echo "Unknown platform: $p (linux_x86_64, linux_aarch64, win_x86_64, mac_aarch64)" >&2; exit 1 ;;
+	win_x86_64)  fetch "$p" "$os" "$arch" zip    "" ;;
+	mac_aarch64) fetch "$p" "$os" "$arch" tar.gz Contents/Home ;;
+	*)           fetch "$p" "$os" "$arch" tar.gz "" ;;
 	esac
 done

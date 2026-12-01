@@ -725,6 +725,12 @@ public class ApplicationWorkbenchWindowAdvisor extends WorkbenchWindowAdvisor {
 		/* The working directory is the folder of the script while it runs (as Spyder); no clean run by default (flows) */
 		store.setDefault("PYTHON_SCRIPT_CHDIR", true);
 		store.setDefault("PYTHON_CLEAR_BEFORE_RUN", false);
+		store.setDefault("STREAM_TO_PYSHELL", false);
+		/* The R-Shell and the Python-Shell show the value of x <- 5 / x = 5 */
+		store.setDefault("SHELL_SHOW_ASSIGNMENTS", true);
+		/* The maximal number of lines of the input of the R-Shell and the Python-Shell (then a scrollbar) */
+		store.setDefault("RSHELL_INPUT_LINES", 8);
+		store.setDefault("PYSHELL_INPUT_LINES", 8);
 		/* The switch R/Python of the Image-Methods view closes the views of the other language */
 		store.setDefault("IMAGE_METHODS_CLOSE_VIEWS", true);
 

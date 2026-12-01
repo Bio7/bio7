@@ -29,7 +29,7 @@ Variables	import numpy; numpy.__file__	Where a module is installed
 Variables	import time; t0 = time.perf_counter()	Starts a time measurement (time.perf_counter() - t0)
 Variables	import timeit; timeit.timeit("sum(range(1000))", number=1000)	The time a statement takes
 Variables	os.environ.get("HOME")	An environment variable
-Variables	import inspect; print(inspect.getsource(f))	The source code of a function
+Variables	import inspect, statistics; print(inspect.getsource(statistics.median))	The source code of a function (of a module)
 Variables	import inspect; inspect.signature(f)	The parameters of a function
 # ---- NumPy Arrays
 NumPy Arrays	import numpy as np	Imports numpy
@@ -100,7 +100,7 @@ Data	df.sort_values("x")	The rows sorted by a column
 Data	df["z"] = df["x"] * 2	Adds a column
 Data	pd.concat([df, df2])	Adds the rows of another data frame
 Data	pd.merge(df1, df2, on="id")	Joins two data frames by a column
-Data	df.groupby("group")["x"].mean()	Summarizes a column by groups
+Data	df.groupby("g")["x"].mean()	Summarizes a column by groups
 Data	df.describe()	The summary statistics of the columns
 Data	list(map(lambda v: v ** 2 / 5, x))	Applies a function to each element
 Data	def f(x): return x ** 2	Defines a function
@@ -126,7 +126,7 @@ Data	d.get("missing", 0)	A value of a dictionary with a default
 Data	d.items(); d.keys(); d.values()	The entries, keys and values of a dictionary
 Data	{k: v for k, v in d.items() if v}	A dictionary comprehension
 Data	from collections import defaultdict; groups = defaultdict(list)	A dictionary with a default value
-Data	sorted(d.items(), key=lambda kv: kv[1], reverse=True)	A dictionary sorted by its values
+Data	counts = {"a": 3, "b": 1, "c": 2}; sorted(counts.items(), key=lambda kv: kv[1], reverse=True)	A dictionary sorted by its values
 Data	a, b = b, a	Swaps two variables
 Data	first, *rest = x	Unpacks a list
 Data	import copy; copy.deepcopy(d)	A deep copy of an object
@@ -145,14 +145,14 @@ Data	df.drop_duplicates()	Removes duplicate rows
 Data	df["g"].value_counts()	The counts of the values of a column
 Data	df.pivot_table(values="x", index="g", aggfunc="mean")	A pivot table
 Data	df.melt(id_vars="id", value_vars=["x", "y"])	Converts a data frame from wide to long
-Data	df.apply(np.sqrt)	Applies a function to each column
+Data	df[["x", "y"]].apply(np.sqrt)	Applies a function to each column
 Data	df["g"] = df["g"].astype("category")	A categorical column
-Data	pd.crosstab(df["a"], df["b"])	A contingency table
+Data	pd.crosstab(df["g"], df["x"] > 20)	A contingency table
 Data	df.info()	The columns, types and missing values
 Data	df.to_numpy()	The values as a numpy array
 # ---- Control Flow
-Control Flow	if x > 10:⏎    print("big")⏎elif x > 5:⏎    print("medium")⏎else:⏎    print("small")	if, elif, else
-Control Flow	label = "big" if x > 10 else "small"	A conditional expression
+Control Flow	value = 7⏎if value > 10:⏎    print("big")⏎elif value > 5:⏎    print("medium")⏎else:⏎    print("small")	if, elif, else
+Control Flow	value = 7; label = "big" if value > 10 else "small"	A conditional expression
 Control Flow	for i in range(10):⏎    print(i)	A for loop over numbers
 Control Flow	for v in values:⏎    print(v)	A for loop over the values of a list
 Control Flow	for i, v in enumerate(values):⏎    print(i, v)	A for loop with the index
@@ -183,7 +183,7 @@ Control Flow	class Point:⏎    def __init__(self, x, y):⏎        self.x, self
 Control Flow	from dataclasses import dataclass⏎⏎@dataclass⏎class Sample:⏎    name: str⏎    value: float = 0.0	A data class
 # ---- Strings
 Strings	"-".join(["a", "b"])	Joins texts with a separator
-Strings	f"{pi:.2f} units"	Formats numbers in a text (f-string)
+Strings	import math; f"{math.pi:.2f} units"	Formats numbers in a text (f-string)
 Strings	f"{1234567.891:,.2f}"	A number with thousands separators
 Strings	f"{7:03d}"	A number with leading zeros
 Strings	len("Bio7")	The number of characters
@@ -201,25 +201,25 @@ Strings	s[::-1]	The text reversed
 Strings	s.isdigit(); s.isalpha()	Whether a text has only digits or letters
 Strings	s.encode("utf-8"); b.decode("utf-8")	Text to bytes and back
 # ---- Math
-Math	x + y; x - y; x * y; x / y	The arithmetic operators (element-wise for arrays)
-Math	x ** 2	Exponentiation
-Math	x % 3	Modulo (remainder of the division)
-Math	x // 3	Integer division
-Math	import math; math.sqrt(x)	The square root of a number
+Math	7 + 3; 7 - 3; 7 * 3; 7 / 3	The arithmetic operators (for numpy arrays element-wise: a + a)
+Math	2 ** 10	Exponentiation
+Math	17 % 5	Modulo (remainder of the division)
+Math	17 // 5	Integer division
+Math	import math; math.sqrt(2)	The square root of a number
 Math	np.sqrt(a)	The square root of the values of an array
 Math	np.cbrt(a)	The cube root
 Math	np.exp(a)	The exponential function
 Math	np.log(a)	The natural logarithm
 Math	np.log2(a); np.log10(a)	The binary and decimal logarithm
-Math	math.log(x, 2)	The logarithm to a base
+Math	math.log(8, 2)	The logarithm to a base
 Math	np.sin(a); np.cos(a); np.tan(a)	The trigonometric functions (radians)
 Math	np.arcsin(a); np.arccos(a); np.arctan(a)	The inverse trigonometric functions
 Math	np.arctan2(y, x)	The angle of the point (x, y)
-Math	round(x, 2)	Rounds to decimal places
+Math	round(3.14159, 2)	Rounds to decimal places
 Math	np.round(a, 2)	Rounds the values of an array
-Math	math.trunc(x)	Truncates toward 0
-Math	math.ceil(x); math.floor(x)	Rounds up or down to integers
-Math	abs(x)	The absolute value
+Math	math.trunc(-2.7)	Truncates toward 0
+Math	math.ceil(2.1); math.floor(2.9)	Rounds up or down to integers
+Math	abs(-3.5)	The absolute value
 Math	math.pi; math.e	The numbers pi and e
 Math	sum(x); math.prod(x)	The sum and product of the values
 Math	np.cumsum(a); np.cumprod(a)	The cumulative sums and products
@@ -237,7 +237,7 @@ Math	divmod(17, 5)	The integer division and remainder
 Math	math.isclose(0.1 + 0.2, 0.3)	Compares numbers with a tolerance
 Math	math.hypot(3, 4)	The length of a vector (3, 4)
 Math	math.gcd(12, 18); math.lcm(4, 6)	Greatest common divisor and least common multiple
-Math	math.inf; math.nan; math.isnan(x)	Infinity, NaN and the test for NaN
+Math	math.inf; math.nan; math.isnan(float("nan"))	Infinity, NaN and the test for NaN
 Math	np.sign(a)	The sign of the values
 Math	np.linalg.norm(a)	The Euclidean norm of a vector
 Math	np.dot(x, y)	The dot product of two vectors
@@ -248,7 +248,7 @@ Math	np.polyval([1, 0, -2], 3)	Evaluates a polynomial
 Math	np.roots([1, 0, -2])	The roots of a polynomial (here x² - 2)
 Math	np.convolve(a, np.ones(3) / 3, mode="valid")	A moving average (convolution)
 Math	np.gradient(a)	The numerical derivative
-Math	np.trapezoid(y, x)	The integral of sampled values (trapezoidal rule)
+Math	from scipy.integrate import trapezoid; trapezoid(y, x)	The integral of sampled values (trapezoidal rule)
 Math	optimize.minimize(lambda p: ((p - [2, 3]) ** 2).sum(), [1, 1])	The minimum of a function of several variables
 Math	optimize.curve_fit(lambda t, a, b: a * np.exp(b * t), x, y)	Fits a nonlinear model
 Math	from scipy.integrate import solve_ivp; solve_ivp(lambda t, n: 0.3 * n, (0, 10), [1])	Solves a differential equation
@@ -290,7 +290,7 @@ Statistics	from scipy.cluster.hierarchy import linkage; linkage(data, "ward")	Hi
 Statistics	from sklearn.cluster import KMeans; KMeans(3, n_init="auto").fit(data)	k-means clustering
 Statistics	from sklearn.decomposition import PCA; PCA(2).fit_transform(data)	Principal component analysis
 Statistics	from sklearn.manifold import MDS; MDS(2).fit_transform(data)	Multidimensional scaling
-Statistics	from sklearn.tree import DecisionTreeClassifier; DecisionTreeClassifier().fit(X, labels)	A classification tree
+Statistics	from sklearn.tree import DecisionTreeClassifier; DecisionTreeClassifier().fit(X, target)	A classification tree (X: the features, target: the classes)
 Statistics	np.average(a, weights=w)	The weighted mean
 Statistics	stats.median_abs_deviation(a)	The median absolute deviation
 Statistics	stats.iqr(a)	The interquartile range
@@ -305,7 +305,7 @@ Statistics	stats.levene(x, y, z)	Levene's test of the homogeneity of variances
 Statistics	stats.wilcoxon(x, y)	Wilcoxon signed-rank test (paired)
 Statistics	stats.friedmanchisquare(x, y, z)	Friedman test
 Statistics	stats.kendalltau(x, y)	Kendall's rank correlation
-Statistics	from statsmodels.stats.multitest import multipletests; multipletests(p, method="fdr_bh")	Adjusts p-values for multiple tests
+Statistics	from statsmodels.stats.multitest import multipletests; multipletests([0.01, 0.04, 0.03, 0.2], method="fdr_bh")	Adjusts p-values for multiple tests
 Statistics	smf.ols("y ~ x + I(x**2)", data=df).fit()	A polynomial regression
 Statistics	smf.ols("y ~ x1 * x2", data=df).fit()	A linear model with an interaction
 Statistics	smf.ols("x ~ C(g)", data=df).fit()	A linear model with a categorical variable
@@ -313,14 +313,14 @@ Statistics	import statsmodels.api as sm; sm.stats.anova_lm(fit)	The ANOVA table 
 Statistics	fit.aic; fit.bic	The information criteria of a model
 Statistics	fit.params; fit.conf_int()	The coefficients and their confidence intervals
 Statistics	fit.resid; fit.fittedvalues	The residuals and fitted values
-Statistics	smf.glm("count ~ x", data=df, family=sm.families.Poisson()).fit()	A Poisson regression
+Statistics	import statsmodels.api as sm; smf.glm("count ~ x", data=df, family=sm.families.Poisson()).fit()	A Poisson regression
 Statistics	smf.logit("success ~ x", data=df).fit()	A logistic regression
 Statistics	from statsmodels.nonparametric.smoothers_lowess import lowess; lowess(y, x)	A local regression (smoothing)
 Statistics	from scipy.cluster.hierarchy import fcluster; fcluster(Z, 3, "maxclust")	The clusters of a hierarchical clustering
 Statistics	from sklearn.preprocessing import StandardScaler; StandardScaler().fit_transform(data)	Standardizes the columns
-Statistics	from sklearn.model_selection import train_test_split; train_test_split(X, labels, test_size=0.3)	Splits data into training and test data
-Statistics	from sklearn.ensemble import RandomForestClassifier; RandomForestClassifier().fit(X, labels)	A random forest
-Statistics	from sklearn.metrics import accuracy_score; accuracy_score(labels, predicted)	The accuracy of a classification
+Statistics	from sklearn.model_selection import train_test_split; train_test_split(X, target, test_size=0.3)	Splits data into training and test data
+Statistics	from sklearn.ensemble import RandomForestClassifier; RandomForestClassifier().fit(X, target)	A random forest
+Statistics	from sklearn.metrics import accuracy_score; accuracy_score(target, predicted)	The accuracy of a classification
 Statistics	pd.Series(a).rolling(7).mean()	A moving average
 Statistics	pd.Series(a).autocorr(1)	The autocorrelation
 Statistics	stats.bootstrap((a,), np.mean, n_resamples=1000)	A bootstrap of the mean
@@ -365,16 +365,16 @@ Matrix	from scipy.spatial.distance import cdist; cdist(m1, m1)	The distance matr
 Matrix	np.einsum("ij,jk->ik", m1, m2)	A matrix product with Einstein notation
 # ---- Dates and Times
 Dates and Times	from datetime import date, datetime, timedelta; date.today(); datetime.now()	The current date and time
-Dates and Times	date.fromisoformat("2026-11-29")	A date from a text
-Dates and Times	datetime.strptime("29.11.2026", "%d.%m.%Y")	A date with a format
-Dates and Times	datetime.now().strftime("%Y-%m-%d %H:%M")	A date as a formatted text
-Dates and Times	(date(2026, 12, 24) - date.today()).days	The difference of dates in days
-Dates and Times	date.today() + timedelta(days=30)	A date 30 days later
-Dates and Times	date.today().isocalendar()	The ISO year, week and weekday
-Dates and Times	date.today().timetuple().tm_yday	The day of the year
+Dates and Times	from datetime import date; date.fromisoformat("2026-11-29")	A date from a text
+Dates and Times	from datetime import datetime; datetime.strptime("29.11.2026", "%d.%m.%Y")	A date with a format
+Dates and Times	from datetime import datetime; datetime.now().strftime("%Y-%m-%d %H:%M")	A date as a formatted text
+Dates and Times	from datetime import date; (date(2026, 12, 24) - date.today()).days	The difference of dates in days
+Dates and Times	from datetime import date, timedelta; date.today() + timedelta(days=30)	A date 30 days later
+Dates and Times	from datetime import date; date.today().isocalendar()	The ISO year, week and weekday
+Dates and Times	from datetime import date; date.today().timetuple().tm_yday	The day of the year
 Dates and Times	pd.date_range("2026-01-01", periods=12, freq="MS")	A sequence of dates (month starts)
 Dates and Times	pd.to_datetime(df["date"])	Converts a column to dates
-Dates and Times	df.set_index("date").resample("ME").mean()	Means by month (time series)
+Dates and Times	df.set_index("date").resample("ME").mean(numeric_only=True)	Means by month (time series)
 Dates and Times	df["date"].dt.year; df["date"].dt.day_name()	The year and weekday of dates
 # ---- Plots
 Plots	import matplotlib.pyplot as plt; plt.scatter(x, y); plt.show()	A scatter plot
@@ -385,18 +385,18 @@ Plots	plt.bar(["a", "b", "c"], [3, 5, 2])	A bar plot
 Plots	plt.xlabel("x"); plt.ylabel("y"); plt.title("Title")	Labels and title
 Plots	plt.legend(["a", "b"])	A legend
 Plots	fig, axes = plt.subplots(1, 2, figsize=(10, 4))	Two plots side by side
-Plots	ax.plot(x, y); ax.set(title="Title", xlabel="x")	A plot in an axes (object interface)
+Plots	fig, ax = plt.subplots(); ax.plot(x, y); ax.set(title="Title", xlabel="x")	A plot in an axes (object interface)
 Plots	plt.imshow(img, cmap="gray"); plt.colorbar()	Shows an image with a color bar
-Plots	plt.contour(X, Y, Z)	A contour plot
-Plots	ax = plt.figure().add_subplot(projection="3d"); ax.plot_surface(X, Y, Z)	A 3D surface
+Plots	X, Y = np.meshgrid(np.linspace(-3, 3, 50), np.linspace(-3, 3, 50)); Z = np.sin(X) * np.cos(Y); plt.contour(X, Y, Z)	A contour plot
+Plots	X, Y = np.meshgrid(np.linspace(-3, 3, 50), np.linspace(-3, 3, 50)); Z = np.sin(X) * np.cos(Y); ax = plt.figure().add_subplot(projection="3d"); ax.plot_surface(X, Y, Z)	A 3D surface
 Plots	X, Y = np.meshgrid(np.linspace(-3, 3, 50), np.linspace(-3, 3, 50))	A grid for surface and contour plots
 Plots	stats.probplot(a, plot=plt)	A normal Q-Q plot
 Plots	df.plot(x="x", y="y", kind="scatter")	A plot of a data frame (pandas)
 Plots	import seaborn as sns; sns.histplot(df, x="x", hue="g")	A histogram by groups (seaborn)
-Plots	sns.boxplot(df, x="g", y="x")	Box plots (seaborn)
-Plots	sns.regplot(df, x="x", y="y")	Points with a regression line (seaborn)
-Plots	sns.heatmap(df.corr(numeric_only=True), annot=True)	A heat map of the correlations
-Plots	sns.pairplot(df, hue="g")	The scatter plots of all pairs of columns
+Plots	import seaborn as sns; sns.boxplot(df, x="g", y="x")	Box plots (seaborn)
+Plots	import seaborn as sns; sns.regplot(df, x="x", y="y")	Points with a regression line (seaborn)
+Plots	import seaborn as sns; sns.heatmap(df.corr(numeric_only=True), annot=True)	A heat map of the correlations
+Plots	import seaborn as sns; sns.pairplot(df, hue="g")	The scatter plots of all pairs of columns
 Plots	plt.savefig("plot.png", dpi=150, bbox_inches="tight")	Saves a plot as PNG
 Plots	plt.savefig("plot.pdf")	Saves a plot as PDF
 # ---- Files and I/O
@@ -404,7 +404,7 @@ Files and I/O	from pathlib import Path; Path("data.csv").exists()	Whether a file
 Files and I/O	sorted(Path("~/data").expanduser().glob("*.csv"))	The CSV files of a folder
 Files and I/O	Path("results").mkdir(exist_ok=True)	Creates a folder
 Files and I/O	Path("results") / "out.csv"	A path from parts
-Files and I/O	p.name; p.stem; p.suffix; p.parent	The parts of a path
+Files and I/O	from pathlib import Path; path = Path("results/out.csv"); path.name; path.stem; path.suffix; path.parent	The parts of a path
 Files and I/O	Path("file.txt").read_text()	The text of a file
 Files and I/O	Path("file.txt").write_text("a\nb\n")	Writes a text file
 Files and I/O	with open("file.txt") as f: lines = f.read().splitlines()	The lines of a text file
@@ -512,7 +512,7 @@ Bio7 API	df = bio7.results_table(); df.describe()	The ImageJ results table as a 
 Bio7 API	for i in range(100):⏎    bio7.progress(i + 1, 100, "Computing")	A loop with a progress display
 Bio7 API	for img in bio7.task("Segmentation", images):⏎    pass	Wraps an iterable with a progress bar
 Bio7 API	with bio7.task("Bootstrap", total=200) as t:⏎    for i in range(200):⏎        t.update()	A task with a progress bar in the Progress view
-Bio7 API	bio7.r("fit <- lm(dist ~ speed, data = cars)")⏎coef = bio7.from_r("coef(fit)")	Runs R code and gets the result
+Bio7 API	coef = bio7.r("coef(fit <- lm(dist ~ speed, data = cars))"); coef	Fits a model in R and gets its coefficients (the model fit stays in R)
 Bio7 API	bio7.to_r("df", df)	Sends a data frame to R
 Bio7 API	bio7.show_html(fig)	Shows an interactive chart (plotly, altair, bokeh, folium) in the Bio7 browser
 Bio7 API	Random = bio7.java.type("java.util.Random"); Random().nextGaussian()	Uses a Java class

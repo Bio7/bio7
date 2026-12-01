@@ -379,23 +379,6 @@ public abstract class SnippetsView extends ViewPart {
 		}
 	}
 
-	/**
-	 * Writes the code of a recipe of several lines to a temporary script (for the
-	 * shells, which take one line).
-	 *
-	 * @return the path of the script (with /) or null
-	 */
-	protected static String script(String code, String extension) {
-		try {
-			File file = File.createTempFile("bio7-recipe", extension);
-			file.deleteOnExit();
-			Files.writeString(file.toPath(), code + System.lineSeparator(), StandardCharsets.UTF_8);
-			return file.getAbsolutePath().replace('\\', '/');
-		} catch (IOException e) {
-			return null;
-		}
-	}
-
 	/** The selected recipe or null. */
 	protected Recipe selected() {
 		return viewer.getStructuredSelection() instanceof IStructuredSelection s && s.getFirstElement() instanceof Recipe r ? r : null;

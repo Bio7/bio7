@@ -36,12 +36,10 @@ public class REvaluateJob extends WorkspaceJob {
 
 	public IStatus runInWorkspace(IProgressMonitor monitor) {
 		monitor.beginTask("Evaluate Expression", IProgressMonitor.UNKNOWN);
-		String trybegin = "tryCatch({";
-		String tryend = "},error = function(e) {message(paste(\"Error: \",e$message))})";
 
 		String out = null;
 		try {
-			out = RBridge.getBackend().eval("paste(capture.output(print(" + trybegin  + "(" + toprint + ")"  + tryend + ")),collapse=\"\\n\")").firstString();
+			out = RBridge.getBackend().eval(RTools.shellExpression(toprint)).firstString();
 
 		} catch (RTypeException e) {
 
@@ -52,7 +50,7 @@ public class REvaluateJob extends WorkspaceJob {
 		RTools.setRout(out);
 
 		/* Avoid the printing of an empty object - 'NULL'! */
-		if (out != null && out.equals("NULL") == false) {
+		if (out != null && out.equals("NULL") == false && !out.isEmpty()) {
 			StartBio7Utils.getConsoleInstance().cons.println(out);
 			/* Send also the output to the R console view! */
 			if (RShellView.isConsoleExpanded()) {

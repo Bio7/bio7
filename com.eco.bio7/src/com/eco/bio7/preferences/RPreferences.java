@@ -151,6 +151,10 @@ public class RPreferences extends FieldEditorPreferencePage implements IWorkbenc
 		addField(new LabelFieldEditor("R-Shell:", getFieldEditorParent()));
 		addField(new BooleanFieldEditor("UPDATE_VAR_RSHELL", "Update R Workspace Objects after evaluation", getFieldEditorParent()));
 		addField(new BooleanFieldEditor("STREAM_TO_RSHELL", "Display output/error stream of console", getFieldEditorParent()));
+		IntegerFieldEditor rLines = new IntegerFieldEditor("RSHELL_INPUT_LINES", "Maximum lines of the input (Shift+Return: a new line; more lines: a scrollbar)", getFieldEditorParent());
+		rLines.setValidRange(1, 50);
+		addField(rLines);
+		addField(new BooleanFieldEditor("SHELL_SHOW_ASSIGNMENTS", "Show the value of assignments (x <- 5; off: as the console of R, also no output of invisible(); also for the Python-Shell)", getFieldEditorParent()));
 		addField(new LabelFieldEditor("R-Shell code completion:", getFieldEditorParent()));
 		addField(new BooleanFieldEditor("RSHELL_TYPED_CODE_COMPLETION", "Open code completion/templates when typing", getFieldEditorParent()));
 		addField(new StringFieldEditor("RSHELL_ACTIVATION_CHARS", "Activation chars (Restart to apply!)", -1, StringFieldEditor.VALIDATE_ON_KEY_STROKE, getFieldEditorParent()));

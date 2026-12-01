@@ -54,7 +54,8 @@ public class RTemplatesView extends SnippetsView {
 	protected void toShell(String code) {
 		RShellView shell = shell();
 		if (shell != null) {
-			shell.setCode(oneLine(code));
+			/* Also a recipe of several lines: the input grows, the lines are joined at the evaluation */
+			shell.setCode(code);
 		}
 	}
 
@@ -62,21 +63,13 @@ public class RTemplatesView extends SnippetsView {
 	protected void runInShell(String code) {
 		RShellView shell = shell();
 		if (shell != null) {
-			shell.evaluate(oneLine(code));
+			shell.evaluate(code);
 		}
 	}
 
-	/*
-	 * A recipe of several lines (e.g., a loop) for the input of the R-Shell (one
-	 * line, ';' separates the expressions): sourced from a temporary script with
-	 * echo (the code is printed with its output)
-	 */
-	private static String oneLine(String code) {
-		if (!code.contains("\n")) {
-			return code;
-		}
-		String file = script(code, ".R");
-		return file == null ? code.replace("\n", " ") : "source(\"" + file + "\", echo = TRUE, max.deparse.length = Inf)";
+	/* Lines of R code as one line (see RShellView.joinLines) */
+	static String oneLine(String code) {
+		return RShellView.joinLines(code);
 	}
 
 	@Override

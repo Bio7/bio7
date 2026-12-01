@@ -225,6 +225,8 @@ public class RShellView extends ViewPart {
 	}
 
 	private static StyledText textConsole;
+	/* The styles of the output (colors, links) */
+	private static ShellOutput outputStyles;
 
 	public static StyledText getTextConsole() {
 		return textConsole;
@@ -250,6 +252,13 @@ public class RShellView extends ViewPart {
 		history = RFunctions.getPropsHistInstance().getHistory();
 
 		tempHistory = RFunctions.getPropsHistInstance().getTemphistory();
+		/* The history of the former sessions (the newest first) */
+		if (history.length > 0 && history[0] == null) {
+			java.util.List<String> saved = ShellHistory.load("r");
+			for (int i = 0; i < history.length && i < saved.size(); i++) {
+				history[i] = saved.get(saved.size() - 1 - i);
+			}
+		}
 
 		/* Return key listener! */
 		/*
@@ -293,7 +302,7 @@ public class RShellView extends ViewPart {
 		// provCompletion = new SimpleContentProposalProvider(new String[] {
 		// "a", "b", "c" });
 
-		text = new RShellText(parent, SWT.SINGLE | SWT.BORDER);
+		text = new RShellText(parent, SWT.MULTI | SWT.BORDER | SWT.V_SCROLL);
 		/* A StyledText may already have a drop target: then it is used */
 		DropTarget target;
 		Object existingTarget = text.getData(DND.DROP_TARGET_KEY);
@@ -310,6 +319,21 @@ public class RShellView extends ViewPart {
 		// gd_text.widthHint = 570;
 		text.setLayoutData(gd_text);
 		Util.updateTextHeight(text, font, parent);
+		/* Colors of the code; the input grows with its lines (Shift+Return) up to the lines of the preferences, then a scrollbar */
+		text.setSyntax("r");
+		text.setGrowing(Bio7Plugin.getDefault().getPreferenceStore().getInt("RSHELL_INPUT_LINES"));
+		/* A change of the preference applies at once */
+		org.eclipse.jface.util.IPropertyChangeListener linesListener = event -> {
+			if ("RSHELL_INPUT_LINES".equals(event.getProperty()) && !text.isDisposed()) {
+				text.getDisplay().asyncExec(() -> {
+					if (!text.isDisposed()) {
+						text.setMaxLines(Bio7Plugin.getDefault().getPreferenceStore().getInt("RSHELL_INPUT_LINES"));
+					}
+				});
+			}
+		};
+		Bio7Plugin.getDefault().getPreferenceStore().addPropertyChangeListener(linesListener);
+		text.addDisposeListener(e -> Bio7Plugin.getDefault().getPreferenceStore().removePropertyChangeListener(linesListener));
 		txtIndication = new ControlDecoration(text, SWT.TOP | SWT.RIGHT);
 		FieldDecoration textDecoration = FieldDecorationRegistry.getDefault()
 				.getFieldDecoration(FieldDecorationRegistry.DEC_ERROR);
@@ -584,6 +608,8 @@ public class RShellView extends ViewPart {
 		});
 		prov = new SimpleContentProposalProvider(history);
 		adapter = new ContentProposalAdapter(text, new StyledTextContentAdapter(), prov, stroke, null);
+		/* The history with Up only on the first line (in a block of several lines Up moves to the line above) */
+		adapter.setTriggerCondition(text::isCaretOnFirstLine);
 		/* Add code completion to textfield! */
 		shellCompletion = new ShellCompletion(this, text, new StyledTextContentAdapter());
 		REditor.setShellCompletion(shellCompletion);
@@ -600,6 +626,14 @@ public class RShellView extends ViewPart {
 			if ((e.keyCode == SWT.CR || e.keyCode == SWT.KEYPAD_CR) && modifiers == 0) {
 				e.doit = false;
 				evaluateInput.handleEvent(e);
+			} else if ((e.keyCode == SWT.CR || e.keyCode == SWT.KEYPAD_CR) && modifiers == SWT.SHIFT) {
+				/* A new line (the input grows) */
+				e.doit = false;
+				text.insert("\n");
+			} else if (modifiers == SWT.CTRL && (e.keyCode == 'r' || e.keyCode == 'R')) {
+				/* The history searched */
+				e.doit = false;
+				searchHistory();
 			} else if (e.keyCode == SWT.ARROW_UP && modifiers == (SWT.ALT | SWT.SHIFT)) {
 				e.doit = false;
 				text.selectEnclosing();
@@ -1073,6 +1107,7 @@ public class RShellView extends ViewPart {
 				Font font = new Font(Util.getDisplay(), newFont);
 				text.setFont(font);
 				Util.updateTextHeight(text, font, parent);
+				text.updateHeight();
 				textConsole.setFont(font);
 				listShell.setFont(font);
 				if (oldFont != null && !oldFont.isDisposed()) {
@@ -1099,7 +1134,7 @@ public class RShellView extends ViewPart {
 				if (ApplicationWorkbenchWindowAdvisor.getOS().equals("Mac")) {
 					textConsole.setText("Expression textfield:\n\n"
 							+ "STRG + SPACE (Change in pref.!) = Open code completion!\n"
-							+ "ESC =  Close code completion!\n" + "UP ARROW =  Open history!\n"
+							+ "ESC =  Close code completion!\n" + "UP ARROW =  Open history!\n" + "SHIFT + RETURN = New line (a block of several lines)!\n" + "CTRL + R = Search the history!\n"
 							+ "CMD + ALT + SHIFT + I = Transfer history to opened R editor!\n"
 							+ "CMD + ALT + SHIFT + R = Refresh code completion!\n"
 							+ "CMD + ALT + SHIFT + O = Open file and create load file template!\n"
@@ -1120,7 +1155,7 @@ public class RShellView extends ViewPart {
 				} else {
 					textConsole.setText("Expression textfield:\n\n"
 							+ "STRG + SPACE (Change in pref.!) = Open code completion!\n"
-							+ "ESC =  Close code completion!\n" + "UP ARROW =  Open history!\n"
+							+ "ESC =  Close code completion!\n" + "UP ARROW =  Open history!\n" + "SHIFT + RETURN = New line (a block of several lines)!\n" + "CTRL + R = Search the history!\n"
 							+ "STRG + SHIFT + I = Transfer history to opened R editor!\n"
 							+ "STRG + ALT + R = Refresh code completion!\n"
 							+ "STRG + SHIFT + ALT + O = Open file and create load file template!\n"
@@ -2528,6 +2563,8 @@ public class RShellView extends ViewPart {
 
 		sashForm_1.setWeights(new int[] { 1 });
 		textConsole = new StyledText(sashForm, SWT.MULTI | SWT.V_SCROLL | SWT.BORDER);
+		/* Colors (errors, warnings, the run time) and links of file references of errors */
+		outputStyles = ShellOutput.install(textConsole);
 		// textConsole = new StyledText(sashForm, SWT.WRAP | SWT.MULTI | SWT.V_SCROLL |
 		// SWT.H_SCROLL | SWT.BORDER);
 		// textConsole.setTextLimit(5000);
@@ -2909,8 +2946,12 @@ public class RShellView extends ViewPart {
 
 	private void evaluate() {
 		try {
-			String tex = text.getText();
-			if (tex != null) {
+			/*
+			 * The comments (# outside of texts) are removed: else they would hide the end
+			 * of the evaluated code; lines of a block are joined to one line
+			 */
+			String tex = prepareInput(text.getText());
+			if (tex != null && !tex.isBlank()) {
 				/*
 				 * Omit escape sequences. Lead to an error if a windows path is specified wrong
 				 * by chance!
@@ -2939,12 +2980,8 @@ public class RShellView extends ViewPart {
 						}
 					}
 					/* Send multiple expressions and evaluate them! */
-					com.eco.bio7.rbridge.RTools.printJobs(t);
+					com.eco.bio7.rbridge.RTools.printJobs(t, started());
 					/* Linebreak in the job for multiple expressions! */
-
-				} else if (tex.contains("#")) {
-
-					Bio7Dialog.message("Please remove all R comments(#)!");
 
 				} else {
 					/*
@@ -2957,7 +2994,7 @@ public class RShellView extends ViewPart {
 							packageImportSize = map.size();
 						}
 					}
-					com.eco.bio7.rbridge.RTools.printJob(tex);
+					com.eco.bio7.rbridge.RTools.printJob(tex, started());
 					System.out.println();
 
 				}
@@ -2970,6 +3007,114 @@ public class RShellView extends ViewPart {
 		/* Add text to history! */
 		history();
 
+	}
+
+	/*
+	 * The input for the evaluation: without comments, the lines of a block (Shift+
+	 * Return, a recipe of several lines) joined to one line
+	 */
+	static String prepareInput(String input) {
+		if (input == null) {
+			return null;
+		}
+		String code = input.replace("\r\n", "\n").replace('\r', '\n');
+		if (!code.contains("\n")) {
+			return removeComment(code);
+		}
+		StringBuilder b = new StringBuilder();
+		for (String line : code.split("\n")) {
+			b.append(removeComment(line)).append('\n');
+		}
+		return joinLines(b.toString());
+	}
+
+	/**
+	 * Lines of R code as one line for the R-Shell (it splits a line only at the ';'
+	 * outside of brackets): joined with a space where the expression goes on
+	 * (after '{', '(', ',' or an operator, before '}', ')' or else), else with ';'.
+	 *
+	 * @param code the lines (without comments)
+	 * @return one line
+	 */
+	public static String joinLines(String code) {
+		if (!code.contains("\n")) {
+			return code;
+		}
+		StringBuilder b = new StringBuilder();
+		String previous = null;
+		for (String raw : code.split("\n")) {
+			String line = raw.strip();
+			if (line.isEmpty()) {
+				continue;
+			}
+			if (previous != null) {
+				boolean goesOn = previous.matches(".*(\\{|\\(|\\[|,|<-|<<-|->|\\|>|%[^%]*%|[-+*/^&|<>=~!]|\\belse)$")
+						|| line.matches("^(\\}|\\)|\\]|else\\b).*");
+				b.append(goesOn ? " " : "; ");
+			}
+			b.append(line);
+			previous = line;
+		}
+		return b.toString();
+	}
+
+	/* The evaluation has started: the view busy, at the end the run time in the output */
+	private Runnable started() {
+		long start = System.nanoTime();
+		org.eclipse.ui.progress.IWorkbenchSiteProgressService service = getSite().getService(org.eclipse.ui.progress.IWorkbenchSiteProgressService.class);
+		if (service != null) {
+			service.incrementBusy();
+		}
+		return () -> Util.getDisplay().asyncExec(() -> {
+			if (service != null) {
+				service.decrementBusy();
+			}
+			if (outputStyles != null && textConsole != null && !textConsole.isDisposed() && isConsoleExpanded) {
+				outputStyles.appendTime(System.nanoTime() - start);
+			}
+		});
+	}
+
+	/* The history searched (Ctrl+R): the selected entry in the input */
+	private void searchHistory() {
+		java.util.List<String> entries = new java.util.ArrayList<>();
+		for (int i = history.length - 1; i >= 0; i--) {
+			if (history[i] != null && !history[i].isBlank()) {
+				entries.add(history[i]);
+			}
+		}
+		String entry = ShellHistory.search(getSite().getShell(), entries);
+		if (entry != null) {
+			text.setText(entry);
+			text.setCaretOffset(text.getCharCount());
+			text.setFocus();
+		}
+	}
+
+	/*
+	 * The line without its comment: the text from a # which is not in a text ("...",
+	 * '...') or a name (`...`), e.g., x <- 1; y <- "#FF0000" # the color
+	 */
+	static String removeComment(String line) {
+		if (line == null) {
+			return null;
+		}
+		char quote = 0;
+		for (int i = 0; i < line.length(); i++) {
+			char c = line.charAt(i);
+			if (quote != 0) {
+				if (c == '\\' && quote != '`') {
+					i++;
+				} else if (c == quote) {
+					quote = 0;
+				}
+			} else if (c == '"' || c == '\'' || c == '`') {
+				quote = c;
+			} else if (c == '#') {
+				return line.substring(0, i).stripTrailing();
+			}
+		}
+		return line;
 	}
 
 	/*
@@ -3033,6 +3178,14 @@ public class RShellView extends ViewPart {
 
 		history[0] = text.getText();
 		prov.setProposals(history);
+		/* The history for the next sessions (the oldest first) */
+		java.util.List<String> entries = new java.util.ArrayList<>();
+		for (int i = history.length - 1; i >= 0; i--) {
+			if (history[i] != null && !history[i].isBlank()) {
+				entries.add(history[i]);
+			}
+		}
+		ShellHistory.save("r", entries);
 		text.setText("");
 		text.setFocus();
 	}

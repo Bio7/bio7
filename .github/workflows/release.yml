@@ -63,7 +63,7 @@ jobs:
       with:
         maven-version: '3.9.16'
 
-    - name: Download the bundled JDKs with Nashorn into com.eco.bio7.jdk
+    - name: Download the bundled JDKs (the latest Temurin release) with Nashorn into com.eco.bio7.jdk
       run: com.eco.bio7.jdk/fetch_jdks.sh
 
     - name: Build with Maven
@@ -117,6 +117,8 @@ jobs:
       env:
         GH_TOKEN: ${{ github.token }}
       run: |
-        sed "s/VERSION/$VERSION/g" com.eco.bio7.product/release/release_notes.md > "$RUNNER_TEMP/notes.md"
+        # The version of Bio7 and of the bundled JDK (BIO7_JDK_RELEASE of fetch_jdks.sh, e.g., jdk-27.0.1.1+4)
+        sed -e "s/VERSION/$VERSION/g" -e "s/JDK_RELEASE/${BIO7_JDK_RELEASE#jdk-}/g" \
+          com.eco.bio7.product/release/release_notes.md > "$RUNNER_TEMP/notes.md"
         gh release create "$GITHUB_REF_NAME" dist/* --draft $PRERELEASE --title "Bio7 $VERSION" \
           --notes-file "$RUNNER_TEMP/notes.md" --generate-notes

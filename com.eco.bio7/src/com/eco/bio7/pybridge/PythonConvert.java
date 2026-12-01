@@ -333,7 +333,12 @@ public final class PythonConvert {
 			return new PyValue.Array(dim == null ? v : reorder(v, dim, true), "f8", dim);
 		}
 		default:
-			return new PyValue.Other(r.typeName(), r.typeName());
+			/*
+			 * An R object without data for Python (e.g., the call or the terms of a model
+			 * of lm, a function, an environment): a text which names its type, else the
+			 * whole value (e.g., a model of lm, a list) could not be transferred
+			 */
+			return new PyValue.Str(new String[] { "<R " + r.typeName() + ">" });
 		}
 	}
 

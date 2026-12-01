@@ -1266,6 +1266,20 @@ public class ContentProposalAdapter {
 	 */
 	private KeyStroke triggerKeyStroke;
 
+	/* A condition for the trigger key (e.g., the caret on the first line of the input), null: always */
+	private java.util.function.BooleanSupplier triggerCondition;
+
+	/**
+	 * Sets a condition for the trigger key: the popup opens only if it is true
+	 * (else the key has its normal function, e.g., Up moves the caret to the line
+	 * above in an input of several lines).
+	 *
+	 * @param condition the condition or null (always)
+	 */
+	public void setTriggerCondition(java.util.function.BooleanSupplier condition) {
+		this.triggerCondition = condition;
+	}
+
 	/*
 	 * The String containing characters that auto-activate the popup.
 	 */
@@ -1864,13 +1878,14 @@ public class ContentProposalAdapter {
 					if (triggerKeyStroke != null) {
 						// Either there are no modifiers for the trigger and we
 						// check the character field...
-						if ((triggerKeyStroke.getModifierKeys() == KeyStroke.NO_KEY
+						if (((triggerKeyStroke.getModifierKeys() == KeyStroke.NO_KEY
 								&& triggerKeyStroke.getNaturalKey() == e.character) ||
 						// ...or there are modifiers, in which case the
 						// keycode and state must match
 						(triggerKeyStroke.getNaturalKey() == e.keyCode
 								&& ((triggerKeyStroke.getModifierKeys() & e.stateMask) == triggerKeyStroke
-										.getModifierKeys()))) {
+										.getModifierKeys())))
+								&& (triggerCondition == null || triggerCondition.getAsBoolean())) {
 							// We never propagate the keystroke for an explicit
 							// keystroke invocation of the popup
 							e.doit = false;

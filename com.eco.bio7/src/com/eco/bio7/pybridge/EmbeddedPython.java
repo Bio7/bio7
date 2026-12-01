@@ -324,6 +324,10 @@ public final class EmbeddedPython {
 
 	/** Prints to the console of Bio7 (errors red). */
 	public static void print(String text, boolean error) {
+		/* As the R-Shell (preference): the output of Python also in the output of the Python-Shell */
+		if (com.eco.bio7.Bio7Plugin.getDefault().getPreferenceStore().getBoolean("STREAM_TO_PYSHELL")) {
+			PythonShellView.stream(text, error);
+		}
 		IOConsoleOutputStream s = error ? err : out;
 		if (s == null) {
 			(error ? System.err : System.out).print(text);

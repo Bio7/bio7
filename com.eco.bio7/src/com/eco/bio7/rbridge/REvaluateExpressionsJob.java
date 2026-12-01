@@ -47,15 +47,13 @@ public class REvaluateExpressionsJob extends WorkspaceJob {
 	}
 
 	private void evaluate(int i) {
-		String trybegin = "tryCatch({";
-		String tryend = "},error = function(e) {message(paste(\"Error: \",e$message))})";
 
 		String out = null;
 		try {
 			// out = RBridge.getBackend().eval("paste(capture.output(print(" + trybegin +
 			// trybegin + "(" + expressionArray[i] + ")" + tryend + tryend +
 			// ")),collapse=\"\\n\")").firstString();
-			out = RBridge.getBackend().eval("paste(capture.output(print(" + trybegin + "(" + expressionArray[i] + ")" + tryend + ")),collapse=\"\\n\")").firstString();
+			out = RBridge.getBackend().eval(RTools.shellExpression(expressionArray[i])).firstString();
 		} catch (RTypeException e) {
 
 			e.printStackTrace();
@@ -67,7 +65,7 @@ public class REvaluateExpressionsJob extends WorkspaceJob {
 		//
 
 		/* Avoid the printing of an empty object - 'NULL'! */
-		if (out != null && out.equals("NULL") == false) {
+		if (out != null && out.equals("NULL") == false && !out.isEmpty()) {
 			StartBio7Utils.getConsoleInstance().cons.println(out);
 			/* Send also the output to the R console view! */
 			if (RShellView.isConsoleExpanded()) {
