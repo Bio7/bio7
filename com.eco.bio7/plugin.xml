@@ -642,53 +642,6 @@
          
    </extension>
    <extension
-         point="org.eclipse.ui.intro">
-      <intro
-            class="org.eclipse.ui.intro.config.CustomizableIntroPart"
-            id="com.eco.bio7.introID">
-      </intro>
-      <introProductBinding
-            introId="com.eco.bio7.introID"
-            productId="com.eco.bio7.product">
-      </introProductBinding>
-      <intro
-            class="org.eclipse.ui.intro.config.CustomizableIntroPart"
-            id="com.eco.bio7.intro">
-      </intro>
-      <introProductBinding
-            introId="com.eco.bio7.intro"
-            productId="com.eco.bio7.product">
-      </introProductBinding>
-   </extension>
-   <extension
-         point="org.eclipse.ui.intro.config">
-      <config
-            content="introContent.xml"
-            id="com.eco.bio7.configId"
-            introId="com.eco.bio7.introID">
-         <presentation home-page-id="root">
-            <implementation
-                  kind="html"
-                  os="win32,linux,macosx"/>
-         </presentation>
-      </config>
-      <config
-            content="introContent.xml"
-            id="com.eco.bio7.introConfigId"
-            introId="com.eco.bio7.intro">
-         <presentation
-               home-page-id="root">
-            <implementation
-                  kind="html"
-                  os="win32,linux,macosx"
-                  style="content/shared.css">
-            </implementation>
-         </presentation>
-      </config>
-   </extension>
-   
-
-   <extension
          point="org.eclipse.ui.activities">
       <activity
             id="activity.eclipseUpdateManager"
