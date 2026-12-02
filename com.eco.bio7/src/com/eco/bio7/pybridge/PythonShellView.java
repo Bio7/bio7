@@ -102,8 +102,7 @@ public class PythonShellView extends ViewPart {
 		};
 		Bio7Plugin.getDefault().getPreferenceStore().addPropertyChangeListener(linesListener);
 		input.addDisposeListener(e -> Bio7Plugin.getDefault().getPreferenceStore().removePropertyChangeListener(linesListener));
-		input.setToolTipText("Python code (Enter: evaluate, Shift+Enter: new line, Up/Down: history (first/last line), Ctrl+R: search the history, "
-				+ PythonShellCompletion.activationKey().format() + ": code completion)");
+		/* No tooltip on the input (as in the R-Shell): it would lie over the selected text; the keys are in the tooltip of Eval */
 		/* The history of the former sessions */
 		history.addAll(com.eco.bio7.rbridge.views.ShellHistory.load("python"));
 		historyIndex = history.size();
@@ -134,7 +133,8 @@ public class PythonShellView extends ViewPart {
 			}
 		});
 
-		button(parent, "Eval", "Evaluate the Python code (Enter)", this::evaluate);
+		button(parent, "Eval", "Evaluate the Python code (Enter)\n\nShift+Enter: new line\nUp/Down: history (first/last line)\nCtrl+R: search the history\n"
+				+ PythonShellCompletion.activationKey().format() + ": code completion", this::evaluate);
 		button(parent, "Load", "Import data to Python (numpy .npy/.npz, .csv, .tsv, .xlsx, .pkl) or run a .py file", this::load);
 		button(parent, "Save", "Export the selected object (.npy, .csv, .xlsx, .pkl) or save the history (.py)", this::save);
 		button(parent, "Py Doc", "Open the Python documentation (docs.python.org)", () -> org.eclipse.swt.program.Program.launch("https://docs.python.org/3/"));

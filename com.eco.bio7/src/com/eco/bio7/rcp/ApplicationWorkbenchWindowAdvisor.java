@@ -470,7 +470,6 @@ public class ApplicationWorkbenchWindowAdvisor extends WorkbenchWindowAdvisor {
 		PlatformUI.getPreferenceStore().setDefault(IWorkbenchPreferenceConstants.DOCK_PERSPECTIVE_BAR,
 				IWorkbenchPreferenceConstants.TOP_LEFT);
 		PlatformUI.getPreferenceStore().setValue(IWorkbenchPreferenceConstants.SHOW_TRADITIONAL_STYLE_TABS, false);
-		PlatformUI.getPreferenceStore().setValue(IWorkbenchPreferenceConstants.SHOW_INTRO, true);
 		PlatformUI.getPreferenceStore().setValue(IWorkbenchPreferenceConstants.SHOW_MEMORY_MONITOR, true);
 		// Option for Bio7 1.6!
 		// WorkbenchPlugin.getDefault().getPreferenceStore().setValue("RUN_IN_BACKGROUND",
@@ -1396,6 +1395,8 @@ public class ApplicationWorkbenchWindowAdvisor extends WorkbenchWindowAdvisor {
 		com.eco.bio7.util.FullscreenMonitors.keepHighestZoom(mainShell.getDisplay());
 		/* A click into an editor or view activates it, also when the embedded browser had the focus */
 		BrowserFocusFix.install(mainShell.getDisplay());
+		/* No context help with F1 (the help is the Bio7 manual of the Help menu) */
+		mainShell.getDisplay().addFilter(org.eclipse.swt.SWT.Help, e -> e.type = org.eclipse.swt.SWT.None);
 
 		// *************************************
 		new StartBio7Utils();

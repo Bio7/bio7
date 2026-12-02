@@ -41,7 +41,6 @@ jdk/bin/javaw.exe
 --add-modules=ALL-SYSTEM 
 --add-exports jdk.compiler/com.sun.tools.javac.util=ALL-UNNAMED --add-opens=java.base/java.lang=ALL-UNNAMED
 --enable-native-access=ALL-UNNAMED
--XX:-UseBASE64Intrinsics
       </vmArgs>
       <vmArgsLin>--module-path=jdk/nashorn
 -Dpython.console.encoding=UTF-8 
@@ -82,8 +81,6 @@ jdk/bin/javaw.exe
             winExtraLargeHigh="/com.eco.bio7/icons/bmp/bio7_256_32.bmp"/>
       </win>
    </launcher>
-
-   <intro introId="com.eco.bio7.intro"/>
 
    <vm>
       <windows include="false">org.eclipse.jdt.launching.JRE_CONTAINER/org.eclipse.jdt.internal.debug.ui.launcher.StandardVMType/JavaSE-21</windows>

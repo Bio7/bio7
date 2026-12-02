@@ -196,7 +196,7 @@ public final class RPlotVectorDevice {
 
 		Composite bar = new Composite(root, SWT.NONE);
 		bar.setLayoutData(new GridData(SWT.FILL, SWT.CENTER, true, false));
-		GridLayout barLayout = new GridLayout(7, false);
+		GridLayout barLayout = new GridLayout(8, false);
 		barLayout.marginHeight = 2;
 		bar.setLayout(barLayout);
 		/* Triangles as icons (the characters have different sizes on macOS) */
@@ -204,9 +204,11 @@ public final class RPlotVectorDevice {
 		TriangleButton.create(bar, false, "Next plot", () -> moveInHistory(1)).setLayoutData(new GridData(SWT.BEGINNING, SWT.CENTER, false, false));
 		historyLabel = new Label(bar, SWT.NONE);
 		historyLabel.setLayoutData(new GridData(SWT.BEGINNING, SWT.CENTER, false, false));
-		button(bar, "Save...", "Save the plot (PNG, PDF or SVG; R draws it again)", this::save);
-		button(bar, "Copy", "Copy the plot as image", this::copy);
-		button(bar, "To ImageJ", "Open the plot as ImageJ image with a chosen resolution (e.g., 300 dpi for a publication)", this::toImageJ);
+		PlotViews.sameWidth(button(bar, "Save...", "Save the plot (PNG, PDF or SVG; R draws it again)", this::save),
+				button(bar, "Copy", "Copy the plot as image", this::copy),
+				button(bar, "To ImageJ", "Open the plot as ImageJ image with a chosen resolution (e.g., 300 dpi for a publication)", this::toImageJ),
+				button(bar, "Close", "Remove the shown plot from the history, the previous plot is shown (as Close of the Python plot; the device stays open)",
+						() -> moveInHistory(REMOVE)));
 		statusLabel = new Label(bar, SWT.NONE);
 		statusLabel.setLayoutData(new GridData(SWT.FILL, SWT.CENTER, true, false));
 
@@ -233,12 +235,13 @@ public final class RPlotVectorDevice {
 		return icon;
 	}
 
-	private static void button(Composite parent, String text, String tip, Runnable action) {
+	private static Button button(Composite parent, String text, String tip, Runnable action) {
 		Button b = new Button(parent, SWT.PUSH);
 		b.setText(text);
 		b.setToolTipText(tip);
 		b.setLayoutData(new GridData(SWT.BEGINNING, SWT.CENTER, false, false));
 		b.addListener(SWT.Selection, _ -> action.run());
+		return b;
 	}
 
 	private boolean isOpen() {
@@ -301,10 +304,13 @@ public final class RPlotVectorDevice {
 
 	/* ---------------- Actions ---------------- */
 
+	/* The step of the Close button: the shown plot is removed from the history */
+	private static final int REMOVE = Integer.MIN_VALUE;
+
 	private void moveInHistory(int step) {
 		Thread t = new Thread(() -> {
 			try {
-				int[] state = session.history(device, step);
+				int[] state = step == REMOVE ? session.removeFromHistory(device) : session.history(device, step);
 				Display.getDefault().asyncExec(() -> {
 					if (historyLabel != null && !historyLabel.isDisposed()) {
 						historyLabel.setText(state[0] == 0 ? "" : state[0] + "/" + state[1]);

@@ -548,6 +548,44 @@ public final class RSession implements AutoCloseable {
 			    assign(key, s, envir = e$history)
 			    c(s$index, length(s$plots))
 			  }
+			  e$historyRemove <- function(n) {
+			    # Removes the shown plot (as plt.close of a figure): the previous plot is shown
+			    if (!(n %in% dev.list())) return(c(0L, 0L))
+			    key <- as.character(n)
+			    s <- e$history[[key]]
+			    cur <- dev.cur()
+			    if (cur != n) {
+			      dev.set(n)
+			      on.exit(if (cur %in% dev.list()) dev.set(cur))
+			    }
+			    blank <- function() {
+			      # An empty page which is never recorded
+			      if (!is.null(s)) { s$replayed <- TRUE; assign(key, s, envir = e$history) }
+			      graphics::plot.new()
+			      if (!is.null(s)) { s <- e$history[[key]]; s$replayed <- TRUE; s$index <- 0L; assign(key, s, envir = e$history) }
+			      c(0L, if (is.null(s)) 0L else length(s$plots))
+			    }
+			    if (is.null(s)) return(blank())
+			    k <- length(s$plots)
+			    if (s$index == 0L) {
+			      # The current plot: the last recorded one becomes the current plot again
+			      if (k == 0L) return(blank())
+			      p <- s$plots[[k]]
+			      s$plots <- s$plots[-k]
+			      replayPlot(p)
+			      # Not in the list: recorded again before the next plot
+			      s$replayed <- FALSE
+			      s$index <- 0L
+			    } else {
+			      s$plots <- s$plots[-s$index]
+			      if (!length(s$plots)) { assign(key, s, envir = e$history); return(blank()) }
+			      s$index <- max(1L, min(s$index - 1L, length(s$plots)))
+			      replayPlot(s$plots[[s$index]])
+			      s$replayed <- TRUE
+			    }
+			    assign(key, s, envir = e$history)
+			    c(s$index, length(s$plots))
+			  }
 			  e$deviceEnv <- function() {
 			    if (!("bio7ffm" %in% search())) attach(NULL, name = "bio7ffm", warn.conflicts = FALSE)
 			    as.environment("bio7ffm")
@@ -611,7 +649,7 @@ public final class RSession implements AutoCloseable {
 		 * of it (e.g., knitr for each error of a chunk: rlang::trace_back()).
 		 */
 		for (String name : new String[] { "evalString", "evalPrint", "consoleParse", "parseError", "assign", "get", "alloc", "idle", "replay", "defineDevice",
-				"defineFunction", "disableQuit", "historyEnable", "historyMove" }) {
+				"defineFunction", "disableQuit", "historyEnable", "historyMove", "historyRemove" }) {
 			if (c.typeOf(c.findVar(c.install(name), env)) != RNative.CLOSXP) {
 				throw new IllegalStateException("The helper function " + name + " is missing");
 			}
@@ -1527,6 +1565,35 @@ public final class RSession implements AutoCloseable {
 			MemorySegment call = c.protect(c.lang3(helpers.get("historyMove"), num, st));
 			MemorySegment r = c.tryEval(call, helperEnv, true);
 			c.unprotect(3);
+			if (r == null) {
+				throw new RException(errorMessage());
+			}
+			c.protect(r);
+			try {
+				return ((RValue.Int) convert.toJava(r)).values();
+			} finally {
+				c.unprotect(1);
+			}
+		});
+	}
+
+	/**
+	 * Removes the shown plot of a device from its history (as plt.close of a
+	 * figure in Python) and draws the previous plot (an empty page if it was the
+	 * only one). The device stays open.
+	 *
+	 * @return the position and the number of recorded plots (as history)
+	 */
+	public int[] removeFromHistory(RGraphicsDevice device) throws RException {
+		return call(() -> {
+			int n = devices.number(device);
+			if (n < 1) {
+				return new int[] { 0, 0 };
+			}
+			MemorySegment num = c.protect(c.scalarInteger(n));
+			MemorySegment call = c.protect(c.lang2(helpers.get("historyRemove"), num));
+			MemorySegment r = c.tryEval(call, helperEnv, true);
+			c.unprotect(2);
 			if (r == null) {
 				throw new RException(errorMessage());
 			}

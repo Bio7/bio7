@@ -21,7 +21,6 @@ import java.util.Locale;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
-import org.eclipse.core.filesystem.EFS;
 import org.eclipse.jface.action.Action;
 import org.eclipse.jface.action.IMenuManager;
 import org.eclipse.jface.action.IToolBarManager;
@@ -57,7 +56,6 @@ import org.eclipse.swt.widgets.Text;
 import org.eclipse.ui.IEditorPart;
 import org.eclipse.ui.ISharedImages;
 import org.eclipse.ui.PlatformUI;
-import org.eclipse.ui.ide.IDE;
 import org.eclipse.ui.part.ViewPart;
 import org.eclipse.ui.texteditor.ITextEditor;
 
@@ -71,7 +69,7 @@ import com.eco.bio7.snippets.RecipeBook.Recipe;
  * descriptions. The actions: insert the recipe into the shell (double click),
  * into the editor (at the cursor), run it in the shell, copy it, the help of its
  * function, the reference card of all recipes (HTML in the Bio7 browser) and
- * the own recipes of the user.
+ * the own recipes of the user (new ones, edited and deleted with a dialog).
  */
 public abstract class SnippetsView extends ViewPart {
 
@@ -80,6 +78,10 @@ public abstract class SnippetsView extends ViewPart {
 	private static final Pattern FUNCTION = Pattern.compile("([A-Za-z_.][\\w.]*)\\s*\\(");
 
 	private TableViewer viewer;
+	private Action newRecipes;
+	private Action editRecipe;
+	private Action deleteRecipes;
+	private Action copyToOwn;
 	private CTabFolder tabs;
 	private Text search;
 	private List<Recipe> recipes = List.of();
@@ -137,7 +139,7 @@ public abstract class SnippetsView extends ViewPart {
 		tableArea.setLayoutData(new GridData(SWT.FILL, SWT.FILL, true, true));
 		TableColumnLayout columns = new TableColumnLayout();
 		tableArea.setLayout(columns);
-		viewer = new TableViewer(tableArea, SWT.SINGLE | SWT.FULL_SELECTION | SWT.V_SCROLL | SWT.H_SCROLL);
+		viewer = new TableViewer(tableArea, SWT.MULTI | SWT.FULL_SELECTION | SWT.V_SCROLL | SWT.H_SCROLL);
 		viewer.getTable().setHeaderVisible(true);
 		viewer.getTable().setLinesVisible(true);
 		viewer.setContentProvider(ArrayContentProvider.getInstance());
@@ -203,16 +205,21 @@ public abstract class SnippetsView extends ViewPart {
 		load();
 	}
 
-	/* The recipes again (e.g., after editing the own recipes) */
+	/* The recipes again (e.g., after a change of the own recipes) */
 	private void load() {
+		load(null);
+	}
+
+	/* The recipes again, the tab of the category is selected (null: the selected tab stays) */
+	private void load(String category) {
 		recipes = RecipeBook.load(language());
-		String selected = tabs.getSelection() != null ? tabs.getSelection().getText() : null;
+		String selected = category != null ? category : tabs.getSelection() != null ? tabs.getSelection().getText() : null;
 		for (CTabItem item : tabs.getItems()) {
 			item.dispose();
 		}
 		new CTabItem(tabs, SWT.NONE).setText(ALL);
-		for (String category : RecipeBook.categories(recipes)) {
-			new CTabItem(tabs, SWT.NONE).setText(category);
+		for (String name : RecipeBook.categories(recipes)) {
+			new CTabItem(tabs, SWT.NONE).setText(name);
 		}
 		CTabItem select = tabs.getItem(0);
 		for (CTabItem item : tabs.getItems()) {
@@ -262,8 +269,11 @@ public abstract class SnippetsView extends ViewPart {
 				}));
 		Action card = action("Reference Card", "All recipes as a reference card (HTML) in the Bio7 browser (printable)",
 				Bio7Plugin.getImageDescriptor("/icons/editor/htmlfile.svg"), this::referenceCard);
-		Action own = action("Edit Own Recipes...", "Opens the file of the own recipes (category TAB command TAB description)", null, this::editOwn);
-		Action reload = action("Reload Recipes", "Reads the recipes again (e.g., after editing the own recipes)", null, this::load);
+		newRecipes = action("New Recipes...", "New own recipes (several) in a selected or a new category", null, () -> newRecipes(List.of()));
+		editRecipe = action("Edit Recipe...", "Edits the selected own recipe (also its category)", null, this::editRecipe);
+		deleteRecipes = action("Delete Recipes", "Deletes the selected own recipes (Delete key)", null, this::deleteRecipes);
+		copyToOwn = action("Copy to Own Recipes...", "Copies the selected recipes of Bio7 to the own recipes (to change them)", null,
+				() -> newRecipes(selection().stream().filter(x -> !x.own()).toList()));
 
 		IToolBarManager tb = getViewSite().getActionBars().getToolBarManager();
 		tb.add(shell);
@@ -276,8 +286,7 @@ public abstract class SnippetsView extends ViewPart {
 		IMenuManager menu = getViewSite().getActionBars().getMenuManager();
 		menu.add(card);
 		menu.add(new Separator());
-		menu.add(own);
-		menu.add(reload);
+		menu.add(newRecipes);
 
 		MenuManager context = new MenuManager();
 		context.add(shell);
@@ -285,7 +294,20 @@ public abstract class SnippetsView extends ViewPart {
 		context.add(run);
 		context.add(copy);
 		context.add(helpAction);
+		context.add(new Separator());
+		context.add(newRecipes);
+		context.add(editRecipe);
+		context.add(deleteRecipes);
+		context.add(copyToOwn);
 		viewer.getTable().setMenu(context.createContextMenu(viewer.getTable()));
+		viewer.addSelectionChangedListener(_ -> updateActions());
+		/* The Delete key deletes the selected own recipes */
+		viewer.getTable().addListener(SWT.KeyDown, e -> {
+			if ((e.keyCode == SWT.DEL || e.keyCode == SWT.BS) && (e.stateMask & SWT.MODIFIER_MASK) == 0 && deleteRecipes.isEnabled()) {
+				deleteRecipes();
+			}
+		});
+		updateActions();
 	}
 
 	private void copy(String code) {
@@ -350,20 +372,111 @@ public abstract class SnippetsView extends ViewPart {
 		return b.toString();
 	}
 
-	/* The file of the own recipes (created with an example) in an editor of Bio7 */
-	private void editOwn() {
-		File file = RecipeBook.userFile(language());
-		try {
-			if (!file.isFile()) {
-				file.getParentFile().mkdirs();
-				Files.writeString(file.toPath(), "# Own " + languageName() + " recipes of the snippets view (Reload Recipes after editing).\n"
-						+ "# A line: category <TAB> command <TAB> description. Lines with # are comments.\n"
-						+ "My Recipes\t" + (language().equals("r") ? "summary(x)" : "print(x)") + "\tAn example recipe\n", StandardCharsets.UTF_8);
-			}
-			IDE.openEditorOnFileStore(getSite().getPage(), EFS.getLocalFileSystem().getStore(file.toURI()));
-		} catch (IOException | org.eclipse.ui.PartInitException e) {
-			Bio7Plugin.getDefault().getLog().error("Cannot open the own recipes " + file, e);
+	/* ---------------- Own recipes with a dialog ---------------- */
+
+	/* The selected recipes */
+	private List<Recipe> selection() {
+		return viewer.getStructuredSelection().toList().stream().filter(Recipe.class::isInstance).map(Recipe.class::cast).toList();
+	}
+
+	private void updateActions() {
+		List<Recipe> sel = selection();
+		long own = sel.stream().filter(Recipe::own).count();
+		editRecipe.setEnabled(sel.size() == 1 && own == 1);
+		deleteRecipes.setEnabled(own > 0);
+		copyToOwn.setEnabled(own < sel.size());
+	}
+
+	/* The category for new recipes: the selected tab, else the category of the last own recipe */
+	private String defaultCategory() {
+		CTabItem tab = tabs.getSelection();
+		if (tab != null && !tab.getText().equals(ALL)) {
+			return tab.getText();
 		}
+		String category = "My Recipes";
+		for (Recipe r : recipes) {
+			if (r.own()) {
+				category = r.category();
+			}
+		}
+		return category;
+	}
+
+	/* New own recipes (several, in one category); initial: e.g., copies of recipes of Bio7 */
+	private void newRecipes(List<Recipe> initial) {
+		String category = initial.isEmpty() ? defaultCategory() : initial.get(0).category();
+		RecipeDialog d = RecipeDialog.create(viewer.getTable().getShell(), languageName(), RecipeBook.categories(recipes), category, initial);
+		if (d.open() != org.eclipse.jface.window.Window.OK) {
+			return;
+		}
+		try {
+			RecipeBook.addOwn(language(), languageName(), d.recipes());
+		} catch (IOException e) {
+			error("Cannot save the recipes", e);
+			return;
+		}
+		reloadAndSelect(d.category(), d.recipes());
+	}
+
+	private void editRecipe() {
+		List<Recipe> sel = selection();
+		if (sel.size() != 1 || !sel.get(0).own()) {
+			return;
+		}
+		Recipe old = sel.get(0);
+		RecipeDialog d = RecipeDialog.edit(viewer.getTable().getShell(), languageName(), RecipeBook.categories(recipes), old);
+		if (d.open() != org.eclipse.jface.window.Window.OK) {
+			return;
+		}
+		try {
+			if (!RecipeBook.replaceOwn(language(), languageName(), old, d.recipes().get(0))) {
+				org.eclipse.jface.dialogs.MessageDialog.openWarning(viewer.getTable().getShell(), "Edit Recipe",
+						"The recipe is no longer in the file of the own recipes (changed meanwhile?). The recipes are read again.");
+				load();
+				return;
+			}
+		} catch (IOException e) {
+			error("Cannot save the recipe", e);
+			return;
+		}
+		reloadAndSelect(d.category(), d.recipes());
+	}
+
+	private void deleteRecipes() {
+		List<Recipe> own = selection().stream().filter(Recipe::own).toList();
+		if (own.isEmpty()) {
+			return;
+		}
+		StringBuilder b = new StringBuilder(own.size() == 1 ? "Delete this own recipe?\n" : "Delete these " + own.size() + " own recipes?\n");
+		for (int i = 0; i < Math.min(own.size(), 10); i++) {
+			b.append("\n").append(own.get(i).command().strip().replace("\n", "  \u23CE "));
+		}
+		if (own.size() > 10) {
+			b.append("\n...");
+		}
+		if (!org.eclipse.jface.dialogs.MessageDialog.openConfirm(viewer.getTable().getShell(), "Delete Recipes", b.toString())) {
+			return;
+		}
+		try {
+			RecipeBook.deleteOwn(language(), languageName(), own);
+		} catch (IOException e) {
+			error("Cannot delete the recipes", e);
+			return;
+		}
+		load();
+	}
+
+	/* The recipes again with the tab of the category, the saved recipes are selected */
+	private void reloadAndSelect(String category, List<Recipe> saved) {
+		load(category);
+		List<Recipe> select = saved.stream().map(RecipeBook::normalized).filter(java.util.Objects::nonNull).toList();
+		viewer.setSelection(new org.eclipse.jface.viewers.StructuredSelection(select), true);
+		updateActions();
+	}
+
+	private void error(String text, IOException e) {
+		Bio7Plugin.getDefault().getLog().error(text + " " + RecipeBook.userFile(language()), e);
+		org.eclipse.jface.dialogs.MessageDialog.openError(viewer.getTable().getShell(), languageName() + " Recipes", text + ":\n" + e.getMessage());
 	}
 
 	/* All recipes (or the ones of the search) as HTML in the browser of Bio7 */

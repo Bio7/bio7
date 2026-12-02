@@ -249,10 +249,10 @@ public final class PythonPlotView {
 		TriangleButton.create(bar, false, "Next figure", () -> step(1)).setLayoutData(new GridData(SWT.BEGINNING, SWT.CENTER, false, false));
 		figureLabel = new Label(bar, SWT.NONE);
 		figureLabel.setLayoutData(new GridData(SWT.BEGINNING, SWT.CENTER, false, false));
-		button(bar, "Save...", "Save the figure (PNG, SVG or PDF; matplotlib draws it again)", PythonPlotView::save);
-		button(bar, "Copy", "Copy the figure as image", PythonPlotView::copy);
-		button(bar, "ImageJ", "Open the figure as ImageJ image with a chosen resolution (e.g., 300 dpi for a publication)", PythonPlotView::toImageJ);
-		button(bar, "Close", "Close the figure (plt.close)", PythonPlotView::closeFigure);
+		com.eco.bio7.rbridge.plot.PlotViews.sameWidth(button(bar, "Save...", "Save the figure (PNG, SVG or PDF; matplotlib draws it again)", PythonPlotView::save),
+				button(bar, "Copy", "Copy the figure as image", PythonPlotView::copy),
+				button(bar, "To ImageJ", "Open the figure as ImageJ image with a chosen resolution (e.g., 300 dpi for a publication)", PythonPlotView::toImageJ),
+				button(bar, "Close", "Close the figure (plt.close)", PythonPlotView::closeFigure));
 		new Label(bar, SWT.NONE).setLayoutData(new GridData(SWT.FILL, SWT.CENTER, true, false));
 		root.addListener(SWT.Dispose, _ -> {
 			if (image != null) {
@@ -272,12 +272,13 @@ public final class PythonPlotView {
 		return icon;
 	}
 
-	private static void button(Composite parent, String text, String tip, Runnable action) {
+	private static Button button(Composite parent, String text, String tip, Runnable action) {
 		Button b = new Button(parent, SWT.PUSH);
 		b.setText(text);
 		b.setToolTipText(tip);
 		b.setLayoutData(new GridData(SWT.BEGINNING, SWT.CENTER, false, false));
 		b.addListener(SWT.Selection, _ -> action.run());
+		return b;
 	}
 
 	/* Shows the image of the current figure and the label */

@@ -201,6 +201,9 @@ public class RPlotCanvasDevice extends Plot {
 		org.eclipse.swt.widgets.Button save = button(panel, "Save...", "Save the plot as PNG, PDF or SVG (drawn again by R)", this::save);
 		org.eclipse.swt.widgets.Button copy = button(panel, "Copy", "Copy the plot image to the clipboard", this::copy);
 		org.eclipse.swt.widgets.Button toImageJ = button(panel, "To ImageJ", "Open the plot as ImageJ image with a chosen resolution (e.g., 300 dpi for a publication)", this::toImageJ);
+		org.eclipse.swt.widgets.Button close = button(panel, "Close",
+				"Remove the shown plot from the history, the previous plot is shown (as Close of the Python plot; the device stays open)", () -> moveInHistory(REMOVE));
+		PlotViews.sameWidth(save, copy, toImageJ, close);
 		installClicks(imp);
 		if (status != null) {
 			back.moveAbove(status);
@@ -209,6 +212,7 @@ public class RPlotCanvasDevice extends Plot {
 			save.moveAbove(status);
 			copy.moveAbove(status);
 			toImageJ.moveAbove(status);
+			close.moveAbove(status);
 		}
 		/* All in one row: the hidden buttons don't count, the status label takes the remaining space */
 		if (panel.getLayout() instanceof org.eclipse.swt.layout.GridLayout grid) {
@@ -287,10 +291,13 @@ public class RPlotCanvasDevice extends Plot {
 	}
 
 	/* Shows the previous or next plot of the history (R draws it) */
+	/* The step of the Close button: the shown plot is removed from the history */
+	private static final int REMOVE = Integer.MIN_VALUE;
+
 	private void moveInHistory(int step) {
 		Thread t = new Thread(() -> {
 			try {
-				int[] state = session.history(device, step);
+				int[] state = step == REMOVE ? session.removeFromHistory(device) : session.history(device, step);
 				Display.getDefault().asyncExec(() -> {
 					if (historyLabel != null && !historyLabel.isDisposed()) {
 						historyLabel.setText(state[0] == 0 ? "" : state[0] + "/" + state[1]);

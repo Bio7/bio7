@@ -135,13 +135,9 @@ public class ApplicationActionBarAdvisor extends ActionBarAdvisor {
 
 	private IWorkbenchAction saveas;
 
-	private IWorkbenchAction dynamichelp;
-
-	private IWorkbenchAction aboutAction;
+	private Action aboutAction;
 
 	private IWorkbenchAction newWindowAction;
-
-	private IWorkbenchAction introAction;
 
 	private static Action libreofficeconnection;
 
@@ -151,7 +147,9 @@ public class ApplicationActionBarAdvisor extends ActionBarAdvisor {
 
 	private IWorkbenchAction propAction;
 
-	private IWorkbenchAction helpAction;
+	private Action helpAction;
+	/** The Bio7 manual (HTML) of the Help menu. */
+	public static final String BIO7_MANUAL = "https://bio7.github.io/bio7documentation/Bio7_Manual.html";
 
 	private static Action counterreset;
 
@@ -280,7 +278,17 @@ public class ApplicationActionBarAdvisor extends ActionBarAdvisor {
 		Export = ActionFactory.EXPORT.create(window);
 		register(Export);
 
-		helpAction = ActionFactory.HELP_CONTENTS.create(window);
+		/* The Bio7 manual (HTML on GitHub) in the Bio7 browser, also for the command Help Contents */
+		helpAction = new Action("Bio7 &Help") {
+			@Override
+			public void run() {
+				com.eco.bio7.collection.BrowserUtil.setLocation(BIO7_MANUAL);
+			}
+		};
+		helpAction.setId("com.eco.bio7.help");
+		helpAction.setToolTipText("Opens the Bio7 manual (HTML) in the Bio7 browser");
+		helpAction.setImageDescriptor(Bio7Plugin.getImageDescriptor("/icons/help_contents.svg"));
+		helpAction.setActionDefinitionId(org.eclipse.ui.IWorkbenchCommandConstants.HELP_HELP_CONTENTS);
 		register(helpAction);
 
 		/*
@@ -314,12 +322,6 @@ public class ApplicationActionBarAdvisor extends ActionBarAdvisor {
 		redo = ActionFactory.REDO.create(window);
 		register(redo);
 
-		dynamichelp = ActionFactory.DYNAMIC_HELP.create(window);
-		register(dynamichelp);
-
-		introAction = ActionFactory.INTRO.create(window);
-		register(introAction);
-
 		propAction = ActionFactory.PREFERENCES.create(window);
 		register(propAction);
 		/* Avoid buggy action on MacOSX */
@@ -328,7 +330,15 @@ public class ApplicationActionBarAdvisor extends ActionBarAdvisor {
 			register(exitAction);
 		}
 
-		aboutAction = ActionFactory.ABOUT.create(window);
+		/* The About dialog of Bio7 (also from the application menu of macOS) */
+		aboutAction = new Action("&About Bio7") {
+			@Override
+			public void run() {
+				AboutDialog.open(window.getShell());
+			}
+		};
+		aboutAction.setId("com.eco.bio7.about");
+		aboutAction.setActionDefinitionId(org.eclipse.ui.IWorkbenchCommandConstants.HELP_ABOUT);
 		register(aboutAction);
 
 		/* Restarts Bio7 with (or without) a port for a Java debugger! */
@@ -754,13 +764,8 @@ public class ApplicationActionBarAdvisor extends ActionBarAdvisor {
 		WindowMenu.add(saveperspectiveas);
 		helpMenu.add(new GroupMarker(IWorkbenchActionConstants.MB_ADDITIONS));
 
-		if (ApplicationWorkbenchWindowAdvisor.getOS().equals("Windows")) {
-			helpMenu.add(introAction);
-		}
-
 		helpMenu.add(new Separator());
 		helpMenu.add(helpAction);
-		helpMenu.add(dynamichelp);
 		helpMenu.add(new Separator());
 		helpMenu.add(openBrowser);
 		helpMenu.add(new Separator());

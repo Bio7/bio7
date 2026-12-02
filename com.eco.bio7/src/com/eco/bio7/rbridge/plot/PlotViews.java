@@ -53,6 +53,22 @@ public final class PlotViews {
 	 * the console stays visible), else (no console in the perspective) in the
 	 * folder of the ImageJ-Canvas view. UI thread.
 	 */
+	/**
+	 * The buttons get the same width (the widest of them), e.g., Save..., Copy,
+	 * ImageJ and Close of the plot views.
+	 */
+	public static void sameWidth(org.eclipse.swt.widgets.Button... buttons) {
+		int width = 0;
+		for (org.eclipse.swt.widgets.Button b : buttons) {
+			width = Math.max(width, b.computeSize(org.eclipse.swt.SWT.DEFAULT, org.eclipse.swt.SWT.DEFAULT).x);
+		}
+		for (org.eclipse.swt.widgets.Button b : buttons) {
+			if (b.getLayoutData() instanceof org.eclipse.swt.layout.GridData gd) {
+				gd.widthHint = width;
+			}
+		}
+	}
+
 	public static void dock(String viewId, String secondaryId) {
 		/* A tab in the folder of the table (e.g., the R and the Image Analysis perspective), else beside the console */
 		if (!dockInto(viewId, secondaryId, TABLE_VIEW) && !dockBesideConsole(viewId, secondaryId)) {

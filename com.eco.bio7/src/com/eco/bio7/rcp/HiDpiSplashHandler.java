@@ -64,20 +64,34 @@ public class HiDpiSplashHandler extends BasicSplashHandler {
 
 	/* Replaces the background image by an image with a 200% version (if available)! */
 	private static void setHiDpiBackground(Shell splash) {
+		Image image = createSplashImage(splash.getDisplay());
+		if (image == null) {
+			/* The image of the workbench stays! */
+			return;
+		}
+		splash.setBackgroundImage(image);
+		splash.addDisposeListener(e -> image.dispose());
+	}
+
+	/**
+	 * The splash image (700 x 420) with its 200% version (sharp on high resolution
+	 * displays), e.g., for the About dialog. The caller disposes it.
+	 *
+	 * @return the image or null if the files are not available
+	 */
+	static Image createSplashImage(org.eclipse.swt.widgets.Display display) {
 		Bundle bundle = Platform.getBundle("com.eco.bio7");
 		String path1x = filePath(bundle, SPLASH);
 		String path2x = filePath(bundle, SPLASH_2X);
 		if (path1x == null || path2x == null) {
-			return;
+			return null;
 		}
 		try {
 			/* Only 100% and 200%: for other zoom levels (e.g., 150% on Windows) SWT scales one of them! */
-			Image image = new Image(splash.getDisplay(), (ImageFileNameProvider) zoom -> zoom == 100 ? path1x : zoom == 200 ? path2x : null);
-			splash.setBackgroundImage(image);
-			splash.addDisposeListener(e -> image.dispose());
+			return new Image(display, (ImageFileNameProvider) zoom -> zoom == 100 ? path1x : zoom == 200 ? path2x : null);
 		} catch (RuntimeException e) {
-			/* The image of the workbench stays! */
 			e.printStackTrace();
+			return null;
 		}
 	}
 

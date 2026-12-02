@@ -383,6 +383,13 @@ public class ShellCompletion implements UpdateCompletion {
 		outerloop: while (i > 0) {
 
 			char ch = tex.charAt(i - 1);
+			/*
+			 * A new line (Shift+Return) or a tab always starts a new command, independent
+			 * of the separator chars of the preferences!
+			 */
+			if (ch == '\n' || ch == '\r' || ch == '\t') {
+				break;
+			}
 
 			for (int j = 0; j < charArray.length; j++) {
 

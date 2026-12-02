@@ -40,6 +40,8 @@ public class ApplicationWorkbenchAdvisor extends WorkbenchAdvisor {
 	public void initialize(IWorkbenchConfigurer configurer) {
 		super.initialize(configurer);
 		configurer.setSaveAndRestore(false);
+		/* No help button (?) in the dialogs: the help is the Bio7 manual of the Help menu */
+		org.eclipse.jface.dialogs.TrayDialog.setDialogHelpAvailable(false);
 	}
 
 	/* Refresh e.g. the Project Explorer when opening! */
