@@ -145,20 +145,76 @@ public class ShapesEditor extends GraphicalEditorWithFlyoutPalette {
 	ScalableRootEditPart rootEditPart;
 
 	/** Create a new ShapesEditor instance. This is called by the Workspace. */
-	/* The Bio7 icon of the palette title (shared by all editors)! */
-	private static boolean paletteIcon;
+	/* The Bio7 icon of the palette title (shared by all editors, kept for the session)! */
+	private static org.eclipse.swt.graphics.Image paletteIcon;
+
+	private static boolean paletteIconFailed;
 
 	public ShapesEditor() {
 
 		setEditDomain(new DefaultEditDomain(this));
-		if (!paletteIcon) {
-			paletteIcon = true;
-			org.eclipse.swt.graphics.Image image = ShapesPlugin.getImageDescriptor("icons/gef/palette.svg").createImage(false);
-			if (image != null) {
-				org.eclipse.gef.internal.InternalImages.set(org.eclipse.gef.internal.InternalImages.IMG_PALETTE, image);
-			}
-		}
+	}
 
+	@Override
+	public void createPartControl(Composite parent) {
+
+		super.createPartControl(parent);
+		/*
+		 * The palette title may be created again (e.g. when the palette is docked on the
+		 * other side): set the icon again after each layout change.
+		 */
+		Listener listener = e -> setPaletteIcon(parent);
+		parent.addListener(SWT.Resize, listener);
+		setPaletteIcon(parent);
+	}
+
+	/*
+	 * Shows the Bio7 icon in the title of the flyout palette. GEF has no API for this icon: the
+	 * title is a draw2d Label in a private LightweightSystem of the (non-public) TitleCanvas of
+	 * FlyoutPaletteComposite (the same in GEF 3.26 and 3.27). Earlier versions replaced the image in
+	 * GEF's internal InternalImages, which GEF 3.27 removed (NoSuchMethodError: the editor could not
+	 * be opened). If the structure changes again, the palette keeps GEF's default icon; opening the
+	 * editor never fails because of this.
+	 */
+	private static void setPaletteIcon(Control control) {
+
+		if (paletteIconFailed || control == null || control.isDisposed()) {
+			return;
+		}
+		try {
+			if (control instanceof Canvas && control.getClass().getName().endsWith("FlyoutPaletteComposite$TitleCanvas")) {
+				java.lang.reflect.Field field = control.getClass().getDeclaredField("lws");
+				field.setAccessible(true);
+				LightweightSystem lws = (LightweightSystem) field.get(control);
+				if (lws != null) {
+					setPaletteIcon(lws.getRootFigure());
+				}
+				return;
+			}
+			if (control instanceof Composite composite) {
+				for (Control child : composite.getChildren()) {
+					setPaletteIcon(child);
+				}
+			}
+		} catch (ReflectiveOperationException | RuntimeException | LinkageError e) {
+			paletteIconFailed = true;
+		}
+	}
+
+	private static void setPaletteIcon(org.eclipse.draw2d.IFigure figure) {
+
+		if (figure instanceof org.eclipse.draw2d.Label label) {
+			if (paletteIcon == null) {
+				paletteIcon = ShapesPlugin.getImageDescriptor("icons/gef/palette.svg").createImage(false);
+			}
+			if (paletteIcon != null && label.getIcon() != paletteIcon) {
+				label.setIcon(paletteIcon);
+			}
+			return;
+		}
+		for (Object child : figure.getChildren()) {
+			setPaletteIcon((org.eclipse.draw2d.IFigure) child);
+		}
 	}
 
 	protected void closeEditor(boolean save) {
