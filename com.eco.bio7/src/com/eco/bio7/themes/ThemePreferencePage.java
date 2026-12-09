@@ -101,6 +101,10 @@ public class ThemePreferencePage extends PreferencePage implements IWorkbenchPre
 	private Label tabImageLabel;
 	private Combo tabStyle;
 	private Combo buttonStyle;
+	/* The window layout of the theme (Eclipse 4.42): perspective switcher, main toolbar, perspective bar */
+	private Combo switcherSide;
+	private Combo mainToolbar;
+	private Combo perspectiveBar;
 	private Combo tabFade;
 	private Scale tabFadeWidth;
 	private Scale tabOpacity;
@@ -222,9 +226,24 @@ public class ThemePreferencePage extends PreferencePage implements IWorkbenchPre
 		buttonStyle.setItems(CustomTheme.BUTTON_STYLE_LABELS);
 		buttonStyle.setToolTipText("The push buttons of the views (not of the dialogs):\nNative: the buttons of the system. Flat: boxes in the colors 'Buttons' and 'Buttons text'\nwith the color 'Group border'. Rounded: the boxes with rounded corners.\nRound: the ends of the boxes are half circles.");
 		buttonStyle.addListener(SWT.Selection, e -> changed());
-		/* The rest of the row */
-		new Label(editor, SWT.NONE);
-		new Label(editor, SWT.NONE);
+		/* The window layout of the theme (preferences of the workbench, set by the CSS of the theme) */
+		new Label(editor, SWT.NONE).setText("Perspectives:");
+		switcherSide = new Combo(editor, SWT.READ_ONLY);
+		switcherSide.setItems(CustomTheme.SWITCHER_SIDE_LABELS);
+		switcherSide.setToolTipText("The place of the perspective switcher with this theme:\nTop: in the main toolbar. Left, right: a vertical bar at the side of the window.\n"
+				+ "Bottom: in the status bar. 'As in the preferences': the theme does not change the place.\nA place the switcher is dragged to is kept until the setting changes.");
+		switcherSide.addListener(SWT.Selection, e -> changed());
+		new Label(editor, SWT.NONE).setText("Main toolbar:");
+		mainToolbar = new Combo(editor, SWT.READ_ONLY);
+		mainToolbar.setItems(CustomTheme.BAR_STATE_LABELS);
+		mainToolbar.setToolTipText("Shows or hides the main toolbar with this theme (e.g., a clean window without the toolbar and its artwork).\n"
+				+ "'As in the preferences': the theme does not change it. Window > Appearance > Show Toolbar of a window has precedence.");
+		mainToolbar.addListener(SWT.Selection, e -> changed());
+		new Label(editor, SWT.NONE).setText("Perspective bar:");
+		perspectiveBar = new Combo(editor, SWT.READ_ONLY);
+		perspectiveBar.setItems(CustomTheme.BAR_STATE_LABELS);
+		perspectiveBar.setToolTipText("Shows or hides the perspective switcher with this theme.\n'As in the preferences': the theme does not change it.");
+		perspectiveBar.addListener(SWT.Selection, e -> changed());
 		/* The credit of the artwork (e.g., the source and license of an image), shown when the theme is imported */
 		new Label(editor, SWT.NONE).setText("Credits:");
 		credit = new Text(editor, SWT.BORDER);
@@ -455,6 +474,9 @@ public class ThemePreferencePage extends PreferencePage implements IWorkbenchPre
 		textFontLabel.setText(CustomTheme.describeFont(shown.getPlatformTextFont()));
 		tabStyle.select(Math.max(0, List.of(CustomTheme.STYLES).indexOf(shown.getTabStyle())));
 		buttonStyle.select(Math.max(0, List.of(CustomTheme.BUTTON_STYLES).indexOf(shown.getButtonStyle())));
+		switcherSide.select(Math.max(0, List.of(CustomTheme.SWITCHER_SIDES).indexOf(shown.getSwitcherSide())));
+		mainToolbar.select(Math.max(0, List.of(CustomTheme.BAR_STATES).indexOf(shown.getMainToolbar())));
+		perspectiveBar.select(Math.max(0, List.of(CustomTheme.BAR_STATES).indexOf(shown.getPerspectiveBar())));
 		tabArtwork.setSelection(shown.isTabArtwork());
 		tabImageLabel.setText(tabImageText(shown));
 		tabFade.select(Math.max(0, List.of(CustomTheme.FADES).indexOf(shown.getTabFade())));
@@ -542,6 +564,9 @@ public class ThemePreferencePage extends PreferencePage implements IWorkbenchPre
 		current.setTabSelectedOpacity(tabSelectedOpacity.getSelection());
 		current.setTabStyle(CustomTheme.STYLES[Math.max(0, tabStyle.getSelectionIndex())]);
 		current.setButtonStyle(CustomTheme.BUTTON_STYLES[Math.max(0, buttonStyle.getSelectionIndex())]);
+		current.setSwitcherSide(CustomTheme.SWITCHER_SIDES[Math.max(0, switcherSide.getSelectionIndex())]);
+		current.setMainToolbar(CustomTheme.BAR_STATES[Math.max(0, mainToolbar.getSelectionIndex())]);
+		current.setPerspectiveBar(CustomTheme.BAR_STATES[Math.max(0, perspectiveBar.getSelectionIndex())]);
 		current.setTabArtwork(tabArtwork.getSelection());
 		current.setTabFade(CustomTheme.FADES[Math.max(0, tabFade.getSelectionIndex())]);
 		current.setTabFadeWidth(tabFadeWidth.getSelection());

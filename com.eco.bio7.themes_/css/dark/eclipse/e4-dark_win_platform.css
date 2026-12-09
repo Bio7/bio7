@@ -39,6 +39,11 @@ Tree, Table {
 	swt-lines-visible: false;
 }
 
+/* A color of its own would paint the item as a block over the background of its toolbar */
+ToolItem {
+	background-color: unset;
+}
+
 /* ##################### Bottom Status Bar ####################### */
 
 StatusLine,
@@ -170,6 +175,7 @@ ImageBasedFrame,
 }
 
 #org-eclipse-ui-editorss CTabFolder.active {
+    swt-selected-tab-fill: '#org-eclipse-ui-workbench-ACTIVE_EDITOR_TAB_BG';
     swt-selected-tab-highlight: '#2b79d7';
     swt-selected-highlight-top: true;
 } 

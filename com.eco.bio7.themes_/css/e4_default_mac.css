@@ -128,35 +128,35 @@ CLabel {
 /*Font size for the view menus important for MacOSX!*/
 #com-eco-bio7-imagej.MToolBar {
     color:  #000000;
-    font-size: 14px;
+    font-size: 14pt;
 }
 
 #com-eco-bio7-rbridge-RTable.MToolBar {
     color:  #000000;
-    font-size: 14px;
+    font-size: 14pt;
 }
 #com-eco-bio7-imagej.MToolBar {
     color:  #000000;
-    font-size: 14px;
+    font-size: 14pt;
 }
 #com-eco-bio7-thumbnails.MToolBar {
     color:  #000000;
-    font-size: 14px;
+    font-size: 14pt;
 }
 
 #org-eclipse-ui-console-ConsoleView.MToolBar {
     color:  #000000;
-    font-size: 14px;
+    font-size: 14pt;
 }
 
 #com-eco-bio7-browser-Browser.MToolBar {
     color:  #000000;
-    font-size: 14px;
+    font-size: 14pt;
 }
 
 /*Font size for the PerspectiveBar important for MacOSX!*/
 #PerspectiveSwitcher ToolBar {
   color:  #000000;
-  font-size: 14px;
+  font-size: 14pt;
 }
 

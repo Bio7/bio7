@@ -20,24 +20,24 @@
 #org-eclipse-ui-views-ContentOutline.MToolBar {
 	/* The view tool bars are in the tab row (see e4-dark_bio7.css)! */
 	background-color: '#org-eclipse-ui-workbench-ACTIVE_UNSELECTED_TABS_COLOR_START';
-	font-size: 14px;
+	font-size: 14pt;
 }
 
 #com-eco-bio7-ijmacro-editor-toolbar-debug.MToolBar {
 	background-color: '#org-eclipse-ui-workbench-ACTIVE_UNSELECTED_TABS_COLOR_START';
-	font-size: 14px;
+	font-size: 14pt;
 }
 
 /* The font size of the perspective bar! */
 #PerspectiveSwitcher ToolBar {
 	background-color: #41464A #1E1E1E #1E1E1E 10.0% 90.0% 5.0%;
-	font-size: 14px;
+	font-size: 14pt;
 }
 
 #org-eclipse-jdt-ui-PackageExplorer,
 #org-eclipse-ui-navigator-ProjectExplorer {
 	background-color: '#org-eclipse-ui-workbench-DARK_BACKGROUND';
-	font-size: 14px;
+	font-size: 14pt;
 }
 
 /*

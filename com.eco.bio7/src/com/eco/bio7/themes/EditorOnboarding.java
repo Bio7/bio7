@@ -15,6 +15,7 @@ package com.eco.bio7.themes;
 import org.eclipse.swt.SWT;
 import org.eclipse.swt.custom.CTabFolder;
 import org.eclipse.swt.graphics.Color;
+import org.eclipse.swt.graphics.RGB;
 import org.eclipse.swt.widgets.Composite;
 import org.eclipse.swt.widgets.Control;
 import org.eclipse.swt.widgets.Display;
@@ -123,7 +124,19 @@ final class EditorOnboarding {
 		if (parent == null) {
 			return;
 		}
-		set(control, parent.getBackground());
+		set(control, background((CTabFolder) parent));
+	}
+
+	/*
+	 * A custom theme: the color of the editor area of the theme. The background of
+	 * the folder is not used there: since Eclipse 4.42 the tab row color of the
+	 * active stack (a single color) is also set as the background of the folder,
+	 * e.g., after the last editor was closed!
+	 */
+	private static Color background(CTabFolder folder) {
+		CustomTheme theme = ToolbarArtwork.getTheme();
+		RGB rgb = theme != null ? theme.getColor("consoleBackground") : null;
+		return rgb != null ? new Color(folder.getDisplay(), rgb) : folder.getBackground();
 	}
 
 	private static void set(Control control, Color background) {

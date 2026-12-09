@@ -82,6 +82,18 @@ public class CustomTheme {
 	public static final String[] LOWER = { "band", "none", "tabs" };
 	public static final String[] LOWER_LABELS = { "The picture (like the first tab rows)", "No artwork (the tab row color)",
 			"The artwork of the view tabs (image, fade, opacity)" };
+	/*
+	 * The window layout of the theme (Eclipse 4.42, set in the preferences of the
+	 * workbench, see WindowLayout): "" (the default) leaves the setting to the
+	 * preferences, so the themes of older versions (without the properties) are not
+	 * changed!
+	 */
+	/** The side of the perspective switcher (preference perspectiveSwitcherSide). */
+	public static final String[] SWITCHER_SIDES = { "", "top", "left", "right", "bottom" };
+	public static final String[] SWITCHER_SIDE_LABELS = { "As in the preferences", "Top (main toolbar)", "Left side", "Right side", "Bottom (status bar)" };
+	/** Shown or hidden: the main toolbar (coolBarVisible) and the perspective bar (perspectiveBarVisible). */
+	public static final String[] BAR_STATES = { "", "visible", "hidden" };
+	public static final String[] BAR_STATE_LABELS = { "As in the preferences", "Shown", "Hidden" };
 	public static final String[] FADES = { "none", "left", "right", "center", "edges" };
 	public static final String[] FADE_LABELS = { "No fade", "Visible left, fades to the right", "Visible right, fades to the left",
 			"Visible in the center", "Visible at both edges" };
@@ -138,6 +150,10 @@ public class CustomTheme {
 	/* The gaps of the window of the theme (see WindowGaps) or -1 for the gaps of the preferences */
 	private int gapToolbar = -1;
 	private int gapViews = -1;
+	/* The window layout of the theme (see SWITCHER_SIDES, BAR_STATES), "": the preferences */
+	private String switcherSide = "";
+	private String mainToolbar = "";
+	private String perspectiveBar = "";
 
 	public CustomTheme(String folderName, boolean dark) {
 		this.folderName = folderName;
@@ -580,6 +596,33 @@ public class CustomTheme {
 		gapViews = views < 0 ? -1 : views;
 	}
 
+	/** The side of the perspective switcher (see SWITCHER_SIDES) or "" (the preferences). */
+	public String getSwitcherSide() {
+		return switcherSide;
+	}
+
+	public void setSwitcherSide(String side) {
+		switcherSide = java.util.List.of(SWITCHER_SIDES).contains(side) ? side : "";
+	}
+
+	/** The main toolbar: "visible", "hidden" or "" (the preferences). */
+	public String getMainToolbar() {
+		return mainToolbar;
+	}
+
+	public void setMainToolbar(String state) {
+		mainToolbar = java.util.List.of(BAR_STATES).contains(state) ? state : "";
+	}
+
+	/** The perspective bar: "visible", "hidden" or "" (the preferences). */
+	public String getPerspectiveBar() {
+		return perspectiveBar;
+	}
+
+	public void setPerspectiveBar(String state) {
+		perspectiveBar = java.util.List.of(BAR_STATES).contains(state) ? state : "";
+	}
+
 	public void setTabsLower(String tabsLower) {
 		this.tabsLower = java.util.List.of(LOWER).contains(tabsLower) ? tabsLower : "band";
 	}
@@ -615,6 +658,9 @@ public class CustomTheme {
 		copy.tabSelectedOpacity = tabSelectedOpacity;
 		copy.gapToolbar = gapToolbar;
 		copy.gapViews = gapViews;
+		copy.switcherSide = switcherSide;
+		copy.mainToolbar = mainToolbar;
+		copy.perspectiveBar = perspectiveBar;
 		copy.mode = mode;
 		copy.tileSize = tileSize;
 		copy.opacity = opacity;
@@ -716,6 +762,16 @@ public class CustomTheme {
 			p.setProperty("layout.gapToolbar", String.valueOf(gapToolbar));
 			p.setProperty("layout.gapViews", String.valueOf(gapViews));
 		}
+		/* Only if set (the themes without stay compatible with older versions of Bio7) */
+		if (!switcherSide.isEmpty()) {
+			p.setProperty("layout.perspectiveSwitcher", switcherSide);
+		}
+		if (!mainToolbar.isEmpty()) {
+			p.setProperty("layout.mainToolbar", mainToolbar);
+		}
+		if (!perspectiveBar.isEmpty()) {
+			p.setProperty("layout.perspectiveBar", perspectiveBar);
+		}
 		p.setProperty("tabs.fade", tabFade);
 		p.setProperty("tabs.fadeWidth", String.valueOf(tabFadeWidth));
 		p.setProperty("tabs.opacity", String.valueOf(tabOpacity));
@@ -804,6 +860,9 @@ public class CustomTheme {
 		t.setTabsLower(p.getProperty("tabs.lower", "band"));
 		t.setTabSelectedOpacity(parseInt(p.getProperty("tabs.selectedOpacity"), 100));
 		t.setGaps(parseInt(p.getProperty("layout.gapToolbar"), -1), parseInt(p.getProperty("layout.gapViews"), -1));
+		t.setSwitcherSide(p.getProperty("layout.perspectiveSwitcher", ""));
+		t.setMainToolbar(p.getProperty("layout.mainToolbar", ""));
+		t.setPerspectiveBar(p.getProperty("layout.perspectiveBar", ""));
 		String tabArt = p.getProperty("tabs.image", "");
 		/* Only a file in the theme folder (no paths)! */
 		t.tabImage = tabArt.contains("/") || tabArt.contains("\\") || tabArt.contains("..") ? "" : tabArt;
@@ -927,7 +986,7 @@ public class CustomTheme {
 		/* The selected editor tab has the color of the editors (the view background)! */
 		rule(css, "#org-eclipse-ui-editorss CTabFolder,\n#org-eclipse-ui-editorss CTabFolder.active",
 				"swt-selected-tab-fill: " + c("viewBackground") + ";\n\tswt-selected-tab-highlight: " + c("viewBackground")
-						+ ";\n\tswt-unselected-tabs-color: " + c("tabRow") + ";");
+						+ ";\n\tswt-unselected-tabs-color: " + editorAreaTabRow() + ";");
 		rule(css, "CTabItem", "color: " + c("tabText") + ";");
 		/* The selected tab of the tab folders in the views (the base themes: a grey gradient)! */
 		rule(css, "CTabItem:selected", "background-color: " + c("tabSelected") + ";\n\tcolor: " + c("tabSelectedText") + ";");
@@ -1136,7 +1195,7 @@ public class CustomTheme {
 		}
 		try {
 			org.eclipse.swt.graphics.FontData fd = new org.eclipse.swt.graphics.FontData(fontData);
-			return "font-family: '" + availableFont(fd.getName()).replace("'", "") + "';\n\tfont-size: " + fd.getHeight() + "px;\n\tfont-weight: "
+			return "font-family: '" + availableFont(fd.getName()).replace("'", "") + "';\n\tfont-size: " + fd.getHeight() + "pt;\n\tfont-weight: "
 					+ ((fd.getStyle() & org.eclipse.swt.SWT.BOLD) != 0 ? "bold" : "normal") + ";\n\tfont-style: "
 					+ ((fd.getStyle() & org.eclipse.swt.SWT.ITALIC) != 0 ? "italic" : "normal") + ";";
 		} catch (RuntimeException e) {
@@ -1182,6 +1241,17 @@ public class CustomTheme {
 
 	private String c(String key) {
 		return "#" + hex(colors.get(key));
+	}
+
+	/*
+	 * The tab row of the editor area: since Eclipse 4.42 a single tab row color is
+	 * also set as the background of the whole tab folder (SWT: with a gradient its
+	 * last color), e.g., of the empty editor area. The last color (a gradient part
+	 * of 0 %) is the background of the editor area (see the rule with the console
+	 * background below), the tab row keeps its color!
+	 */
+	private String editorAreaTabRow() {
+		return c("tabRow") + " " + c("tabRow") + " " + c("consoleBackground") + " 100% 100%";
 	}
 
 	private static void colorDefinition(StringBuilder css, String color, String... names) {

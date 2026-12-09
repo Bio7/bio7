@@ -346,7 +346,8 @@ public class Bio7ImageJ implements ImageJHost, ImageListener {
 		String text = message.get();
 		CanvasView view = CanvasView.getCanvas_view();
 		if (text != null && view != null) {
-			view.setstatusline(text);
+			/* For a composite image in the color of the selected channel */
+			StatusLineColor.show(view.getViewSite(), text, ij.WindowManager.getCurrentImage());
 		}
 	}
 

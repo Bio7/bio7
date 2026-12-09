@@ -264,7 +264,7 @@ public class CustomDetachedImageJView extends ViewPart {
 			if (win != null && !win.isClosed()) {
 				WindowManager.setTempCurrentImage(plus);
 				WindowManager.setCurrentWindow(win);
-				setstatusline(win.createSubtitle());
+				StatusLineColor.show(getViewSite(), win.createSubtitle(), plus);
 			}
 		}
 		customViewParent.setFocus();

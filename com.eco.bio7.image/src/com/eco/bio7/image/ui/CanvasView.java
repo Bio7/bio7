@@ -307,7 +307,7 @@ public class CanvasView extends ViewPart {
 		if (win != null && !win.isClosed()) {
 			WindowManager.setTempCurrentImage(plu);
 			WindowManager.setCurrentWindow(win);
-			setstatusline(win.createSubtitle());
+			StatusLineColor.show(getViewSite(), win.createSubtitle(), plu);
 		}
 	}
 

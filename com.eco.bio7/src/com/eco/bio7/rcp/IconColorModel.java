@@ -57,6 +57,8 @@ import org.eclipse.ui.IViewPart;
 import org.eclipse.ui.views.IViewDescriptor;
 import org.eclipse.ui.IWindowListener;
 import org.eclipse.ui.IWorkbench;
+import org.eclipse.ui.wizards.IWizardCategory;
+import org.eclipse.ui.wizards.IWizardDescriptor;
 import org.eclipse.ui.IWorkbenchPage;
 import org.eclipse.ui.IWorkbenchPart;
 import org.eclipse.ui.IWorkbenchPartConstants;
@@ -151,6 +153,7 @@ public final class IconColorModel {
 		update((EObject) app);
 		recolorEditorRegistry(workbench);
 		recolorDescriptors(workbench);
+		recolorWizards(workbench);
 		workbench.addWindowListener(new IWindowListener() {
 			@Override
 			public void windowOpened(IWorkbenchWindow window) {
@@ -398,6 +401,36 @@ public final class IconColorModel {
 					break;
 				}
 			}
+		}
+	}
+
+	/*
+	 * The wizard dialogs (File > New, Import, Export) and the File > New menu use
+	 * the icons of the wizard descriptors, so the icons are set in the descriptors
+	 * (WorkbenchWizardElement, internal, so with reflection)!
+	 */
+	private static void recolorWizards(IWorkbench workbench) {
+		recolorWizards("org.eclipse.ui.newWizards", workbench.getNewWizardRegistry().getRootCategory());
+		recolorWizards("org.eclipse.ui.importWizards", workbench.getImportWizardRegistry().getRootCategory());
+		recolorWizards("org.eclipse.ui.exportWizards", workbench.getExportWizardRegistry().getRootCategory());
+	}
+
+	private static void recolorWizards(String point, IWizardCategory category) {
+		if (category == null) {
+			return;
+		}
+		for (IWizardDescriptor descriptor : category.getWizards()) {
+			URL url = icon(point, "wizard", descriptor.getId());
+			if (url != null) {
+				try {
+					setField(descriptor, "imageDescriptor", ImageDescriptor.createFromURL(url));
+				} catch (ReflectiveOperationException | RuntimeException e) {
+					return;
+				}
+			}
+		}
+		for (IWizardCategory child : category.getCategories()) {
+			recolorWizards(point, child);
 		}
 	}
 

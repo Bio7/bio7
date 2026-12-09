@@ -153,8 +153,22 @@ Shell Tree, Shell Table, Shell List {
 	swt-unselected-hot-tab-color-background: #2D2D2E;
 }
 
-/* The Bio7 editor background (see e4-dark_preferencestyle.css)! */
-#org-eclipse-ui-editorss CTabFolder {
+/*
+ * The empty editor area with the background: since Eclipse 4.42 a single tab row color is also set
+ * as the background of the whole tab folder (SWT: with a gradient its last color). The last color
+ * (a gradient part of 0 %) is the background, the tab row keeps its color!
+ */
+#org-eclipse-ui-editorss CTabFolder,
+#org-eclipse-ui-editorss CTabFolder.active {
+	swt-unselected-tabs-color: #252526 #252526 #1E1E1E 100% 100%;
+}
+
+/*
+ * The Bio7 editor background (see e4-dark_preferencestyle.css)! Also for the active editor area:
+ * since Eclipse 4.42 the dark theme fills its selected tab with ACTIVE_EDITOR_TAB_BG (#1E1F22).
+ */
+#org-eclipse-ui-editorss CTabFolder,
+#org-eclipse-ui-editorss CTabFolder.active {
 	swt-selected-tab-fill: '#1E1E1E';
 }
 

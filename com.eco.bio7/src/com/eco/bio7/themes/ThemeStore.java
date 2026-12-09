@@ -255,6 +255,10 @@ public final class ThemeStore {
 		}
 		listenToThemeChanges();
 		listenToIconColors();
+		/* The window layout of the active theme (perspective switcher, toolbars) */
+		IThemeEngine engine = engine();
+		ITheme active = engine == null ? null : engine.getActiveTheme();
+		WindowLayout.apply(active != null && CustomTheme.isCustomThemeId(active.getId()) ? find(CustomTheme.folderOf(active.getId())) : null);
 	}
 
 	/*
@@ -474,6 +478,13 @@ public final class ThemeStore {
 		broker.subscribe(IThemeEngine.Events.THEME_CHANGED, event -> {
 			Object t = event.getProperty(IThemeEngine.Events.THEME);
 			String id = t instanceof ITheme ? ((ITheme) t).getId() : null;
+			/*
+			 * The window layout of the theme (also of the active theme saved again in the
+			 * editor), after the other handlers of the event (e.g., the reset of the
+			 * preferences set by the stylesheet of the previous theme)!
+			 */
+			CustomTheme layout = CustomTheme.isCustomThemeId(id) ? find(CustomTheme.folderOf(id)) : null;
+			org.eclipse.swt.widgets.Display.getDefault().asyncExec(() -> WindowLayout.apply(layout));
 			if (CustomTheme.isCustomThemeId(id)) {
 				CustomTheme theme = find(CustomTheme.folderOf(id));
 				CustomTheme current = ToolbarArtwork.getTheme();
