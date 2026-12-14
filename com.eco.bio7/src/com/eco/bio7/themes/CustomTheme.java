@@ -1159,6 +1159,15 @@ public class CustomTheme {
 			/* The Bio7 editors use the Bio7 text font (see EditorFonts), the other editors the text font of Eclipse */
 			rule(css, "FontDefinition#org-eclipse-jface-textfont,\nFontDefinition#org-eclipse-debug-ui-consoleFont,\nFontDefinition#com-eco-bio7-textfont", textFontCss);
 			rule(css, ".View StyledText,\n#org-eclipse-ui-console-ConsoleView .MPart StyledText", textFontCss);
+			/*
+			 * The minimap (a view with a StyledText) shows the editor text scaled down (see
+			 * MinimapWidget: 20% of the font height, rounded up). The rule above would give
+			 * it the full text font: a more specific rule with the scaled font!
+			 */
+			String minimapFontCss = fontCss(getPlatformTextFont(), 0.2f);
+			if (minimapFontCss != null) {
+				rule(css, "#org-eclipse-ui-views-minimap-MinimapView .MPart StyledText,\n#org-eclipse-ui-views-minimap-MinimapView StyledText", minimapFontCss);
+			}
 		}
 		return css.toString();
 	}
@@ -1190,12 +1199,18 @@ public class CustomTheme {
 
 	/* The CSS of a font (FontData string) or null for the default font */
 	private static String fontCss(String fontData) {
+		return fontCss(fontData, 1f);
+	}
+
+	/* The CSS of a font (FontData string) with the height scaled (rounded up, at least 1pt) or null for the default font */
+	private static String fontCss(String fontData, float scale) {
 		if (fontData == null || fontData.isEmpty()) {
 			return null;
 		}
 		try {
 			org.eclipse.swt.graphics.FontData fd = new org.eclipse.swt.graphics.FontData(fontData);
-			return "font-family: '" + availableFont(fd.getName()).replace("'", "") + "';\n\tfont-size: " + fd.getHeight() + "pt;\n\tfont-weight: "
+			int height = Math.max(1, (int) Math.ceil(fd.getHeight() * scale));
+			return "font-family: '" + availableFont(fd.getName()).replace("'", "") + "';\n\tfont-size: " + height + "pt;\n\tfont-weight: "
 					+ ((fd.getStyle() & org.eclipse.swt.SWT.BOLD) != 0 ? "bold" : "normal") + ";\n\tfont-style: "
 					+ ((fd.getStyle() & org.eclipse.swt.SWT.ITALIC) != 0 ? "italic" : "normal") + ";";
 		} catch (RuntimeException e) {
