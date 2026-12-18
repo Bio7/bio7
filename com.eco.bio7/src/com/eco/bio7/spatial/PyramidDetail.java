@@ -70,15 +70,16 @@ final class PyramidDetail {
 			}
 			iso.setCoveredByDetail(false);
 		}
+		iso.fireUpdate();
 	}
 
 	boolean isEnabled() {
 		return enabled;
 	}
 
-	/** A short text about the shown detail (its level and size), else empty. */
+	/** A short text about the shown detail (its level and size, or that it is computed), else empty. */
 	synchronized String getInfo() {
-		return info;
+		return enabled && computing ? "computing..." : info;
 	}
 
 	/*
@@ -137,19 +138,26 @@ final class PyramidDetail {
 
 	/* The shown detail (null: none, the displayed surface is drawn) */
 	private void setShown(float[][] mesh) {
+		boolean changed = false;
 		synchronized (this) {
 			if (mesh == null) {
 				relative = null;
 				triangles = null;
 				key = null;
 				positions = null;
+				changed = !info.isEmpty();
+				info = "";
 			}
 		}
 		iso.setCoveredByDetail(mesh != null || relative != null);
+		if (changed) {
+			iso.fireUpdate();
+		}
 	}
 
 	private void compute(PyramidMeasure pm, List<Object> k, boolean flip) {
 		computing = true;
+		iso.fireUpdate();
 		double[] box = clipping.isBoxEnabled() ? clipping.getBox() : new double[] { 0, 1, 0, 1, 0, 1 };
 		Thread thread = new Thread(() -> {
 			try {
@@ -171,12 +179,13 @@ final class PyramidDetail {
 					relative = null;
 					triangles = null;
 					positions = null;
-					info = "";
+					info = "not computed (" + e.getMessage() + ")";
 				}
 				iso.setCoveredByDetail(false);
 				IJ.showStatus("Detail in the clipping box: " + e.getMessage());
 			} finally {
 				computing = false;
+				iso.fireUpdate();
 			}
 		}, "Bio7 Pyramid Detail");
 		thread.setDaemon(true);

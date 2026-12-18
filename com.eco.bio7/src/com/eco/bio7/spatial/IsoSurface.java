@@ -1689,6 +1689,11 @@ public class IsoSurface {
 		}
 	}
 
+	/* Updates the info of the surface, e.g. for a new detail of a pyramid (see PyramidDetail) */
+	void fireUpdate() {
+		notifyListener();
+	}
+
 	/* A separable Gaussian filter (sigma in voxels, clamped at the borders)! */
 	static float[] gaussian(float[] values, int w, int h, int d, float sigma) {
 		int radius = Math.max(1, (int) Math.ceil(2.5 * sigma));

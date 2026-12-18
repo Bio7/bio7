@@ -2992,17 +2992,17 @@ public class Options3d extends ViewPart {
 
 		final Label infoLabel = new Label(compositeIso, SWT.WRAP);
 		GridData gd_infoLabel = new GridData(SWT.FILL, SWT.FILL, true, false, 2, 1);
-		gd_infoLabel.heightHint = 40;
+		gd_infoLabel.heightHint = 68;
 		infoLabel.setLayoutData(gd_infoLabel);
 		/* Shows the size of the computed surface! */
 		final Runnable updateInfo = () -> Display.getDefault().asyncExec(() -> {
 			IsoSurface iso = isoSurface();
 			if (!infoLabel.isDisposed() && iso != null) {
-				infoLabel.setText(iso.getInfo());
+				infoLabel.setText(isoInfo(iso));
 			}
 		});
 		IsoSurface current = isoSurface();
-		infoLabel.setText(current != null ? current.getInfo() : "No stack loaded");
+		infoLabel.setText(current != null ? isoInfo(current) : "No stack loaded");
 		if (current != null) {
 			current.setUpdateListener(updateInfo);
 		}
@@ -3049,7 +3049,7 @@ public class Options3d extends ViewPart {
 					IsoSurface iso = isoSurface();
 					if (iso != null) {
 						iso.setSelection(selection);
-						infoLabel.setText(iso.getInfo());
+						infoLabel.setText(isoInfo(iso));
 						showIsoValue.run();
 					}
 				}, infoLabel)) {
@@ -3213,6 +3213,10 @@ public class Options3d extends ViewPart {
 				if (measurement != null) {
 					measurement.setPyramidDetail(detailButton.getSelection());
 				}
+				IsoSurface iso = isoSurface();
+				if (iso != null) {
+					infoLabel.setText(isoInfo(iso));
+				}
 			}
 		});
 
@@ -3227,7 +3231,7 @@ public class Options3d extends ViewPart {
 				if (imp == null) {
 					infoLabel.setText("No image opened in ImageJ!");
 				} else if (iso.load(imp)) {
-					infoLabel.setText(iso.getInfo());
+					infoLabel.setText(isoInfo(iso));
 					double min = iso.getDisplayMin();
 					double max = iso.getDisplayMax();
 					double range = max > min ? max - min : 1;
@@ -3610,6 +3614,22 @@ public class Options3d extends ViewPart {
 		combo.addListener(SWT.Selection, e -> update.run());
 		labels.addListener(SWT.DefaultSelection, e -> update.run());
 		return new org.eclipse.swt.widgets.Control[] { label, combo, labels };
+	}
+
+	/*
+	 * The info of the iso surface and, if shown, of the detail of a pyramid in the
+	 * clipping box (its level and size)
+	 */
+	private static String isoInfo(IsoSurface iso) {
+		String info = iso.getInfo();
+		Measurement3d measurement = SpatialUtil.getMeasurement();
+		if (measurement != null && measurement.isPyramidDetail()) {
+			String detail = measurement.getPyramidDetailInfo();
+			if (!detail.isEmpty()) {
+				info += "\nDetail in the clipping box: " + detail;
+			}
+		}
+		return info;
 	}
 
 	/* The icon of the info button of the measurement tools */
