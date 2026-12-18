@@ -786,6 +786,8 @@ public class ApplicationActionBarAdvisor extends ActionBarAdvisor {
 		statusLineMgr.add(userItem);
 		/* The memory of embedded R (not contained in the Java memory display) */
 		com.eco.bio7.rbridge.RMemoryStatus.install(statusLineMgr);
+		/* The progress of the measurements of the 3D view (the step and the percentage) */
+		com.eco.bio7.spatial.MeasureStatus.install(statusLineMgr);
 		/* The memory of the embedded Python (the variables of its workspace) */
 		com.eco.bio7.pybridge.PythonMemoryStatus.install(statusLineMgr);
 		/* The Python editor: the Python for the code analysis and the variables of the running Python */

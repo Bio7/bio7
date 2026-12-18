@@ -4453,7 +4453,7 @@ public class Options3d extends ViewPart {
 					protected org.eclipse.core.runtime.IStatus run(org.eclipse.core.runtime.IProgressMonitor monitor) {
 						double[][] result = null;
 						try {
-							result = measurement.measureIsoSurface(true, monitor);
+							result = measurement.measureIsoSurface(true, MeasureStatus.wrap(getName(), monitor));
 						} finally {
 							boolean canceled = monitor.isCanceled();
 							double[][] r = result;
@@ -4544,7 +4544,7 @@ public class Options3d extends ViewPart {
 					protected org.eclipse.core.runtime.IStatus run(org.eclipse.core.runtime.IProgressMonitor monitor) {
 						double[][][] result;
 						try {
-							result = measurement.measureDistances(true, monitor);
+							result = measurement.measureDistances(true, MeasureStatus.wrap(getName(), monitor));
 						} catch (RuntimeException | Error ex) {
 							/* The buttons are enabled again (the error is shown by the Job) */
 							display.asyncExec(() -> setMeasuring(false));
@@ -4609,7 +4609,7 @@ public class Options3d extends ViewPart {
 					protected org.eclipse.core.runtime.IStatus run(org.eclipse.core.runtime.IProgressMonitor monitor) {
 						double[] result = null;
 						try {
-							result = measurement.measureRegion(true, monitor);
+							result = measurement.measureRegion(true, MeasureStatus.wrap(getName(), monitor));
 						} finally {
 							boolean canceled = monitor.isCanceled();
 							double[] r = result;
