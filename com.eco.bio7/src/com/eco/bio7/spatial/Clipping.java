@@ -348,10 +348,24 @@ public class Clipping {
 		return box.clone();
 	}
 
-	/** Sets the minimum or maximum of an axis (axis 0 = x, 1 = y, 2 = z). */
+	/* The smallest extent of the box on an axis (relative, one step of the sliders) */
+	private static final double MIN_BOX_SIZE = 0.001;
+
+	/**
+	 * Sets the minimum or maximum of an axis (axis 0 = x, 1 = y, 2 = z). The other
+	 * limit of the axis is moved along if necessary, so that the minimum stays below
+	 * the maximum (the box is never empty).
+	 */
 	public void setBoxLimit(int axis, boolean max, double value) {
 		synchronized (this) {
-			box[axis * 2 + (max ? 1 : 0)] = clamp(value);
+			int i = axis * 2;
+			if (max) {
+				box[i + 1] = Math.max(clamp(value), MIN_BOX_SIZE);
+				box[i] = Math.min(box[i], box[i + 1] - MIN_BOX_SIZE);
+			} else {
+				box[i] = Math.min(clamp(value), 1 - MIN_BOX_SIZE);
+				box[i + 1] = Math.max(box[i + 1], box[i] + MIN_BOX_SIZE);
+			}
 		}
 		changed();
 	}

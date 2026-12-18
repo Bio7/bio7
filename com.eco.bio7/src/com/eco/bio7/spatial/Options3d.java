@@ -3946,6 +3946,14 @@ public class Options3d extends ViewPart {
 							clip.setBoxLimit(axis, max, scale.getSelection() / 1000.0);
 							clip.setBoxEnabled(true);
 							boxButton.setSelection(true);
+							/* The minimum stays below the maximum: the other slider is moved along */
+							double[] box = clip.getBox();
+							for (int k = axis * 2; k <= axis * 2 + 1; k++) {
+								int value = (int) Math.round(box[k] * 1000);
+								if (boxScales[k].getSelection() != value) {
+									boxScales[k].setSelection(value);
+								}
+							}
 						}
 					}
 				});
