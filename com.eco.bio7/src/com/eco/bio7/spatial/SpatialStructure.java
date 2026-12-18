@@ -1174,6 +1174,8 @@ public class SpatialStructure implements KeyListener, MouseListener {
 				isoSurface.render(gl, cartesian);
 			}
 			volume.render(gl, cartesian);
+			/* A detail of a pyramid (instead of the displayed surface in the clipping box) */
+			measurement.renderDetail(gl, bounds, HeightMaps.isFlipVertically());
 			clipping.end(gl);
 			if (bounds != null && clipping.isPlaneEnabled()) {
 				clipping.drawOutline(gl, bounds);

@@ -144,6 +144,18 @@ public class IsoSurface {
 	/* The full resolution surface for the measurements (see getMeasurementData) and its state */
 	private MeasureData fullData;
 	private Object fullKey;
+	/*
+	 * The smoothed values of the displayed surface: a change of the iso value (or of
+	 * the mesh smoothing, the cut) doesn't smooth the stack again. The values (the
+	 * array of data) and the smoothing they belong to. Soft references: freed by
+	 * the garbage collector before the memory runs out.
+	 */
+	private float[] smoothSource;
+	private float smoothSigma;
+	private java.lang.ref.SoftReference<float[]> smoothField;
+	/* The same for the measured surface (see getMeasurementData): the key without the iso value, the mesh smoothing, the cut */
+	private List<Object> fullPrepareKey;
+	private java.lang.ref.SoftReference<float[]> fullSmoothField;
 	private float zScale = 1.0f;
 	private float opacity = 1.0f;
 	private boolean headLight = true;
@@ -262,6 +274,9 @@ public class IsoSurface {
 			meshOnly = false;
 			meshFileColors = null;
 			data = values;
+			/* The smoothed values of the former data are no longer needed */
+			smoothSource = null;
+			smoothField = null;
 			rawData = active.isAll() ? null : raw;
 			activeSelection = active;
 			nx = tw;
@@ -285,6 +300,8 @@ public class IsoSurface {
 			lut = ip instanceof ColorProcessor ? null : ip.getColorModel();
 			fullData = null;
 			fullKey = null;
+			fullPrepareKey = null;
+			fullSmoothField = null;
 			/* A reload of the same stack keeps a selected iso value (and the removed parts of the surface)! */
 			boolean keepIso = imp == image && isoExplicit;
 			if (imp != image) {
@@ -349,26 +366,38 @@ public class IsoSurface {
 		ImageStack stack = imp.getStack();
 		int d = imp.getNSlices();
 		int frame = imp.getFrame();
-		for (int z = 0; z < td; z++) {
-			ImageProcessor ip = stack.getProcessor(imp.getStackIndex(channel, Math.min(d, z * sz + 1), frame));
-			boolean rgb = ip instanceof ColorProcessor;
-			for (int y = 0; y < th; y++) {
-				for (int x = 0; x < tw; x++) {
-					float value;
-					if (rgb) {
-						int c = ip.getPixel(x * sx, y * sy);
-						value = luminance(c);
-					} else if (ip instanceof ij.process.DoubleProcessor) {
-						/* 64-bit: the difference to the offset in double, then float */
-						value = (float) (((ij.process.DoubleProcessor) ip).getd(x * sx, y * sy) - offset);
-					} else {
-						value = ip.getf(x * sx, y * sy);
+		/* The planes in parallel (a virtual stack in their order: its reading may not be thread safe) */
+		forPlanes(stack, td, tw * th, (z0, z1) -> {
+			for (int z = z0; z < z1; z++) {
+				ImageProcessor ip = stack.getProcessor(imp.getStackIndex(channel, Math.min(d, z * sz + 1), frame));
+				boolean rgb = ip instanceof ColorProcessor;
+				for (int y = 0; y < th; y++) {
+					for (int x = 0; x < tw; x++) {
+						float value;
+						if (rgb) {
+							int c = ip.getPixel(x * sx, y * sy);
+							value = luminance(c);
+						} else if (ip instanceof ij.process.DoubleProcessor) {
+							/* 64-bit: the difference to the offset in double, then float */
+							value = (float) (((ij.process.DoubleProcessor) ip).getd(x * sx, y * sy) - offset);
+						} else {
+							value = ip.getf(x * sx, y * sy);
+						}
+						values[(z * th + y) * tw + x] = Float.isNaN(value) ? 0 : value;
 					}
-					values[(z * th + y) * tw + x] = Float.isNaN(value) ? 0 : value;
 				}
 			}
-		}
+		});
 		return values;
+	}
+
+	/* Planes of a stack in parallel (see forRanges), those of a virtual stack in their order */
+	private static void forPlanes(ImageStack stack, int planes, int perPlane, Range range) {
+		if (stack.isVirtual()) {
+			range.run(0, planes);
+		} else {
+			forRanges(planes, perPlane, range);
+		}
 	}
 
 	/*
@@ -406,29 +435,32 @@ public class IsoSurface {
 			for (int i = 0; i < 256; i++) {
 				table[i] = cm.getRGB(i) & 0xffffff;
 			}
-			for (int z = 0; z < td; z++) {
-				ImageProcessor ip = stack.getProcessor(imp.getStackIndex(c, Math.min(d, z * sz + 1), frame));
-				boolean rgb = ip instanceof ColorProcessor;
-				for (int y = 0; y < th; y++) {
-					for (int x = 0; x < tw; x++) {
-						int color;
-						if (rgb) {
-							color = ip.getPixel(x * sx, y * sy) & 0xffffff;
-						} else {
-							double v = (ip.getf(x * sx, y * sy) - min) / range * 255.0;
-							int index = Double.isNaN(v) ? 0 : (int) Math.max(0, Math.min(255, Math.round(v)));
-							color = table[index];
+			final int ch = c;
+			forPlanes(stack, td, tw * th, (z0, z1) -> {
+				for (int z = z0; z < z1; z++) {
+					ImageProcessor ip = stack.getProcessor(imp.getStackIndex(ch, Math.min(d, z * sz + 1), frame));
+					boolean rgb = ip instanceof ColorProcessor;
+					for (int y = 0; y < th; y++) {
+						for (int x = 0; x < tw; x++) {
+							int color;
+							if (rgb) {
+								color = ip.getPixel(x * sx, y * sy) & 0xffffff;
+							} else {
+								double v = (ip.getf(x * sx, y * sy) - min) / range * 255.0;
+								int index = Double.isNaN(v) ? 0 : (int) Math.max(0, Math.min(255, Math.round(v)));
+								color = table[index];
+							}
+							int i = (z * th + y) * tw + x;
+							/* Added and clamped (composite)! */
+							int old = colors[i];
+							int red = Math.min(255, ((old >> 16) & 0xff) + ((color >> 16) & 0xff));
+							int green = Math.min(255, ((old >> 8) & 0xff) + ((color >> 8) & 0xff));
+							int blue = Math.min(255, (old & 0xff) + (color & 0xff));
+							colors[i] = (red << 16) | (green << 8) | blue;
 						}
-						int i = (z * th + y) * tw + x;
-						/* Added and clamped (composite)! */
-						int old = colors[i];
-						int red = Math.min(255, ((old >> 16) & 0xff) + ((color >> 16) & 0xff));
-						int green = Math.min(255, ((old >> 8) & 0xff) + ((color >> 8) & 0xff));
-						int blue = Math.min(255, (old & 0xff) + (color & 0xff));
-						colors[i] = (red << 16) | (green << 8) | blue;
 					}
 				}
-			}
+			});
 		}
 		return colors;
 	}
@@ -476,6 +508,8 @@ public class IsoSurface {
 			meshOnly = false;
 			meshFileColors = null;
 			data = copy;
+			smoothSource = null;
+			smoothField = null;
 			rawData = null;
 			activeSelection = ValueSelection.ALL;
 			resetRemoved();
@@ -773,8 +807,36 @@ public class IsoSurface {
 			iterations = meshSmoothing;
 		}
 		Cut cut = currentCut();
-		Mesh mesh = computeMesh(values, w, h, d, iso, sigma, iterations, cut);
+		Mesh mesh = meshOf(smoothed(values, w, h, d, sigma), w, h, d, iso, iterations, cut);
 		setMesh(values, mesh, cut);
+	}
+
+	/*
+	 * The smoothed values of the displayed surface (cached: the same values with the
+	 * same smoothing aren't smoothed again, e.g. after a change of the iso value)
+	 */
+	private float[] smoothed(float[] values, int w, int h, int d, float sigma) {
+		if (sigma <= 0) {
+			return values;
+		}
+		synchronized (this) {
+			float[] cached = smoothField != null && smoothSource == values && smoothSigma == sigma ? smoothField.get() : null;
+			if (cached != null) {
+				return cached;
+			}
+			/* The former field is no longer needed */
+			smoothSource = null;
+			smoothField = null;
+		}
+		float[] field = gaussian(values, w, h, d, sigma);
+		synchronized (this) {
+			if (values == data) {
+				smoothSource = values;
+				smoothSigma = sigma;
+				smoothField = new java.lang.ref.SoftReference<>(field);
+			}
+		}
+		return field;
 	}
 
 	/**
@@ -840,19 +902,39 @@ public class IsoSurface {
 			}
 		}
 		double offset;
+		/*
+		 * The values (read, upsampled) and the smoothed values of the last measured
+		 * surface are used again if only the iso value, the mesh smoothing or the cut
+		 * has been changed
+		 */
+		List<Object> prepareKey = new ArrayList<>(List.of(imp, imp.getChannel(), imp.getFrame(), sigma, f, active));
+		float[] raw = null, values = null, field = null;
 		synchronized (this) {
 			offset = valueOffset;
+			if (fullData != null && prepareKey.equals(fullPrepareKey)) {
+				values = fullData.data;
+				raw = fullData.values;
+				field = fullSmoothField != null ? fullSmoothField.get() : null;
+			} else {
+				/* The former values are no longer needed */
+				fullSmoothField = null;
+			}
 		}
-		float[] raw = readChannel(imp, imp.getChannel(), 1, 1, 1, w, h, d, offset);
-		/* A selection (e.g., labels): the field of the selection, upsampled like the values */
-		float[] values = active.isAll() ? raw : active.field(raw, offset);
-		if (f > 1) {
-			values = upsample(values, w, h, d, f);
-			raw = active.isAll() ? values : upsample(raw, w, h, d, f);
+		if (values == null) {
+			raw = readChannel(imp, imp.getChannel(), 1, 1, 1, w, h, d, offset);
+			/* A selection (e.g., labels): the field of the selection, upsampled like the values */
+			values = active.isAll() ? raw : active.field(raw, offset);
+			if (f > 1) {
+				values = upsample(values, w, h, d, f);
+				raw = active.isAll() ? values : upsample(raw, w, h, d, f);
+			}
 		}
 		/* The smoothing in voxels of the stack: in voxels of the upsampled stack */
+		if (field == null) {
+			field = sigma > 0 ? gaussian(values, w * f, h * f, d * f, sigma * f) : values;
+		}
 		double level = active.isAll() ? iso - offset : active.isoLevel();
-		Mesh mesh = computeMesh(values, w * f, h * f, d * f, level, sigma * f, iterations, cut);
+		Mesh mesh = meshOf(field, w * f, h * f, d * f, level, iterations, cut);
 		MeasureData m = new MeasureData();
 		m.vertices = mesh.vertices;
 		m.triangles = mesh.triangles;
@@ -879,6 +961,9 @@ public class IsoSurface {
 				m.hiddenVersion = removedVersion;
 				fullData = m;
 				fullKey = key;
+				fullPrepareKey = prepareKey;
+				/* The smoothed values (without smoothing: the values of fullData) */
+				fullSmoothField = field != values ? new java.lang.ref.SoftReference<>(field) : null;
 			}
 		}
 		return m;
@@ -900,6 +985,8 @@ public class IsoSurface {
 				measureResolution = r;
 				fullData = null;
 				fullKey = null;
+				fullPrepareKey = null;
+				fullSmoothField = null;
 			}
 		}
 	}
@@ -939,20 +1026,25 @@ public class IsoSurface {
 			int sx = axis == 0 ? m : size[0], sy = axis == 1 ? m : size[1], sz = axis == 2 ? m : size[2];
 			float[] b = new float[sx * sy * sz];
 			int ow = size[0], oh = size[1];
-			for (int z = 0; z < sz; z++) {
-				for (int y = 0; y < sy; y++) {
-					for (int x = 0; x < sx; x++) {
-						int j = axis == 0 ? x : axis == 1 ? y : z;
-						double v = 0;
-						for (int k = 0; k < 4; k++) {
-							int i = index[j][k];
-							int src = axis == 0 ? (z * oh + y) * ow + i : axis == 1 ? (z * oh + i) * ow + x : (i * oh + y) * ow + x;
-							v += weight[j][k] * a[src];
+			int ax = axis;
+			float[] src0 = a;
+			/* The planes in parallel (each value from the values before) */
+			forRanges(sz, sx * sy, (z0, z1) -> {
+				for (int z = z0; z < z1; z++) {
+					for (int y = 0; y < sy; y++) {
+						for (int x = 0; x < sx; x++) {
+							int j = ax == 0 ? x : ax == 1 ? y : z;
+							double v = 0;
+							for (int k = 0; k < 4; k++) {
+								int i = index[j][k];
+								int src = ax == 0 ? (z * oh + y) * ow + i : ax == 1 ? (z * oh + i) * ow + x : (i * oh + y) * ow + x;
+								v += weight[j][k] * src0[src];
+							}
+							b[(z * sy + y) * sx + x] = (float) v;
 						}
-						b[(z * sy + y) * sx + x] = (float) v;
 					}
 				}
-			}
+			});
 			size[axis] = m;
 			a = b;
 		}
@@ -1000,6 +1092,10 @@ public class IsoSurface {
 		meshFileColors = null;
 		fullData = null;
 		fullKey = null;
+		fullPrepareKey = null;
+		fullSmoothField = null;
+		smoothSource = null;
+		smoothField = null;
 		data = null;
 		rawData = null;
 		activeSelection = ValueSelection.ALL;
@@ -1079,13 +1175,13 @@ public class IsoSurface {
 				iterations = meshSmoothing;
 			}
 			Cut cut = currentCut();
-			Mesh mesh = computeMesh(values, w, h, d, iso, sigma, iterations, cut);
+			Mesh mesh = meshOf(smoothed(values, w, h, d, sigma), w, h, d, iso, iterations, cut);
 			setMesh(values, mesh, cut);
 		}
 	}
 
 	/* The cut of the mesh: planes in voxel coordinates and the mask of the removed voxels! */
-	private static class Cut {
+	static class Cut {
 		/* a, b, c, d: kept are the voxels with a x + b y + c z + d >= 0 (distance in voxels) */
 		final List<float[]> planes = new ArrayList<>();
 		Clipping.Mask mask;
@@ -1109,6 +1205,14 @@ public class IsoSurface {
 			sz = (float) stepZ;
 		}
 		return currentCut(sx, sy, sz);
+	}
+
+	/*
+	 * The cut for voxels of the size sx, sy, sz (pixels of the image), e.g. of a
+	 * level of a pyramid (see PyramidMeasure)
+	 */
+	Cut cutFor(double sx, double sy, double sz) {
+		return currentCut((float) sx, (float) sy, (float) sz);
 	}
 
 	/* The cut for voxels of the size sx, sy, sz (pixels, without the z scale)! */
@@ -1174,9 +1278,8 @@ public class IsoSurface {
 		update();
 	}
 
-	private static Mesh computeMesh(float[] values, int w, int h, int d, double iso, float sigma, int iterations,
-			Cut cut) {
-		float[] smoothed = sigma > 0 ? gaussian(values, w, h, d, sigma) : values;
+	/* The mesh of smoothed values (see smoothed): the cut, Surface Nets and the mesh smoothing */
+	private static Mesh meshOf(float[] smoothed, int w, int h, int d, double iso, int iterations, Cut cut) {
 		if (cut != null && !cut.isEmpty()) {
 			smoothed = cutField(smoothed, w, h, d, (float) iso, cut);
 		}
@@ -1191,47 +1294,49 @@ public class IsoSurface {
 	 * surface is closed with caps (CSG)!
 	 */
 	private static float[] cutField(float[] f, int w, int h, int d, float iso, Cut cut) {
-		float min = Float.MAX_VALUE, max = -Float.MAX_VALUE;
-		for (float v : f) {
-			min = Math.min(min, v);
-			max = Math.max(max, v);
-		}
+		float[] range = minMax(f);
+		float min = range[0], max = range[1];
 		/* The slope of the distance fields (value change per voxel) */
 		float slope = Math.max(Math.max(max - iso, iso - min) / 2, 1e-6f);
 		float[] maskField = null;
 		if (cut.mask != null) {
 			/* +1 kept, -1 removed, smoothed (the boundary at 0) */
-			maskField = new float[w * h * d];
-			int i = 0;
-			for (int z = 0; z < d; z++) {
-				for (int y = 0; y < h; y++) {
-					for (int x = 0; x < w; x++) {
-						maskField[i++] = cut.mask.isRemoved((x + 0.5) / w, (y + 0.5) / h, (z + 0.5) / d) ? -1 : 1;
+			float[] m = new float[w * h * d];
+			forRanges(d, w * h, (z0, z1) -> {
+				for (int z = z0; z < z1; z++) {
+					int i = z * w * h;
+					for (int y = 0; y < h; y++) {
+						for (int x = 0; x < w; x++) {
+							m[i++] = cut.mask.isRemoved((x + 0.5) / w, (y + 0.5) / h, (z + 0.5) / d) ? -1 : 1;
+						}
 					}
 				}
-			}
-			maskField = gaussian(maskField, w, h, d, 0.7f);
+			});
+			maskField = gaussian(m, w, h, d, 0.7f);
 		}
 		float[] g = new float[f.length];
-		int i = 0;
-		for (int z = 0; z < d; z++) {
-			for (int y = 0; y < h; y++) {
-				for (int x = 0; x < w; x++) {
-					float v = f[i] - iso;
-					for (float[] p : cut.planes) {
-						v = Math.min(v, (p[0] * x + p[1] * y + p[2] * z + p[3]) * slope);
+		float[] mf = maskField;
+		forRanges(d, w * h, (z0, z1) -> {
+			for (int z = z0; z < z1; z++) {
+				int i = z * w * h;
+				for (int y = 0; y < h; y++) {
+					for (int x = 0; x < w; x++) {
+						float v = f[i] - iso;
+						for (float[] p : cut.planes) {
+							v = Math.min(v, (p[0] * x + p[1] * y + p[2] * z + p[3]) * slope);
+						}
+						/*
+						 * Only near the boundary of the mask: the kept voxels far from it (+1) don't
+						 * limit the values (else the surfaces of all objects would move)
+						 */
+						if (mf != null && mf[i] < 0.9999f) {
+							v = Math.min(v, mf[i] * slope);
+						}
+						g[i++] = v + iso;
 					}
-					/*
-					 * Only near the boundary of the mask: the kept voxels far from it (+1) don't
-					 * limit the values (else the surfaces of all objects would move)
-					 */
-					if (maskField != null && maskField[i] < 0.9999f) {
-						v = Math.min(v, maskField[i] * slope);
-					}
-					g[i++] = v + iso;
 				}
 			}
-		}
+		});
 		return g;
 	}
 
@@ -1585,7 +1690,7 @@ public class IsoSurface {
 	}
 
 	/* A separable Gaussian filter (sigma in voxels, clamped at the borders)! */
-	private static float[] gaussian(float[] values, int w, int h, int d, float sigma) {
+	static float[] gaussian(float[] values, int w, int h, int d, float sigma) {
 		int radius = Math.max(1, (int) Math.ceil(2.5 * sigma));
 		/* The kernel and the sums in double (the result is stored as float) */
 		double[] kernel = new double[2 * radius + 1];
@@ -1607,16 +1712,20 @@ public class IsoSurface {
 				continue;
 			}
 			int stride = strides[axis];
-			for (int i = 0; i < a.length; i++) {
-				int pos = (i / stride) % n;
-				int base = i - pos * stride;
-				double value = 0;
-				for (int k = -radius; k <= radius; k++) {
-					int p = Math.max(0, Math.min(n - 1, pos + k));
-					value += kernel[k + radius] * a[base + p * stride];
+			float[] src = a, dst = b;
+			/* Each value of the pass from the values before it (in parallel: ranges of the values) */
+			forRanges(a.length, (from, to) -> {
+				for (int i = from; i < to; i++) {
+					int pos = (i / stride) % n;
+					int base = i - pos * stride;
+					double value = 0;
+					for (int k = -radius; k <= radius; k++) {
+						int p = Math.max(0, Math.min(n - 1, pos + k));
+						value += kernel[k + radius] * src[base + p * stride];
+					}
+					dst[i] = (float) value;
 				}
-				b[i] = (float) value;
-			}
+			});
 			float[] t = a;
 			a = b;
 			b = t;
@@ -1638,104 +1747,217 @@ public class IsoSurface {
 	 * lower values (outside)!
 	 */
 	static Mesh surfaceNets(float[] f, int w, int h, int d, float iso) {
-		float min = Float.MAX_VALUE;
-		for (float v : f) {
-			min = Math.min(min, v);
-		}
-		final float outside = Math.min(min, iso) - 1;
+		float min = minMax(f)[0];
+		return surfaceNets(f, w, h, d, iso, Math.min(min, iso) - 1, 0, 0, 0, null);
+	}
+
+	/*
+	 * The same for a box of a larger stack (a block of a pyramid, see
+	 * PyramidMeasure): the vertices in voxels of the stack (the box at ox, oy,
+	 * oz), padded with the outside value (that of the whole stack), cells: the cell
+	 * of each vertex (the index of the cell grid of the box, x and y from -1) or null
+	 */
+	static Mesh surfaceNets(float[] f, int w, int h, int d, float iso, float outside, int ox, int oy, int oz,
+			IntList cells) {
 		int cw = w + 1;
 		int ch = h + 1;
 		int cd = d + 1;
 		int[] cellVertex = new int[cw * ch * cd];
-		Arrays.fill(cellVertex, -1);
-		FloatList vertices = new FloatList();
-		float[] v = new float[8];
-		int count = 0;
-		for (int z = -1; z < d; z++) {
-			for (int y = -1; y < h; y++) {
-				for (int x = -1; x < w; x++) {
-					int mask = 0;
-					for (int i = 0; i < 8; i++) {
-						v[i] = value(f, w, h, d, x + (i & 1), y + ((i >> 1) & 1), z + ((i >> 2) & 1), outside);
-						if (v[i] >= iso) {
-							mask |= 1 << i;
+		/*
+		 * In parallel: slabs of cells (z), joined in their order (the same vertices and
+		 * triangles in the same order as one scan)
+		 */
+		long size = (long) cw * ch * cd;
+		int slabs = size < PARALLEL_CELLS ? 1 : Math.min(cd, 4 * Runtime.getRuntime().availableProcessors());
+		int[] from = new int[slabs + 1];
+		for (int k = 0; k <= slabs; k++) {
+			from[k] = (int) ((long) cd * k / slabs);
+		}
+		FloatList[] slabVertices = new FloatList[slabs];
+		IntList[] slabCells = new IntList[slabs];
+		int[] offset = new int[slabs + 1];
+		java.util.stream.IntStream.range(0, slabs).parallel().forEach(k -> {
+			FloatList vertices = new FloatList();
+			IntList slabCell = cells != null ? new IntList() : null;
+			float[] v = new float[8];
+			int count = 0;
+			Arrays.fill(cellVertex, from[k] * ch * cw, from[k + 1] * ch * cw, -1);
+			for (int z = from[k] - 1; z < from[k + 1] - 1; z++) {
+				for (int y = -1; y < h; y++) {
+					for (int x = -1; x < w; x++) {
+						int mask = 0;
+						for (int i = 0; i < 8; i++) {
+							v[i] = value(f, w, h, d, x + (i & 1), y + ((i >> 1) & 1), z + ((i >> 2) & 1), outside);
+							if (v[i] >= iso) {
+								mask |= 1 << i;
+							}
 						}
-					}
-					if (mask == 0 || mask == 255) {
-						continue;
-					}
-					float px = 0, py = 0, pz = 0;
-					int crossings = 0;
-					for (int[] edge : CELL_EDGES) {
-						float va = v[edge[0]];
-						float vb = v[edge[1]];
-						if ((va >= iso) == (vb >= iso)) {
+						if (mask == 0 || mask == 255) {
 							continue;
 						}
-						float t = (iso - va) / (vb - va);
-						int a = edge[0];
-						int b = edge[1];
-						px += (a & 1) + t * ((b & 1) - (a & 1));
-						py += ((a >> 1) & 1) + t * (((b >> 1) & 1) - ((a >> 1) & 1));
-						pz += ((a >> 2) & 1) + t * (((b >> 2) & 1) - ((a >> 2) & 1));
-						crossings++;
+						float px = 0, py = 0, pz = 0;
+						int crossings = 0;
+						for (int[] edge : CELL_EDGES) {
+							float va = v[edge[0]];
+							float vb = v[edge[1]];
+							if ((va >= iso) == (vb >= iso)) {
+								continue;
+							}
+							float t = (iso - va) / (vb - va);
+							int a = edge[0];
+							int b = edge[1];
+							px += (a & 1) + t * ((b & 1) - (a & 1));
+							py += ((a >> 1) & 1) + t * (((b >> 1) & 1) - ((a >> 1) & 1));
+							pz += ((a >> 2) & 1) + t * (((b >> 2) & 1) - ((a >> 2) & 1));
+							crossings++;
+						}
+						vertices.add((x + ox) + px / crossings, (y + oy) + py / crossings, (z + oz) + pz / crossings);
+						/* The index in the slab (the offset of the slab is added below) */
+						cellVertex[((z + 1) * ch + (y + 1)) * cw + (x + 1)] = count++;
+						if (slabCell != null) {
+							slabCell.add(((z + 1) * ch + (y + 1)) * cw + (x + 1));
+						}
 					}
-					vertices.add(x + px / crossings, y + py / crossings, z + pz / crossings);
-					cellVertex[((z + 1) * ch + (y + 1)) * cw + (x + 1)] = count++;
+				}
+			}
+			slabVertices[k] = vertices;
+			slabCells[k] = slabCell;
+			offset[k + 1] = count;
+		});
+		for (int k = 0; k < slabs; k++) {
+			offset[k + 1] += offset[k];
+		}
+		float[] vertices = new float[offset[slabs] * 3];
+		java.util.stream.IntStream.range(0, slabs).parallel().forEach(k -> {
+			int o = offset[k];
+			if (o > 0) {
+				for (int i = from[k] * ch * cw, end = from[k + 1] * ch * cw; i < end; i++) {
+					if (cellVertex[i] >= 0) {
+						cellVertex[i] += o;
+					}
+				}
+			}
+			float[] part = slabVertices[k].toArray();
+			System.arraycopy(part, 0, vertices, o * 3, part.length);
+			slabVertices[k] = null;
+		});
+		if (cells != null) {
+			for (IntList c : slabCells) {
+				for (int i = 0; i < c.size(); i++) {
+					cells.add(c.get(i));
 				}
 			}
 		}
-		IntList triangles = new IntList();
-		int[] p = new int[3];
-		int[] q = new int[4];
-		for (int z = -1; z < d; z++) {
-			for (int y = -1; y < h; y++) {
-				for (int x = -1; x < w; x++) {
-					float a = value(f, w, h, d, x, y, z, outside);
-					p[0] = x;
-					p[1] = y;
-					p[2] = z;
-					for (int axis = 0; axis < 3; axis++) {
-						int u = (axis + 1) % 3;
-						int vv = (axis + 2) % 3;
-						if (p[u] < 0 || p[vv] < 0) {
-							continue;
-						}
-						float b = value(f, w, h, d, x + (axis == 0 ? 1 : 0), y + (axis == 1 ? 1 : 0),
-								z + (axis == 2 ? 1 : 0), outside);
-						boolean inside = a >= iso;
-						if (inside == (b >= iso)) {
-							continue;
-						}
-						/* The four cells around the edge (counter clockwise in the u, v plane)! */
-						q[0] = cell(cellVertex, cw, ch, p, -1, -1, u, vv, 0, 0);
-						q[1] = cell(cellVertex, cw, ch, p, -1, -1, u, vv, 1, 0);
-						q[2] = cell(cellVertex, cw, ch, p, -1, -1, u, vv, 1, 1);
-						q[3] = cell(cellVertex, cw, ch, p, -1, -1, u, vv, 0, 1);
-						if (q[0] < 0 || q[1] < 0 || q[2] < 0 || q[3] < 0) {
-							continue;
-						}
-						if (!inside) {
-							int t = q[1];
-							q[1] = q[3];
-							q[3] = t;
-						}
-						/* Split the quad along the shorter diagonal! */
-						if (distance(vertices, q[0], q[2]) <= distance(vertices, q[1], q[3])) {
-							triangles.add(q[0], q[1], q[2]);
-							triangles.add(q[0], q[2], q[3]);
-						} else {
-							triangles.add(q[0], q[1], q[3]);
-							triangles.add(q[1], q[2], q[3]);
+		IntList[] slabTriangles = new IntList[slabs];
+		java.util.stream.IntStream.range(0, slabs).parallel().forEach(k -> {
+			IntList triangles = new IntList();
+			int[] p = new int[3];
+			int[] q = new int[4];
+			for (int z = from[k] - 1; z < from[k + 1] - 1; z++) {
+				for (int y = -1; y < h; y++) {
+					for (int x = -1; x < w; x++) {
+						float a = value(f, w, h, d, x, y, z, outside);
+						p[0] = x;
+						p[1] = y;
+						p[2] = z;
+						for (int axis = 0; axis < 3; axis++) {
+							int u = (axis + 1) % 3;
+							int vv = (axis + 2) % 3;
+							if (p[u] < 0 || p[vv] < 0) {
+								continue;
+							}
+							float b = value(f, w, h, d, x + (axis == 0 ? 1 : 0), y + (axis == 1 ? 1 : 0),
+									z + (axis == 2 ? 1 : 0), outside);
+							boolean inside = a >= iso;
+							if (inside == (b >= iso)) {
+								continue;
+							}
+							/* The four cells around the edge (counter clockwise in the u, v plane)! */
+							q[0] = cell(cellVertex, cw, ch, p, -1, -1, u, vv, 0, 0);
+							q[1] = cell(cellVertex, cw, ch, p, -1, -1, u, vv, 1, 0);
+							q[2] = cell(cellVertex, cw, ch, p, -1, -1, u, vv, 1, 1);
+							q[3] = cell(cellVertex, cw, ch, p, -1, -1, u, vv, 0, 1);
+							if (q[0] < 0 || q[1] < 0 || q[2] < 0 || q[3] < 0) {
+								continue;
+							}
+							if (!inside) {
+								int t = q[1];
+								q[1] = q[3];
+								q[3] = t;
+							}
+							/* Split the quad along the shorter diagonal! */
+							if (distance(vertices, q[0], q[2]) <= distance(vertices, q[1], q[3])) {
+								triangles.add(q[0], q[1], q[2]);
+								triangles.add(q[0], q[2], q[3]);
+							} else {
+								triangles.add(q[0], q[1], q[3]);
+								triangles.add(q[1], q[2], q[3]);
+							}
 						}
 					}
 				}
 			}
+			slabTriangles[k] = triangles;
+		});
+		int total = 0;
+		for (IntList t : slabTriangles) {
+			total += t.size();
+		}
+		int[] triangles = new int[total];
+		for (int k = 0, o = 0; k < slabs; k++) {
+			int[] part = slabTriangles[k].toArray();
+			slabTriangles[k] = null;
+			System.arraycopy(part, 0, triangles, o, part.length);
+			o += part.length;
 		}
 		Mesh mesh = new Mesh();
-		mesh.vertices = vertices.toArray();
-		mesh.triangles = triangles.toArray();
+		mesh.vertices = vertices;
+		mesh.triangles = triangles;
 		return mesh;
+	}
+
+	/* Cells from which Surface Nets runs in slabs in parallel (smaller boxes, e.g. of a pyramid, in one scan) */
+	private static final long PARALLEL_CELLS = 4_000_000;
+
+	/* A range of indices (from inclusive, to exclusive) */
+	interface Range {
+		void run(int from, int to);
+	}
+
+	/* Runs ranges of 0 - n in parallel (ranges of grain indices at least; one range below 2^20 / grain ranges) */
+	static void forRanges(int n, int grain, Range range) {
+		if ((long) n * grain < (1 << 20) || n < 2) {
+			range.run(0, n);
+			return;
+		}
+		int parts = Math.min(n, 8 * Runtime.getRuntime().availableProcessors());
+		java.util.stream.IntStream.range(0, parts).parallel()
+				.forEach(k -> range.run((int) ((long) n * k / parts), (int) ((long) n * (k + 1) / parts)));
+	}
+
+	/* Ranges of values (see forRanges) */
+	static void forRanges(int n, Range range) {
+		forRanges(n, 1, range);
+	}
+
+	/* The minimum and the maximum of the values (in parallel; the same result in any order) */
+	static float[] minMax(float[] f) {
+		int parts = f.length < (1 << 20) ? 1 : 8 * Runtime.getRuntime().availableProcessors();
+		float[][] r = new float[parts][];
+		java.util.stream.IntStream.range(0, parts).parallel().forEach(k -> {
+			float min = Float.MAX_VALUE, max = -Float.MAX_VALUE;
+			for (int i = (int) ((long) f.length * k / parts), end = (int) ((long) f.length * (k + 1) / parts); i < end; i++) {
+				min = Math.min(min, f[i]);
+				max = Math.max(max, f[i]);
+			}
+			r[k] = new float[] { min, max };
+		});
+		float min = Float.MAX_VALUE, max = -Float.MAX_VALUE;
+		for (float[] m : r) {
+			min = Math.min(min, m[0]);
+			max = Math.max(max, m[1]);
+		}
+		return new float[] { min, max };
 	}
 
 	/* The vertex of the cell p minus du * e_u minus dv * e_v! */
@@ -1753,10 +1975,10 @@ public class IsoSurface {
 		return f[(z * h + y) * w + x];
 	}
 
-	private static float distance(FloatList v, int a, int b) {
-		float dx = v.get(a * 3) - v.get(b * 3);
-		float dy = v.get(a * 3 + 1) - v.get(b * 3 + 1);
-		float dz = v.get(a * 3 + 2) - v.get(b * 3 + 2);
+	private static float distance(float[] v, int a, int b) {
+		float dx = v[a * 3] - v[b * 3];
+		float dy = v[a * 3 + 1] - v[b * 3 + 1];
+		float dz = v[a * 3 + 2] - v[b * 3 + 2];
 		return dx * dx + dy * dy + dz * dz;
 	}
 
@@ -1792,26 +2014,30 @@ public class IsoSurface {
 		float[] next = new float[p.length];
 		for (int it = 0; it < iterations; it++) {
 			for (float factor : new float[] { 0.5f, -0.53f }) {
-				for (int i = 0; i < n; i++) {
-					int s = start[i], e = start[i + 1];
-					if (e == s) {
-						next[i * 3] = p[i * 3];
-						next[i * 3 + 1] = p[i * 3 + 1];
-						next[i * 3 + 2] = p[i * 3 + 2];
-						continue;
+				/* Each vertex from the positions before (in parallel: ranges of the vertices) */
+				float[] src = p, dst = next;
+				forRanges(n, 8, (from, to) -> {
+					for (int i = from; i < to; i++) {
+						int s = start[i], e = start[i + 1];
+						if (e == s) {
+							dst[i * 3] = src[i * 3];
+							dst[i * 3 + 1] = src[i * 3 + 1];
+							dst[i * 3 + 2] = src[i * 3 + 2];
+							continue;
+						}
+						float ax = 0, ay = 0, az = 0;
+						for (int k = s; k < e; k++) {
+							int j = neighbors[k];
+							ax += src[j * 3];
+							ay += src[j * 3 + 1];
+							az += src[j * 3 + 2];
+						}
+						int m = e - s;
+						dst[i * 3] = src[i * 3] + factor * (ax / m - src[i * 3]);
+						dst[i * 3 + 1] = src[i * 3 + 1] + factor * (ay / m - src[i * 3 + 1]);
+						dst[i * 3 + 2] = src[i * 3 + 2] + factor * (az / m - src[i * 3 + 2]);
 					}
-					float ax = 0, ay = 0, az = 0;
-					for (int k = s; k < e; k++) {
-						int j = neighbors[k];
-						ax += p[j * 3];
-						ay += p[j * 3 + 1];
-						az += p[j * 3 + 2];
-					}
-					int m = e - s;
-					next[i * 3] = p[i * 3] + factor * (ax / m - p[i * 3]);
-					next[i * 3 + 1] = p[i * 3 + 1] + factor * (ay / m - p[i * 3 + 1]);
-					next[i * 3 + 2] = p[i * 3 + 2] + factor * (az / m - p[i * 3 + 2]);
-				}
+				});
 				float[] t = p;
 				p = next;
 				next = t;
@@ -1903,6 +2129,22 @@ public class IsoSurface {
 	 */
 	/* The surface itself is not drawn (e.g., only the measured volumes are shown) */
 	private volatile boolean surfaceHidden;
+	/* A detail at a higher resolution of a pyramid is drawn instead of the surface (see PyramidDetail) */
+	private volatile boolean coveredByDetail;
+
+	/* The surface is drawn by a detail of a pyramid (see PyramidDetail) */
+	void setCoveredByDetail(boolean covered) {
+		coveredByDetail = covered;
+	}
+
+	/* The material of a detail (the color of the surface and its opacity), null if the surface is not shown */
+	synchronized float[] detailMaterial() {
+		if (!show || surfaceHidden) {
+			return null;
+		}
+		float[] c = getRenderColor();
+		return new float[] { c[0], c[1], c[2], opacity };
+	}
 
 	/**
 	 * Hides only the drawing of the surface (the data, the measurements and their
@@ -1932,7 +2174,7 @@ public class IsoSurface {
 		if (upload) {
 			uploadBuffers(gl);
 		}
-		if (!show || !hasBuffers || indexCount == 0 || surfaceHidden) {
+		if (!show || !hasBuffers || indexCount == 0 || surfaceHidden || coveredByDetail) {
 			return;
 		}
 		float d = depth * zScale;
@@ -2917,6 +3159,17 @@ public class IsoSurface {
 		int[] triangles;
 		float[] data;
 		int nx, ny, nz;
+		/*
+		 * The position of the values in the coordinates of the vertices (a block of a
+		 * pyramid, see PyramidMeasure: the vertices in voxels of the whole level), else 0
+		 */
+		int ox, oy, oz;
+		/*
+		 * The values of the stack at the vertices (one voxel inside, see
+		 * Measurement3d.measureParts) if already sampled (a mesh joined from blocks,
+		 * see PyramidMeasure), else null (sampled from values)
+		 */
+		double[] vertexValues;
 		double stepX, stepY, stepZ; // the size of a data voxel in pixels (z: with the calibrated voxel depth)
 		int resolution = 1; // the upsampling of the stack for the measurements (see setMeasureResolution)
 		double valueOffset; // the stored data are value - valueOffset (64-bit stacks)
@@ -2940,6 +3193,9 @@ public class IsoSurface {
 			m.nx = nx;
 			m.ny = ny;
 			m.nz = nz;
+			m.ox = ox;
+			m.oy = oy;
+			m.oz = oz;
 			m.stepX = stepX;
 			m.stepY = stepY;
 			m.stepZ = stepZ;
@@ -2966,6 +3222,8 @@ public class IsoSurface {
 		 * downwards, z) or null
 		 */
 		double[] origin;
+		/* The measurement at the full resolution of a pyramid (see PyramidMeasure): its settings for the table, else null */
+		String pyramidNote;
 	}
 
 	/*
@@ -3098,6 +3356,40 @@ public class IsoSurface {
 		return m;
 	}
 
+	/* The settings of the surface of a loaded stack for the measurements at the full resolution of a pyramid (see PyramidMeasure) */
+	static final class Settings {
+		ImagePlus image;
+		double isoValue; // in the units of the image
+		float fieldIso; // the iso value of the field (value - offset or the iso level of the selection)
+		float smoothing; // voxels
+		int iterations; // mesh smoothing
+		ValueSelection selection;
+		double valueOffset;
+		double voxelDepth; // the depth of a voxel of the image relative to its width
+		double pixelSize;
+		String unit;
+	}
+
+	/* The settings or null if no stack is loaded (an imported mesh, the data of a model) */
+	synchronized Settings settings() {
+		if (data == null || meshOnly || image == null) {
+			return null;
+		}
+		Settings s = new Settings();
+		s.image = image;
+		boolean all = activeSelection.isAll();
+		s.isoValue = all ? isoValue : activeSelection.isoLevel();
+		s.fieldIso = (float) meshIso();
+		s.smoothing = smoothing;
+		s.iterations = meshSmoothing;
+		s.selection = activeSelection;
+		s.valueOffset = valueOffset;
+		s.voxelDepth = voxelDepth;
+		s.pixelSize = pixelSize;
+		s.unit = unit;
+		return s;
+	}
+
 	/** Returns the size of the (reduced) data (width, height, depth) or null. */
 	public synchronized int[] getDataSize() {
 		return data != null || meshOnly ? new int[] { nx, ny, nz } : null;
@@ -3139,11 +3431,15 @@ public class IsoSurface {
 		}
 		synchronized (this) {
 			data = null;
+			smoothSource = null;
+			smoothField = null;
 			valueOffset = 0;
 			colorOffset = 0;
 			image = null;
 			fullData = null;
 			fullKey = null;
+			fullPrepareKey = null;
+			fullSmoothField = null;
 			meshOnly = true;
 			resetRemoved();
 			meshName = mesh.name;
@@ -3473,6 +3769,21 @@ public class IsoSurface {
 			a[size++] = x;
 			a[size++] = y;
 			a[size++] = z;
+		}
+
+		void add(int x) {
+			if (size + 1 > a.length) {
+				a = Arrays.copyOf(a, a.length * 2);
+			}
+			a[size++] = x;
+		}
+
+		int get(int i) {
+			return a[i];
+		}
+
+		int size() {
+			return size;
 		}
 
 		int[] toArray() {

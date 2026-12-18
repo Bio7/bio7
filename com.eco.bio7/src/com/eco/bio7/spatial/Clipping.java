@@ -246,6 +246,26 @@ public class Clipping {
 		public boolean isAll() {
 			return planes.isEmpty() && mask == null;
 		}
+
+		/**
+		 * Returns false if no position of the box (relative positions 0 - 1) is kept by
+		 * the planes (the box is outside of a plane), else true (the mask is not
+		 * tested). Used to skip the blocks of a large stack.
+		 */
+		public boolean mayIntersect(double rx0, double ry0, double rz0, double rx1, double ry1, double rz1) {
+			for (double[] p : planes) {
+				boolean any = false;
+				for (int k = 0; k < 8 && !any; k++) {
+					double rx = (k & 1) == 0 ? rx0 : rx1, ry = (k & 2) == 0 ? ry0 : ry1, rz = (k & 4) == 0 ? rz0 : rz1;
+					double x = rx * extent[0], y = flip ? ry * extent[1] : (1 - ry) * extent[1], z = rz * extent[2];
+					any = p[0] * x + p[1] * y + p[2] * z + p[3] >= 0;
+				}
+				if (!any) {
+					return false;
+				}
+			}
+			return true;
+		}
 	}
 
 	/**

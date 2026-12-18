@@ -983,7 +983,7 @@ public class Options3d extends ViewPart {
 				final HeightMaps heightMaps = grid.hMap;
 				exportHeightMapLabel.setText("Exporting...");
 				/* Large images: export in the background! */
-				Thread export = new Thread(() -> {
+				org.eclipse.core.runtime.jobs.Job export = org.eclipse.core.runtime.jobs.Job.create("Export Height Map", monitor -> {
 					String message;
 					try {
 						message = "Exported: " + heightMaps.export(imp, new java.io.File(file), 1, withTexture);
@@ -996,9 +996,8 @@ public class Options3d extends ViewPart {
 							exportHeightMapLabel.setText(text);
 						}
 					});
-				}, "Bio7 Height Map Export");
-				export.setDaemon(true);
-				export.start();
+				});
+				export.schedule();
 			}
 		});
 
@@ -3120,6 +3119,103 @@ public class Options3d extends ViewPart {
 			}
 		});
 
+		final Button suggestButton = new Button(compositeIso, SWT.PUSH);
+		suggestButton.setLayoutData(new GridData(SWT.FILL, SWT.FILL, true, false, 2, 1));
+		suggestButton.setText("Suggest Iso Value...");
+		suggestButton.setToolTipText("Iso values from the histogram of the values: the midpoint of the background and the objects\n"
+				+ "(the iso value of their edges) and the automatic thresholds of ImageJ.\n"
+				+ "For a pyramid the values of level 0 (sampled blocks), independent of the displayed level.");
+		/* The menu of the last suggestion (disposed before a new one is shown) */
+		final Menu[] suggestMenu = new Menu[1];
+		suggestButton.addSelectionListener(new SelectionAdapter() {
+			public void widgetSelected(final SelectionEvent e) {
+				IsoSurface iso = isoSurface();
+				if (iso == null || iso.getImage() == null) {
+					infoLabel.setText("No stack loaded!");
+					return;
+				}
+				if (!(iso.getActiveSelection().isAll() && iso.getSelection().isAll())) {
+					infoLabel.setText("The iso value of selected values is fixed!");
+					return;
+				}
+				suggestButton.setEnabled(false);
+				suggestButton.setText("Computing the Histogram...");
+				Display display = suggestButton.getDisplay();
+				Thread thread = new Thread(() -> {
+					IsoSuggest.Result result = null;
+					String error = null;
+					try {
+						result = IsoSuggest.suggest(iso);
+					} catch (Throwable ex) {
+						/* Any error: the button is enabled again (below) */
+						error = ex.getMessage() != null ? ex.getMessage() : ex.toString();
+						ex.printStackTrace();
+					}
+					IsoSuggest.Result r = result;
+					String err = error;
+					display.asyncExec(() -> {
+						if (suggestButton.isDisposed()) {
+							return;
+						}
+						suggestButton.setEnabled(true);
+						suggestButton.setText("Suggest Iso Value...");
+						if (r == null || r.suggestions.isEmpty()) {
+							infoLabel.setText(err != null ? "No suggestion: " + err : "No suggestion (all values equal?)");
+							return;
+						}
+						if (suggestMenu[0] != null && !suggestMenu[0].isDisposed()) {
+							suggestMenu[0].dispose();
+						}
+						Menu menu = new Menu(suggestButton.getShell(), SWT.POP_UP);
+						suggestMenu[0] = menu;
+						MenuItem source = new MenuItem(menu, SWT.PUSH);
+						source.setText("From the histogram of " + r.source);
+						source.setEnabled(false);
+						new MenuItem(menu, SWT.SEPARATOR);
+						for (IsoSuggest.Suggestion sg : r.suggestions) {
+							MenuItem item = new MenuItem(menu, SWT.PUSH);
+							item.setText(sg.method + ": " + String.format(java.util.Locale.ROOT, "%.4g", sg.value)
+									+ (sg.detail != null ? "  (" + sg.detail + ")" : ""));
+							item.addListener(SWT.Selection, ev -> {
+								iso.setIsoValue(sg.value);
+								double min = iso.getDisplayMin();
+								double max = iso.getDisplayMax();
+								double range = max > min ? max - min : 1;
+								isoValueScale.setSelection((int) Math.round((sg.value - min) / range * 1000));
+								isoValueLabel.setText("Iso Value: " + String.format(java.util.Locale.ROOT, "%.4g", sg.value));
+							});
+						}
+						org.eclipse.swt.graphics.Rectangle b = suggestButton.getBounds();
+						org.eclipse.swt.graphics.Point p = suggestButton.getParent().toDisplay(b.x, b.y + b.height);
+						menu.setLocation(p);
+						menu.setVisible(true);
+					});
+				}, "Bio7 Iso Value Suggestion");
+				thread.setDaemon(true);
+				thread.start();
+			}
+		});
+
+		/* A stack of a pyramid: the clipping box at the full resolution (to check the iso value on the real data) */
+		final Button detailButton = new Button(compositeIso, SWT.CHECK);
+		detailButton.setLayoutData(new GridData(SWT.FILL, SWT.FILL, true, false, 2, 1));
+		detailButton.setText("Full Resolution in the Clipping Box (Pyramid)");
+		detailButton.setToolTipText("A stack of a pyramid displayed at a lower resolution (e.g. OME-Zarr): the surface in the clipping box\n"
+				+ "is computed from level 0 (or the finest level whose box fits into the memory) and drawn instead of the\n"
+				+ "displayed surface, with the same iso value and smoothing. Move or resize the clipping box to look at\n"
+				+ "other regions; the detail is computed again in the background. Shows the real surface of small objects\n"
+				+ "which the lower levels blur, e.g. to choose the iso value.");
+		Measurement3d detailMeasurement = SpatialUtil.getMeasurement();
+		detailButton.setSelection(detailMeasurement != null && detailMeasurement.isPyramidDetail());
+		detailButton.addSelectionListener(new SelectionAdapter() {
+			public void widgetSelected(final SelectionEvent e) {
+				Measurement3d measurement = SpatialUtil.getMeasurement();
+				if (measurement != null) {
+					measurement.setPyramidDetail(detailButton.getSelection());
+				}
+			}
+		});
+
 		loadButton.addSelectionListener(new SelectionAdapter() {
 			public void widgetSelected(final SelectionEvent e) {
 				IsoSurface iso = isoSurface();
@@ -3440,7 +3536,7 @@ public class Options3d extends ViewPart {
 				final String file = path;
 				infoLabel.setText(iso.getInfo() + "\nExporting...");
 				/* Large surfaces: export in the background! */
-				Thread export = new Thread(() -> {
+				org.eclipse.core.runtime.jobs.Job export = org.eclipse.core.runtime.jobs.Job.create("Export Iso Surface", monitor -> {
 					String message;
 					try {
 						iso.export(new java.io.File(file));
@@ -3454,9 +3550,8 @@ public class Options3d extends ViewPart {
 							infoLabel.setText(text);
 						}
 					});
-				}, "Bio7 Iso Surface Export");
-				export.setDaemon(true);
-				export.start();
+				});
+				export.schedule();
 			}
 		});
 
@@ -4167,6 +4262,18 @@ public class Options3d extends ViewPart {
 		});
 	}
 
+	/* The buttons of the measurements (objects, distances, region): one measurement at a time */
+	private final java.util.List<Button> measureButtons = new java.util.ArrayList<>();
+
+	/* Disables all measurement buttons while a measurement runs (in the user interface thread) */
+	private void setMeasuring(boolean measuring) {
+		for (Button b : measureButtons) {
+			if (!b.isDisposed()) {
+				b.setEnabled(!measuring);
+			}
+		}
+	}
+
 	private void createMeasureTab(CTabFolder tabFolder) {
 		final CTabItem measureItem = new CTabItem(tabFolder, SWT.NONE);
 		measureItem.setText("Measure");
@@ -4250,7 +4357,46 @@ public class Options3d extends ViewPart {
 			}
 		});
 
+		/* A stack of a pyramid (e.g. OME-Zarr): the measurements at the full resolution of level 0 (blockwise) */
+		final Button pyramidButton = new Button(compositeMeasure, SWT.CHECK);
+		pyramidButton.setLayoutData(new GridData(SWT.FILL, SWT.CENTER, true, false, 2, 1));
+		pyramidButton.setText("Full Resolution of a Pyramid (Level 0)");
+		pyramidButton.setToolTipText("A stack of a pyramid (e.g. OME-Zarr, displayed at a lower resolution): the objects, the region,\n"
+				+ "the distances and the volume tool are measured at the full resolution (level 0), read in blocks.\n"
+				+ "The smoothing is in voxels of level 0. Objects too large for the memory are measured at a coarser level.\n"
+				+ "Off: the displayed stack is measured.");
+		Measurement3d pyramidMeasurement = SpatialUtil.getMeasurement();
+		pyramidButton.setSelection(pyramidMeasurement == null || pyramidMeasurement.isUsePyramid());
+		pyramidButton.addSelectionListener(new SelectionAdapter() {
+			public void widgetSelected(final SelectionEvent e) {
+				Measurement3d measurement = SpatialUtil.getMeasurement();
+				if (measurement != null) {
+					measurement.setUsePyramid(pyramidButton.getSelection());
+				}
+			}
+		});
+
+		/* Very many objects of a pyramid: only the rows of the objects are kept, not their meshes */
+		final Button tableOnlyButton = new Button(compositeMeasure, SWT.CHECK);
+		tableOnlyButton.setLayoutData(new GridData(SWT.FILL, SWT.CENTER, true, false, 2, 1));
+		tableOnlyButton.setText("Table Only (Very Many Objects of a Pyramid)");
+		tableOnlyButton.setToolTipText("The objects of a pyramid at level 0: only their table rows are kept, not their meshes (the same values).\n"
+				+ "For very many objects. The surface distances mesh the objects again (exact, slower); the matrix of\n"
+				+ "the surface distances is not saved as a file. Switched on automatically if the meshes would need\n"
+				+ "more than a sixth of the free memory.");
+		Measurement3d tableOnlyMeasurement = SpatialUtil.getMeasurement();
+		tableOnlyButton.setSelection(tableOnlyMeasurement != null && tableOnlyMeasurement.isTableOnly());
+		tableOnlyButton.addSelectionListener(new SelectionAdapter() {
+			public void widgetSelected(final SelectionEvent e) {
+				Measurement3d measurement = SpatialUtil.getMeasurement();
+				if (measurement != null) {
+					measurement.setTableOnly(tableOnlyButton.getSelection());
+				}
+			}
+		});
+
 		final Button objectsButton = new Button(compositeMeasure, SWT.PUSH);
+		measureButtons.add(objectsButton);
 		GridData gd_objectsButton = new GridData(SWT.FILL, SWT.CENTER, true, false, 2, 1);
 		objectsButton.setLayoutData(gd_objectsButton);
 		objectsButton.setText("Measure Iso Surface Objects");
@@ -4264,21 +4410,41 @@ public class Options3d extends ViewPart {
 				}
 				measurement.setMinObjectSize(minSpinner.getSelection());
 				measurement.setMaxObjectSize(maxSpinner.getSelection());
+				measurement.setUsePyramid(pyramidButton.getSelection());
+				measurement.setTableOnly(tableOnlyButton.getSelection());
 				if (isoSurface() != null) {
 					isoSurface().setMeasureResolution(resolutionCombo.getSelectionIndex() + 1);
 				}
-				infoLabel.setText("Measuring at full resolution...");
+				infoLabel.setText("Measuring at full resolution... (progress in the status bar)");
 				Display display = objectsButton.getDisplay();
-				/* Large stacks: in the background */
-				runInBackground(() -> {
-					double[][] result = measurement.measureIsoSurface(true);
-					display.asyncExec(() -> {
-						if (!infoLabel.isDisposed()) {
-							infoLabel.setText(result == null ? "No iso surface available!"
-									: "Objects: " + result.length + reductionNote());
+				/* One measurement at a time */
+				setMeasuring(true);
+				/* Large stacks: in the background with a progress (can be canceled) */
+				org.eclipse.core.runtime.jobs.Job job = new org.eclipse.core.runtime.jobs.Job("Measure Iso Surface Objects") {
+					@Override
+					protected org.eclipse.core.runtime.IStatus run(org.eclipse.core.runtime.IProgressMonitor monitor) {
+						double[][] result = null;
+						try {
+							result = measurement.measureIsoSurface(true, monitor);
+						} finally {
+							boolean canceled = monitor.isCanceled();
+							double[][] r = result;
+							display.asyncExec(() -> {
+								setMeasuring(false);
+								if (!infoLabel.isDisposed()) {
+									infoLabel.setText(canceled ? "The measurement of the objects was canceled!"
+											: r == null ? "No iso surface available!"
+													: "Objects: " + r.length
+															+ (measurement.isPyramidMeasured() ? " (level 0 of the pyramid)" : reductionNote()));
+									infoLabel.getParent().layout();
+								}
+							});
 						}
-					});
-				}, "Bio7 Measure Objects");
+						return monitor.isCanceled() ? org.eclipse.core.runtime.Status.CANCEL_STATUS : org.eclipse.core.runtime.Status.OK_STATUS;
+					}
+				};
+				job.setUser(true);
+				job.schedule();
 			}
 		});
 
@@ -4310,6 +4476,7 @@ public class Options3d extends ViewPart {
 				+ "10000 objects are two matrices with 100 million distances (about 1 GB each).");
 
 		final Button distanceButton = new Button(compositeMeasure, SWT.PUSH);
+		measureButtons.add(distanceButton);
 		GridData gd_distanceButton = new GridData(SWT.FILL, SWT.CENTER, true, false, 2, 1);
 		distanceButton.setLayoutData(gd_distanceButton);
 		distanceButton.setText("Measure Distances (Nearest Neighbors)");
@@ -4342,17 +4509,22 @@ public class Options3d extends ViewPart {
 				infoLabel.setText("Measuring the distances... (progress in the status bar)");
 				Display display = distanceButton.getDisplay();
 				/* One measurement at a time (the sheets of two measurements would be mixed) */
-				distanceButton.setEnabled(false);
+				setMeasuring(true);
 				/* Many objects: in the background with a progress (can be canceled) */
 				org.eclipse.core.runtime.jobs.Job job = new org.eclipse.core.runtime.jobs.Job("Measure Distances (Nearest Neighbors)") {
 					@Override
 					protected org.eclipse.core.runtime.IStatus run(org.eclipse.core.runtime.IProgressMonitor monitor) {
-						double[][][] result = measurement.measureDistances(true, monitor);
+						double[][][] result;
+						try {
+							result = measurement.measureDistances(true, monitor);
+						} catch (RuntimeException | Error ex) {
+							/* The buttons are enabled again (the error is shown by the Job) */
+							display.asyncExec(() -> setMeasuring(false));
+							throw ex;
+						}
 						boolean canceled = monitor.isCanceled();
 						display.asyncExec(() -> {
-							if (!distanceButton.isDisposed()) {
-								distanceButton.setEnabled(true);
-							}
+							setMeasuring(false);
 							if (!infoLabel.isDisposed()) {
 								java.util.List<java.io.File> files = measurement.getMatrixFiles();
 								infoLabel.setText(canceled ? "The measurement of the distances was canceled!"
@@ -4387,6 +4559,7 @@ public class Options3d extends ViewPart {
 		});
 
 		final Button regionButton = new Button(compositeMeasure, SWT.PUSH);
+		measureButtons.add(regionButton);
 		GridData gd_regionButton = new GridData(SWT.FILL, SWT.CENTER, true, false, 2, 1);
 		regionButton.setLayoutData(gd_regionButton);
 		regionButton.setText("Measure Region (Clipping)");
@@ -4401,17 +4574,30 @@ public class Options3d extends ViewPart {
 				infoLabel.setText("Measuring...");
 				Display display = regionButton.getDisplay();
 				/* Large stacks: in the background */
-				Thread thread = new Thread(() -> {
-					double[] result = measurement.measureRegion(true);
-					display.asyncExec(() -> {
-						if (!infoLabel.isDisposed()) {
-							infoLabel.setText(result == null ? "No stack available!"
-									: "Region: " + (long) result[0] + " voxels");
+				setMeasuring(true);
+				/* Large stacks (a pyramid: all blocks of level 0) in the background with a progress (can be canceled) */
+				org.eclipse.core.runtime.jobs.Job job = new org.eclipse.core.runtime.jobs.Job("Measure Region") {
+					@Override
+					protected org.eclipse.core.runtime.IStatus run(org.eclipse.core.runtime.IProgressMonitor monitor) {
+						double[] result = null;
+						try {
+							result = measurement.measureRegion(true, monitor);
+						} finally {
+							boolean canceled = monitor.isCanceled();
+							double[] r = result;
+							display.asyncExec(() -> {
+								setMeasuring(false);
+								if (!infoLabel.isDisposed()) {
+									infoLabel.setText(canceled ? "The measurement of the region was canceled!"
+											: r == null ? "No stack available!" : "Region: " + (long) r[0] + " voxels");
+								}
+							});
 						}
-					});
-				}, "Bio7 Measure Region");
-				thread.setDaemon(true);
-				thread.start();
+						return monitor.isCanceled() ? org.eclipse.core.runtime.Status.CANCEL_STATUS : org.eclipse.core.runtime.Status.OK_STATUS;
+					}
+				};
+				job.setUser(true);
+				job.schedule();
 			}
 		});
 

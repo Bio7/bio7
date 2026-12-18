@@ -99,6 +99,14 @@ public class Measurement3d {
 	private int minObjectSize = 10;
 	/* 0 = no maximum */
 	private int maxObjectSize = 0;
+	/*
+	 * The image is a lower level of a pyramid (see ij.gui.VolumeProvider): the
+	 * objects, the region and the volume tool are measured at level 0 (see
+	 * PyramidMeasure), the last measurement of the objects (used again while the
+	 * settings are the same)
+	 */
+	private boolean usePyramid = true;
+	private PyramidResult pyramidResult;
 
 	/* The measured objects: the mesh, the object number of the vertices and the labels */
 	private boolean highlightObjects = true;
@@ -137,6 +145,44 @@ public class Measurement3d {
 	private static final float[] OUTLINE_COLOR = { 0.15f, 0f, 0.1f };
 	private static final float[] NEIGHBOR_COLOR = { 0.95f, 0.95f, 0.95f };
 
+	/* The surface in the clipping box at a higher resolution of a pyramid (see PyramidDetail) */
+	private PyramidDetail detail;
+
+	/**
+	 * Shows the surface in the clipping box at the full resolution of a pyramid
+	 * (level 0, or the finest level whose box fits into the memory) instead of the
+	 * displayed lower level, e.g. to check the iso value on the real data. Only for
+	 * a stack of a pyramid displayed at a lower resolution.
+	 */
+	public void setPyramidDetail(boolean enabled) {
+		detail().setEnabled(enabled);
+	}
+
+	/** Returns true if the surface in the clipping box is shown at the full resolution of a pyramid. */
+	public boolean isPyramidDetail() {
+		return detail().isEnabled();
+	}
+
+	/** Returns a short text about the shown detail of a pyramid (its level and size), else an empty text. */
+	public String getPyramidDetailInfo() {
+		return detail().getInfo();
+	}
+
+	private synchronized PyramidDetail detail() {
+		if (detail == null) {
+			detail = new PyramidDetail(iso, clipping);
+		}
+		return detail;
+	}
+
+	/* Draws the detail of a pyramid (inside of the clipping, see SpatialStructure) */
+	void renderDetail(GL2 gl, double[] bounds, boolean flip) {
+		PyramidDetail d = detail;
+		if (d != null) {
+			d.render(gl, bounds, flip);
+		}
+	}
+
 	Measurement3d(IsoSurface iso, VolumeRenderer volume, Clipping clipping) {
 		this.iso = iso;
 		this.volume = volume;
@@ -173,6 +219,152 @@ public class Measurement3d {
 		maxObjectSize = Math.max(0, voxels);
 	}
 
+	/**
+	 * Returns true if the measurements use the full resolution (level 0) of a
+	 * pyramid image (see setUsePyramid).
+	 */
+	public synchronized boolean isUsePyramid() {
+		return usePyramid;
+	}
+
+	/**
+	 * If the image of the 3D view is a lower level of a pyramid (e.g. an OME-Zarr
+	 * image opened with the pyramid view, see ij.gui.VolumeProvider) the objects
+	 * of the iso surface, the distances, the region and the object of the volume
+	 * tool are measured at the full resolution (level 0, read in blocks) while the
+	 * lower level is displayed (default: true). False measures the image itself.
+	 */
+	public synchronized void setUsePyramid(boolean use) {
+		usePyramid = use;
+	}
+
+	/**
+	 * Returns true if the image of the iso surface is a lower level of a pyramid
+	 * whose full resolution is measured (see setUsePyramid).
+	 */
+	public boolean isPyramidMeasured() {
+		return pyramid() != null;
+	}
+
+	/* The measurement at level 0 of a pyramid or null (the image is the full resolution or the option is off) */
+	private PyramidMeasure pyramid() {
+		if (!isUsePyramid()) {
+			return null;
+		}
+		try {
+			return PyramidMeasure.of(iso, getMinObjectSize(), getMaxObjectSize());
+		} catch (LinkageError e) {
+			/* A SWTImageJ without ij.gui.VolumeProvider: the image itself is measured */
+			return null;
+		}
+	}
+
+	/* The objects of level 0 of a pyramid: the meshes of all objects (one mesh) and their rows */
+	private static final class PyramidResult {
+		List<Object> key;
+		IsoSurface.MeasureData data;
+		Parts parts;
+		/* The measured objects (index: the last column of the rows of parts) and their measurement */
+		List<PyramidMeasure.ObjectResult> objects;
+		PyramidMeasure measure;
+		/* Table only: the objects without their meshes (data has a few vertices of each object) */
+		boolean tableOnly;
+	}
+
+	/* Table only (pyramid): the meshes of the objects are not kept (see setTableOnly) */
+	private volatile boolean tableOnly;
+
+	/**
+	 * Table only, for very many objects of a pyramid measured at level 0 (see
+	 * setUsePyramid): the meshes of the objects are not kept, only their rows (the
+	 * same values). The colors of the display come from a few vertices of each
+	 * object, the surface distances mesh the objects again (exact, slower). The
+	 * matrix of the surface distances is not saved as a file. Also switched on
+	 * automatically if the meshes would need more than a sixth of the free memory.
+	 */
+	public void setTableOnly(boolean tableOnly) {
+		this.tableOnly = tableOnly;
+	}
+
+	/** Returns true if table only is selected (see setTableOnly). */
+	public boolean isTableOnly() {
+		return tableOnly;
+	}
+
+	/* Measures the objects of level 0 (or uses the last measurement with the same settings), null after an error */
+	private PyramidResult pyramidObjects(PyramidMeasure pm) {
+		return pyramidObjects(pm, null);
+	}
+
+	/* monitor: the progress of the blocks and the objects (canceled: OperationCanceledException) */
+	private PyramidResult pyramidObjects(PyramidMeasure pm, IProgressMonitor monitor) {
+		synchronized (this) {
+			if (pyramidResult != null && pyramidResult.key.equals(pm.key) && (!tableOnly || pyramidResult.tableOnly)) {
+				return pyramidResult;
+			}
+		}
+		List<PyramidMeasure.ObjectResult> list;
+		synchronized (this) {
+			/* The meshes of a former measurement are no longer needed */
+			pyramidResult = null;
+		}
+		pm.tableOnly = tableOnly;
+		pm.monitor = monitor != null ? SubMonitor.convert(monitor, 1000) : null;
+		pm.resetProgress();
+		try {
+			list = pm.measureAll();
+		} catch (java.io.IOException e) {
+			IJ.log("The full resolution of the pyramid could not be read: " + e.getMessage());
+			return null;
+		} finally {
+			pm.monitor = null;
+		}
+		int nv = 0, nt = 0, coarser = 0;
+		for (PyramidMeasure.ObjectResult o : list) {
+			nv += o.vertices.length / 3;
+			nt += o.triangles.length;
+			if (o.level > 0) {
+				coarser++;
+			}
+		}
+		float[] v = new float[nv * 3];
+		int[] t = new int[nt];
+		int[] component = new int[nv];
+		List<double[]> rows = new ArrayList<>();
+		int vi = 0, ti = 0;
+		for (int i = 0; i < list.size(); i++) {
+			PyramidMeasure.ObjectResult o = list.get(i);
+			int n = o.vertices.length / 3;
+			System.arraycopy(o.vertices, 0, v, vi * 3, o.vertices.length);
+			for (int k = 0; k < o.triangles.length; k++) {
+				t[ti + k] = o.triangles[k] + vi;
+			}
+			java.util.Arrays.fill(component, vi, vi + n, i);
+			double[] row = java.util.Arrays.copyOf(o.row, ISO_COLUMNS.length + 1);
+			row[ISO_COLUMNS.length] = i;
+			rows.add(row);
+			vi += n;
+			ti += o.triangles.length;
+		}
+		PyramidResult r = new PyramidResult();
+		r.key = pm.key;
+		r.data = pm.data(0);
+		r.data.vertices = v;
+		r.data.triangles = t;
+		r.data.pyramidNote = pm.note(coarser);
+		r.parts = new Parts();
+		r.parts.rows = rows;
+		r.parts.component = component;
+		r.parts.count = list.size();
+		r.objects = list;
+		r.measure = pm;
+		r.tableOnly = pm.compacted;
+		synchronized (this) {
+			pyramidResult = r;
+		}
+		return r;
+	}
+
 	/* The calibrated extent and the unit of the data */
 	private static class Scale {
 		double sizeX, sizeY, sizeZ; // the size of the data
@@ -201,167 +393,73 @@ public class Measurement3d {
 		return measureIsoSurface(showTable, true);
 	}
 
+	/**
+	 * Measures the objects (see measureIsoSurface(boolean)) with the progress of
+	 * the steps (the blocks and the objects of level 0 of a pyramid).
+	 *
+	 * @param monitor the progress or null
+	 * @return the rows of the objects or null if no surface is available or the
+	 *         measurement was canceled
+	 */
+	public double[][] measureIsoSurface(boolean showTable, IProgressMonitor monitor) {
+		SubMonitor progress = SubMonitor.convert(monitor, "Measuring the iso surface objects", 100);
+		try {
+			return measureIsoSurface(showTable, true, progress);
+		} catch (OperationCanceledException e) {
+			return null;
+		} finally {
+			IJ.showProgress(1.0);
+			IJ.showStatus("");
+			if (monitor != null) {
+				monitor.done();
+			}
+		}
+	}
+
 	/*
 	 * show: the objects are shown with colors and numbers (false: only measured, e.g.,
 	 * for the object of a click with the volume tool)
 	 */
 	private double[][] measureIsoSurface(boolean showTable, boolean show) {
-		/* The full resolution (also if the display is reduced) */
-		IsoSurface.MeasureData m = iso.getMeasurementData();
+		return measureIsoSurface(showTable, show, SubMonitor.convert(null));
+	}
+
+	private double[][] measureIsoSurface(boolean showTable, boolean show, SubMonitor progress) {
+		IsoSurface.MeasureData m;
 		IsoSurface.MeasureData display = iso.getMeasureData();
-		if (m == null || m.vertices == null || m.triangles == null || m.triangles.length == 0 || display == null
-				|| display.vertices == null) {
-			return null;
+		Parts parts;
+		PyramidMeasure pyramid = pyramid();
+		if (pyramid != null) {
+			/* A lower level of a pyramid is displayed: the objects of level 0 (read in blocks) */
+			if (display == null || display.vertices == null) {
+				return null;
+			}
+			PyramidResult r = pyramidObjects(pyramid, progress.split(90));
+			if (r == null) {
+				return null;
+			}
+			m = r.data;
+			parts = r.parts;
+		} else {
+			/* The full resolution (also if the display is reduced) */
+			progress.subTask("Computing the surface at the full resolution");
+			m = iso.getMeasurementData();
+			progress.split(40);
+			if (m == null || m.vertices == null || m.triangles == null || m.triangles.length == 0 || display == null
+					|| display.vertices == null) {
+				return null;
+			}
+			progress.subTask("Measuring the objects");
+			parts = measureParts(m, getMinObjectSize(), getMaxObjectSize());
+			progress.split(50);
 		}
-		float[] v = m.vertices;
+		progress.subTask("Showing the objects" + (showTable ? " and the table" : ""));
+		List<double[]> rows = parts.rows;
+		int[] component = parts.component;
+		int count = parts.count;
+		int nv = component.length;
 		int[] t = m.triangles;
-		int nv = v.length / 3;
 		double sx = m.stepX * m.pixelSize, sy = m.stepY * m.pixelSize, sz = m.stepZ * m.pixelSize;
-		/* The calibrated positions of the vertices (the center of a voxel) */
-		double[] p = new double[nv * 3];
-		for (int i = 0; i < nv; i++) {
-			p[i * 3] = (v[i * 3] + 0.5) * sx;
-			p[i * 3 + 1] = (v[i * 3 + 1] + 0.5) * sy;
-			p[i * 3 + 2] = (v[i * 3 + 2] + 0.5) * sz;
-		}
-		/* The connected parts (union find) */
-		int[] parent = new int[nv];
-		for (int i = 0; i < nv; i++) {
-			parent[i] = i;
-		}
-		for (int i = 0; i < t.length; i += 3) {
-			union(parent, t[i], t[i + 1]);
-			union(parent, t[i], t[i + 2]);
-		}
-		int[] component = new int[nv];
-		int[] index = new int[nv];
-		java.util.Arrays.fill(index, -1);
-		int count = 0;
-		for (int i = 0; i < nv; i++) {
-			int root = find(parent, i);
-			if (index[root] < 0) {
-				index[root] = count++;
-			}
-			component[i] = index[root];
-		}
-		/* The inner surfaces (cavities) belong to the object which encloses them */
-		int[] surfaces = new int[count];
-		count = mergeCavities(p, t, component, count, surfaces);
-		double[] vol = new double[count], area = new double[count];
-		double[][] first = new double[count][3], second = new double[count][6];
-		double[][] min = new double[count][3], max = new double[count][3];
-		int[] vertices = new int[count], triangles = new int[count];
-		double[] valueSum = new double[count];
-		for (int c = 0; c < count; c++) {
-			java.util.Arrays.fill(min[c], Double.MAX_VALUE);
-			java.util.Arrays.fill(max[c], -Double.MAX_VALUE);
-		}
-		/* The values one voxel inside of the surface (the normals point outside, in double) */
-		double[] normals = vertexNormals(v, t);
-		for (int i = 0; i < nv; i++) {
-			int c = component[i];
-			vertices[c]++;
-			for (int k = 0; k < 3; k++) {
-				min[c][k] = Math.min(min[c][k], p[i * 3 + k]);
-				max[c][k] = Math.max(max[c][k], p[i * 3 + k]);
-			}
-			/* The values of the stack (also with a selection of the values) */
-			valueSum[c] += m.values == null ? Double.NaN
-					: IsoSurface.sampleDouble(m.values, m.nx, m.ny, m.nz, v[i * 3] - normals[i * 3] * m.resolution,
-							v[i * 3 + 1] - normals[i * 3 + 1] * m.resolution, v[i * 3 + 2] - normals[i * 3 + 2] * m.resolution)
-							+ m.valuesOffset;
-		}
-		/*
-		 * Volume, moments (signed tetrahedra with a reference point: the center of the
-		 * box of the object; the same for closed surfaces, but without the
-		 * cancellation of large terms of small objects far from the origin) and area
-		 * of the triangles
-		 */
-		double[][] ref = new double[count][3];
-		for (int c = 0; c < count; c++) {
-			for (int k = 0; k < 3; k++) {
-				ref[c][k] = min[c][k] <= max[c][k] ? (min[c][k] + max[c][k]) / 2 : 0;
-			}
-		}
-		for (int i = 0; i < t.length; i += 3) {
-			int a = t[i] * 3, b = t[i + 1] * 3, d = t[i + 2] * 3;
-			int c = component[t[i]];
-			triangles[c]++;
-			double[] r = ref[c];
-			double ax = p[a] - r[0], ay = p[a + 1] - r[1], az = p[a + 2] - r[2];
-			double bx = p[b] - r[0], by = p[b + 1] - r[1], bz = p[b + 2] - r[2];
-			double cx = p[d] - r[0], cy = p[d + 1] - r[1], cz = p[d + 2] - r[2];
-			double tv = (ax * (by * cz - bz * cy) - ay * (bx * cz - bz * cx) + az * (bx * cy - by * cx)) / 6.0;
-			vol[c] += tv;
-			double sxs = ax + bx + cx, sys = ay + by + cy, szs = az + bz + cz;
-			first[c][0] += tv * sxs / 4;
-			first[c][1] += tv * sys / 4;
-			first[c][2] += tv * szs / 4;
-			double f = tv / 20.0;
-			second[c][0] += f * (ax * ax + bx * bx + cx * cx + sxs * sxs);
-			second[c][1] += f * (ay * ay + by * by + cy * cy + sys * sys);
-			second[c][2] += f * (az * az + bz * bz + cz * cz + szs * szs);
-			second[c][3] += f * (ax * ay + bx * by + cx * cy + sxs * sys);
-			second[c][4] += f * (ax * az + bx * bz + cx * cz + sxs * szs);
-			second[c][5] += f * (ay * az + by * bz + cy * cz + sys * szs);
-			double ux = bx - ax, uy = by - ay, uz = bz - az, wx = cx - ax, wy = cy - ay, wz = cz - az;
-			double nx = uy * wz - uz * wy, ny = uz * wx - ux * wz, nz = ux * wy - uy * wx;
-			area[c] += 0.5 * Math.sqrt(nx * nx + ny * ny + nz * nz);
-		}
-		/* The vertices of the parts (sorted by the part) */
-		int[] memberStart = new int[count + 1];
-		for (int i = 0; i < nv; i++) {
-			memberStart[component[i] + 1]++;
-		}
-		for (int c = 0; c < count; c++) {
-			memberStart[c + 1] += memberStart[c];
-		}
-		int[] memberList = new int[nv];
-		int[] memberFill = memberStart.clone();
-		for (int i = 0; i < nv; i++) {
-			memberList[memberFill[component[i]]++] = i;
-		}
-		/* The Euler characteristic V - E + F of the objects (the unique edges, also of non-manifold edges) */
-		int[] edges = countEdges(t, component, nv, count);
-		/* The object sizes in voxels of the stack (also for an upsampled stack, see IsoSurface.setMeasureResolution) */
-		double stackVoxel = sx * sy * sz * Math.pow(m.resolution, 3);
-		double minVolume = getMinObjectSize() * stackVoxel;
-		double maxVolume = getMaxObjectSize() > 0 ? getMaxObjectSize() * stackVoxel : Double.MAX_VALUE;
-		List<double[]> rows = new ArrayList<>();
-		for (int c = 0; c < count; c++) {
-			double V = Math.abs(vol[c]);
-			if (V < minVolume || V > maxVolume || V == 0) {
-				continue;
-			}
-			/* The centroid relative to the reference point (for the covariance) and in the data */
-			double[] relative = { first[c][0] / vol[c], first[c][1] / vol[c], first[c][2] / vol[c] };
-			double[] centroid = { ref[c][0] + relative[0], ref[c][1] + relative[1], ref[c][2] + relative[2] };
-			double[][] cov = new double[3][3];
-			cov[0][0] = second[c][0] / vol[c] - relative[0] * relative[0];
-			cov[1][1] = second[c][1] / vol[c] - relative[1] * relative[1];
-			cov[2][2] = second[c][2] / vol[c] - relative[2] * relative[2];
-			cov[0][1] = cov[1][0] = second[c][3] / vol[c] - relative[0] * relative[1];
-			cov[0][2] = cov[2][0] = second[c][4] / vol[c] - relative[0] * relative[2];
-			cov[1][2] = cov[2][1] = second[c][5] / vol[c] - relative[1] * relative[2];
-			double[] eigen = eigenvalues(cov);
-			/* A solid ellipsoid with the semi-axis a has the variance a^2 / 5 */
-			double[] axes = new double[3];
-			for (int k = 0; k < 3; k++) {
-				axes[k] = 2 * Math.sqrt(5 * Math.max(0, eigen[k]));
-			}
-			double sphericity = Math.cbrt(Math.PI) * Math.pow(6 * V, 2.0 / 3.0) / area[c];
-			/*
-			 * The genus (tunnels) of the closed surfaces of the object: the sum of (2 -
-			 * chi) / 2 of the surfaces (the outer surface and the cavities)
-			 */
-			double euler = vertices[c] - edges[c] + triangles[c];
-			double holes = Math.max(0, Math.round((2.0 * surfaces[c] - euler) / 2));
-			/* The last value is the part (removed below) */
-			rows.add(new double[] { V, area[c], sphericity, centroid[0], centroid[1], centroid[2], axes[0], axes[1],
-					axes[2], axes[1] > 0 ? axes[0] / axes[1] : Double.NaN, axes[2] > 0 ? axes[1] / axes[2] : Double.NaN,
-					feret(p, memberList, memberStart[c], memberStart[c + 1]), holes, valueSum[c] / vertices[c], min[c][0], min[c][1], min[c][2],
-					max[c][0], max[c][1], max[c][2], vertices[c], triangles[c], c });
-		}
 		rows.sort((r1, r2) -> Double.compare(r2[0], r1[0]));
 		/* The object numbers (1 - n, sorted by the volume), the colors and the labels */
 		int[] number = new int[count];
@@ -380,7 +478,7 @@ public class Measurement3d {
 		}
 		/* The objects of the displayed vertices (the nearest measured vertex if the display is reduced) */
 		int[] displayObject = display.triangles == t ? objectOfVertex
-				: mapToDisplay(m, objectOfVertex, display);
+				: nv == 0 ? new int[display.vertices.length / 3] : mapToDisplay(m, objectOfVertex, display);
 		int nd = displayObject.length;
 		float[] colors = new float[nd * 3];
 		for (int i = 0; i < nd; i++) {
@@ -473,6 +571,177 @@ public class Measurement3d {
 			}
 		}
 		return result;
+	}
+
+	/* The measured parts of a mesh: the rows (ISO_COLUMNS and the part), the part of every vertex, the number of parts */
+	static final class Parts {
+		List<double[]> rows;
+		int[] component;
+		int count;
+	}
+
+	/*
+	 * Measures the objects (the connected parts with their cavities) of the mesh of
+	 * the measure data: a row for each object with the values of ISO_COLUMNS and
+	 * the number of the part (the last value), unsorted, only the objects with a
+	 * volume of minVoxels - maxVoxels voxels of the data (maxVoxels 0: no maximum).
+	 * Also used for the blocks of a pyramid (see PyramidMeasure).
+	 */
+	static Parts measureParts(IsoSurface.MeasureData m, int minVoxels, int maxVoxels) {
+		float[] v = m.vertices;
+		int[] t = m.triangles;
+		int nv = v.length / 3;
+		double sx = m.stepX * m.pixelSize, sy = m.stepY * m.pixelSize, sz = m.stepZ * m.pixelSize;
+		/* The calibrated positions of the vertices (the center of a voxel) */
+		double[] p = new double[nv * 3];
+		for (int i = 0; i < nv; i++) {
+			p[i * 3] = (v[i * 3] + 0.5) * sx;
+			p[i * 3 + 1] = (v[i * 3 + 1] + 0.5) * sy;
+			p[i * 3 + 2] = (v[i * 3 + 2] + 0.5) * sz;
+		}
+		/* The connected parts (union find) */
+		int[] parent = new int[nv];
+		for (int i = 0; i < nv; i++) {
+			parent[i] = i;
+		}
+		for (int i = 0; i < t.length; i += 3) {
+			union(parent, t[i], t[i + 1]);
+			union(parent, t[i], t[i + 2]);
+		}
+		int[] component = new int[nv];
+		int[] index = new int[nv];
+		java.util.Arrays.fill(index, -1);
+		int count = 0;
+		for (int i = 0; i < nv; i++) {
+			int root = find(parent, i);
+			if (index[root] < 0) {
+				index[root] = count++;
+			}
+			component[i] = index[root];
+		}
+		/* The inner surfaces (cavities) belong to the object which encloses them */
+		int[] surfaces = new int[count];
+		count = mergeCavities(p, t, component, count, surfaces);
+		double[] vol = new double[count], area = new double[count];
+		double[][] first = new double[count][3], second = new double[count][6];
+		double[][] min = new double[count][3], max = new double[count][3];
+		int[] vertices = new int[count], triangles = new int[count];
+		double[] valueSum = new double[count];
+		for (int c = 0; c < count; c++) {
+			java.util.Arrays.fill(min[c], Double.MAX_VALUE);
+			java.util.Arrays.fill(max[c], -Double.MAX_VALUE);
+		}
+		/* The values one voxel inside of the surface (the normals point outside, in double) */
+		double[] normals = vertexNormals(v, t);
+		for (int i = 0; i < nv; i++) {
+			int c = component[i];
+			vertices[c]++;
+			for (int k = 0; k < 3; k++) {
+				min[c][k] = Math.min(min[c][k], p[i * 3 + k]);
+				max[c][k] = Math.max(max[c][k], p[i * 3 + k]);
+			}
+			/* The values of the stack (also with a selection of the values) */
+			valueSum[c] += m.vertexValues != null ? m.vertexValues[i] + m.valuesOffset : m.values == null ? Double.NaN
+					: IsoSurface.sampleDouble(m.values, m.nx, m.ny, m.nz, v[i * 3] - normals[i * 3] * m.resolution - m.ox,
+							v[i * 3 + 1] - normals[i * 3 + 1] * m.resolution - m.oy, v[i * 3 + 2] - normals[i * 3 + 2] * m.resolution - m.oz)
+							+ m.valuesOffset;
+		}
+		/*
+		 * Volume, moments (signed tetrahedra with a reference point: the center of the
+		 * box of the object; the same for closed surfaces, but without the
+		 * cancellation of large terms of small objects far from the origin) and area
+		 * of the triangles
+		 */
+		double[][] ref = new double[count][3];
+		for (int c = 0; c < count; c++) {
+			for (int k = 0; k < 3; k++) {
+				ref[c][k] = min[c][k] <= max[c][k] ? (min[c][k] + max[c][k]) / 2 : 0;
+			}
+		}
+		for (int i = 0; i < t.length; i += 3) {
+			int a = t[i] * 3, b = t[i + 1] * 3, d = t[i + 2] * 3;
+			int c = component[t[i]];
+			triangles[c]++;
+			double[] r = ref[c];
+			double ax = p[a] - r[0], ay = p[a + 1] - r[1], az = p[a + 2] - r[2];
+			double bx = p[b] - r[0], by = p[b + 1] - r[1], bz = p[b + 2] - r[2];
+			double cx = p[d] - r[0], cy = p[d + 1] - r[1], cz = p[d + 2] - r[2];
+			double tv = (ax * (by * cz - bz * cy) - ay * (bx * cz - bz * cx) + az * (bx * cy - by * cx)) / 6.0;
+			vol[c] += tv;
+			double sxs = ax + bx + cx, sys = ay + by + cy, szs = az + bz + cz;
+			first[c][0] += tv * sxs / 4;
+			first[c][1] += tv * sys / 4;
+			first[c][2] += tv * szs / 4;
+			double f = tv / 20.0;
+			second[c][0] += f * (ax * ax + bx * bx + cx * cx + sxs * sxs);
+			second[c][1] += f * (ay * ay + by * by + cy * cy + sys * sys);
+			second[c][2] += f * (az * az + bz * bz + cz * cz + szs * szs);
+			second[c][3] += f * (ax * ay + bx * by + cx * cy + sxs * sys);
+			second[c][4] += f * (ax * az + bx * bz + cx * cz + sxs * szs);
+			second[c][5] += f * (ay * az + by * bz + cy * cz + sys * szs);
+			double ux = bx - ax, uy = by - ay, uz = bz - az, wx = cx - ax, wy = cy - ay, wz = cz - az;
+			double nx = uy * wz - uz * wy, ny = uz * wx - ux * wz, nz = ux * wy - uy * wx;
+			area[c] += 0.5 * Math.sqrt(nx * nx + ny * ny + nz * nz);
+		}
+		/* The vertices of the parts (sorted by the part) */
+		int[] memberStart = new int[count + 1];
+		for (int i = 0; i < nv; i++) {
+			memberStart[component[i] + 1]++;
+		}
+		for (int c = 0; c < count; c++) {
+			memberStart[c + 1] += memberStart[c];
+		}
+		int[] memberList = new int[nv];
+		int[] memberFill = memberStart.clone();
+		for (int i = 0; i < nv; i++) {
+			memberList[memberFill[component[i]]++] = i;
+		}
+		/* The Euler characteristic V - E + F of the objects (the unique edges, also of non-manifold edges) */
+		int[] edges = countEdges(t, component, nv, count);
+		/* The object sizes in voxels of the stack (also for an upsampled stack, see IsoSurface.setMeasureResolution) */
+		double stackVoxel = sx * sy * sz * Math.pow(m.resolution, 3);
+		double minVolume = minVoxels * stackVoxel;
+		double maxVolume = maxVoxels > 0 ? maxVoxels * stackVoxel : Double.MAX_VALUE;
+		List<double[]> rows = new ArrayList<>();
+		for (int c = 0; c < count; c++) {
+			double V = Math.abs(vol[c]);
+			if (V < minVolume || V > maxVolume || V == 0) {
+				continue;
+			}
+			/* The centroid relative to the reference point (for the covariance) and in the data */
+			double[] relative = { first[c][0] / vol[c], first[c][1] / vol[c], first[c][2] / vol[c] };
+			double[] centroid = { ref[c][0] + relative[0], ref[c][1] + relative[1], ref[c][2] + relative[2] };
+			double[][] cov = new double[3][3];
+			cov[0][0] = second[c][0] / vol[c] - relative[0] * relative[0];
+			cov[1][1] = second[c][1] / vol[c] - relative[1] * relative[1];
+			cov[2][2] = second[c][2] / vol[c] - relative[2] * relative[2];
+			cov[0][1] = cov[1][0] = second[c][3] / vol[c] - relative[0] * relative[1];
+			cov[0][2] = cov[2][0] = second[c][4] / vol[c] - relative[0] * relative[2];
+			cov[1][2] = cov[2][1] = second[c][5] / vol[c] - relative[1] * relative[2];
+			double[] eigen = eigenvalues(cov);
+			/* A solid ellipsoid with the semi-axis a has the variance a^2 / 5 */
+			double[] axes = new double[3];
+			for (int k = 0; k < 3; k++) {
+				axes[k] = 2 * Math.sqrt(5 * Math.max(0, eigen[k]));
+			}
+			double sphericity = Math.cbrt(Math.PI) * Math.pow(6 * V, 2.0 / 3.0) / area[c];
+			/*
+			 * The genus (tunnels) of the closed surfaces of the object: the sum of (2 -
+			 * chi) / 2 of the surfaces (the outer surface and the cavities)
+			 */
+			double euler = vertices[c] - edges[c] + triangles[c];
+			double holes = Math.max(0, Math.round((2.0 * surfaces[c] - euler) / 2));
+			/* The last value is the part (removed below) */
+			rows.add(new double[] { V, area[c], sphericity, centroid[0], centroid[1], centroid[2], axes[0], axes[1],
+					axes[2], axes[1] > 0 ? axes[0] / axes[1] : Double.NaN, axes[2] > 0 ? axes[1] / axes[2] : Double.NaN,
+					feret(p, memberList, memberStart[c], memberStart[c + 1]), holes, valueSum[c] / vertices[c], min[c][0], min[c][1], min[c][2],
+					max[c][0], max[c][1], max[c][2], vertices[c], triangles[c], c });
+		}
+		Parts parts = new Parts();
+		parts.rows = rows;
+		parts.component = component;
+		parts.count = count;
+		return parts;
 	}
 
 	/*
@@ -797,9 +1066,8 @@ public class Measurement3d {
 
 	private double[][][] measureDistances(boolean showTable, SubMonitor progress) {
 		progress.subTask("Measuring the objects");
-		double[][] objects = measureIsoSurface(false);
+		double[][] objects = measureIsoSurface(false, true, progress.split(10));
 		checkCanceled(progress);
-		progress.worked(10);
 		IsoSurface.MeasureData m;
 		int[] objectOfVertex;
 		int[] displayMesh;
@@ -811,9 +1079,14 @@ public class Measurement3d {
 		if (objects == null || m == null || objectOfVertex == null) {
 			return null;
 		}
+		/* Table only (pyramid): the objects are meshed again for the surface distances */
+		PyramidResult tableOnlyResult;
+		synchronized (this) {
+			tableOnlyResult = pyramidResult != null && pyramidResult.data == m && pyramidResult.tableOnly ? pyramidResult : null;
+		}
 		int n = objects.length;
-		float[] v = m.vertices;
-		int[] t = m.triangles;
+		float[] v = tableOnlyResult != null ? new float[0] : m.vertices;
+		int[] t = tableOnlyResult != null ? new int[0] : m.triangles;
 		int nv = v.length / 3;
 		double sx = m.stepX * m.pixelSize, sy = m.stepY * m.pixelSize, sz = m.stepZ * m.pixelSize;
 		double[] p = new double[nv * 3];
@@ -869,28 +1142,34 @@ public class Measurement3d {
 		double[] meanCentroidDistance = new double[n];
 		java.util.Arrays.fill(nearestCentroid, -1);
 		java.util.Arrays.fill(nearestCentroidDistance, Double.MAX_VALUE);
-		for (int a = 0; a < n; a++) {
-			checkCanceled(centroidProgress);
-			centroidProgress.worked(1);
-			for (int b = a + 1; b < n; b++) {
-				double dx = objects[a][3] - objects[b][3], dy = objects[a][4] - objects[b][4],
-						dz = objects[a][5] - objects[b][5];
+		/*
+		 * In parallel: each object with all others in the order of the objects (the
+		 * same sums and the first of equal distances as one loop over the pairs)
+		 */
+		java.util.stream.IntStream.range(0, n).parallel().forEach(a -> {
+			step(centroidProgress);
+			double[] oa = objects[a];
+			double best = Double.MAX_VALUE, sum = 0;
+			int nearestB = -1;
+			for (int b = 0; b < n; b++) {
+				if (b == a) {
+					continue;
+				}
+				double dx = oa[3] - objects[b][3], dy = oa[4] - objects[b][4], dz = oa[5] - objects[b][5];
 				double d = Math.sqrt(dx * dx + dy * dy + dz * dz);
 				if (centroid != null) {
-					centroid[a][b] = centroid[b][a] = d;
+					centroid[a][b] = d;
 				}
-				meanCentroidDistance[a] += d;
-				meanCentroidDistance[b] += d;
-				if (d < nearestCentroidDistance[a]) {
-					nearestCentroidDistance[a] = d;
-					nearestCentroid[a] = b;
-				}
-				if (d < nearestCentroidDistance[b]) {
-					nearestCentroidDistance[b] = d;
-					nearestCentroid[b] = a;
+				sum += d;
+				if (d < best) {
+					best = d;
+					nearestB = b;
 				}
 			}
-		}
+			meanCentroidDistance[a] = sum;
+			nearestCentroidDistance[a] = best;
+			nearestCentroid[a] = nearestB;
+		});
 		/* The surface distances: all pairs for the matrix, else only the nearest neighbors */
 		boolean allPairs = n <= MAX_SURFACE_MATRIX;
 		progress.subTask("Surface distances of " + n + " objects (edge to edge)");
@@ -903,13 +1182,21 @@ public class Measurement3d {
 		double[] nearestSurfaceDistance = new double[n];
 		java.util.Arrays.fill(nearestSurfaceDistance, Double.MAX_VALUE);
 		java.util.Arrays.fill(nearestSurface, -1);
-		if (allPairs) {
+		if (tableOnlyResult != null) {
+			if (allPairs) {
+				for (double[] row : surface) {
+					java.util.Arrays.fill(row, Double.NaN);
+				}
+			}
+			tableOnlySurfaces(tableOnlyResult, n, nearestCentroid, allPairs, surface, pairPoints, nearestSurface, nearestSurfaceDistance,
+					closest, surfaceProgress);
+		} else if (allPairs) {
 			for (double[] row : surface) {
 				java.util.Arrays.fill(row, Double.NaN);
 			}
-			for (int a = 0; a < n; a++) {
-				checkCanceled(surfaceProgress);
-				surfaceProgress.worked(1);
+			/* In parallel: each pair once (its cells of the matrix) */
+			java.util.stream.IntStream.range(0, n).parallel().forEach(a -> {
+				step(surfaceProgress);
 				surface[a][a] = 0;
 				for (int b = a + 1; b < n; b++) {
 					double[][] points = new double[2][];
@@ -922,7 +1209,7 @@ public class Measurement3d {
 					pairPoints[a][b] = points;
 					pairPoints[b][a] = new double[][] { points[1], points[0] };
 				}
-			}
+			});
 			for (int a = 0; a < n; a++) {
 				for (int b = 0; b < n; b++) {
 					if (b != a && !Double.isNaN(surface[a][b]) && surface[a][b] < nearestSurfaceDistance[a]) {
@@ -937,12 +1224,12 @@ public class Measurement3d {
 			 * Many objects: the distance to the nearest centroid neighbor as the start,
 			 * then only the objects with a nearer bounding box
 			 */
-			for (int a = 0; a < n; a++) {
-				checkCanceled(surfaceProgress);
-				surfaceProgress.worked(1);
+			/* In parallel: each object (its own values) */
+			java.util.stream.IntStream.range(0, n).parallel().forEach(a -> {
+				step(surfaceProgress);
 				int seed = nearestCentroid[a];
 				if (seed < 0) {
-					continue;
+					return;
 				}
 				double[][] points = new double[2][];
 				double d = surfaceDistance(p, t, start, incident, trees[a], trees[seed], box[seed],
@@ -965,7 +1252,7 @@ public class Measurement3d {
 						closest[a] = points;
 					}
 				}
-			}
+			});
 		}
 		/* The nearest neighbors */
 		double[][] nearest = new double[n][];
@@ -1004,6 +1291,9 @@ public class Measurement3d {
 			try {
 				files.add(writeCentroidMatrix(new java.io.File(folder, name + " Centroid Distances.csv"), objects,
 						progress.split(5)));
+				if (tableOnlyResult != null) {
+					IJ.log("Table only: the matrix of the surface distances is not saved (it needs the meshes of all objects)");
+				} else
 				files.add(writeSurfaceMatrix(new java.io.File(folder, name + " Surface Distances.csv"), p, t, start,
 						incident, members, trees, box, progress.split(95)));
 			} catch (java.io.IOException e) {
@@ -1136,6 +1426,341 @@ public class Measurement3d {
 		long fraction = scaled % 10000;
 		for (long d = 1000; d > 0; d /= 10) {
 			sb.append((char) ('0' + (fraction / d) % 10));
+		}
+	}
+
+	/*
+	 * The surface distances of table only (pyramid): the objects are meshed again
+	 * (see PyramidMeasure.remesh) in groups of neighbors (the same distances as
+	 * with all meshes in the memory). Many objects: for each object the distance
+	 * to its nearest centroid neighbor, then the objects with a nearer bounding
+	 * box (the candidates: an upper limit from the kept vertices of the objects).
+	 */
+	private void tableOnlySurfaces(PyramidResult r, int n, int[] nearestCentroid, boolean allPairs, double[][] surface,
+			double[][][][] pairPoints, int[] nearestSurface, double[] nearestSurfaceDistance, double[][][] closest,
+			SubMonitor progress) {
+		PyramidMeasure pm = r.measure;
+		PyramidMeasure.ObjectResult[] obj = new PyramidMeasure.ObjectResult[n];
+		double[][] box = new double[n][];
+		for (int rank = 0; rank < n; rank++) {
+			obj[rank] = r.objects.get((int) r.parts.rows.get(rank)[ISO_COLUMNS.length]);
+			box[rank] = obj[rank].bounds != null ? obj[rank].bounds : pm.bounds(obj[rank].vertices);
+		}
+		IsoSurface.MeasureData m = r.data;
+		double sx = m.stepX * m.pixelSize, sy = m.stepY * m.pixelSize, sz = m.stepZ * m.pixelSize;
+		Runtime rt = Runtime.getRuntime();
+		long budget = Math.max(64L << 20, (rt.maxMemory() - (rt.totalMemory() - rt.freeMemory())) / 3);
+		/* The meshes measured again (the most recently used, within a third of the budget) */
+		java.util.LinkedHashMap<Integer, PyramidMeasure.ObjectResult> cache = new java.util.LinkedHashMap<>(16, 0.75f, true);
+		long[] cached = { 0 };
+		/* The bytes of an object with the structures of the distances (per vertex: positions, trees; per triangle: hierarchy) */
+		java.util.function.IntToLongFunction cost = rank -> (long) obj[rank].row[20] * 120 + (long) obj[rank].row[21] * 60;
+		try {
+			if (allPairs) {
+				int[] all = java.util.stream.IntStream.range(0, n).toArray();
+				Group g = group(all, obj, pm, cache, cached, budget / 3, sx, sy, sz);
+				java.util.stream.IntStream.range(0, n).parallel().forEach(a -> {
+					step(progress);
+					surface[a][a] = 0;
+					for (int b = a + 1; b < n; b++) {
+						if (g.trees[a] == null || g.trees[b] == null) {
+							continue;
+						}
+						double[][] points = new double[2][];
+						double d = surfaceDistance(g.p, g.t, g.start, g.incident, g.trees[a], g.trees[b], box[b], Double.MAX_VALUE, points);
+						if (Double.isNaN(d)) {
+							continue;
+						}
+						surface[a][b] = surface[b][a] = d;
+						pairPoints[a][b] = points;
+						pairPoints[b][a] = new double[][] { points[1], points[0] };
+					}
+				});
+				for (int a = 0; a < n; a++) {
+					for (int b = 0; b < n; b++) {
+						if (b != a && !Double.isNaN(surface[a][b]) && surface[a][b] < nearestSurfaceDistance[a]) {
+							nearestSurfaceDistance[a] = surface[a][b];
+							nearestSurface[a] = b;
+							closest[a] = pairPoints[a][b];
+						}
+					}
+				}
+				return;
+			}
+			/* The upper limit of the distance to the nearest centroid neighbor: the nearest kept vertices (on the surfaces) */
+			double[][] kept = new double[n][];
+			for (int rank = 0; rank < n; rank++) {
+				float[] v = obj[rank].vertices;
+				kept[rank] = new double[v.length];
+				for (int i = 0; i < v.length; i += 3) {
+					kept[rank][i] = (v[i] + 0.5) * sx;
+					kept[rank][i + 1] = (v[i + 1] + 0.5) * sy;
+					kept[rank][i + 2] = (v[i + 2] + 0.5) * sz;
+				}
+			}
+			/* A grid of the boxes (the candidates) and the order of the objects in cells of the grid (neighbors together) */
+			double cell = 4 * PyramidMeasure.blockSize * Math.max(sx, Math.max(sy, sz));
+			BoxGrid grid = new BoxGrid(box, cell);
+			Integer[] order = new Integer[n];
+			for (int i = 0; i < n; i++) {
+				order[i] = i;
+			}
+			long[] key = new long[n];
+			for (int i = 0; i < n; i++) {
+				key[i] = grid.key((box[i][0] + box[i][3]) / 2, (box[i][1] + box[i][4]) / 2, (box[i][2] + box[i][5]) / 2);
+			}
+			java.util.Arrays.sort(order, (a, b) -> key[a] != key[b] ? Long.compare(key[a], key[b]) : Integer.compare(a, b));
+			/* The candidates of each object (in parallel) */
+			int[][] candidatesOf = new int[n][];
+			java.util.stream.IntStream.range(0, n).parallel().forEach(a -> {
+				int seed = nearestCentroid[a];
+				if (seed < 0) {
+					candidatesOf[a] = new int[0];
+					return;
+				}
+				double upper = Math.sqrt(nearestKept(kept[a], kept[seed]));
+				candidatesOf[a] = grid.near(box[a], upper, b -> b != a && b != seed && boxDistance(box[a], box[b]) < upper);
+			});
+			int next = 0;
+			while (next < n) {
+				/* A group of neighbors: the objects, their nearest centroid neighbors and their candidates within the budget */
+				java.util.TreeSet<Integer> needed = new java.util.TreeSet<>();
+				List<Integer> queries = new ArrayList<>();
+				java.util.Map<Integer, int[]> candidates = new java.util.HashMap<>();
+				long bytes = 0;
+				while (next < n) {
+					int a = order[next];
+					int seed = nearestCentroid[a];
+					int[] cand = candidatesOf[a];
+					java.util.TreeSet<Integer> add = new java.util.TreeSet<>();
+					add.add(a);
+					if (seed >= 0) {
+						add.add(seed);
+					}
+					for (int b : cand) {
+						add.add(b);
+					}
+					long more = 0;
+					for (int b : add) {
+						if (!needed.contains(b)) {
+							more += cost.applyAsLong(b);
+						}
+					}
+					if (!queries.isEmpty() && bytes + more > budget) {
+						break;
+					}
+					bytes += more;
+					needed.addAll(add);
+					queries.add(a);
+					candidates.put(a, cand);
+					next++;
+				}
+				int[] ranks = needed.stream().mapToInt(Integer::intValue).toArray();
+				Group g = group(ranks, obj, pm, cache, cached, budget / 3, sx, sy, sz);
+				/* As measureDistances with all meshes (in parallel: each object) */
+				queries.parallelStream().forEach(a -> {
+					step(progress);
+					int seed = nearestCentroid[a];
+					if (seed < 0 || g.trees[a] == null || g.trees[seed] == null) {
+						return;
+					}
+					double[][] points = new double[2][];
+					double d = surfaceDistance(g.p, g.t, g.start, g.incident, g.trees[a], g.trees[seed], box[seed], Double.MAX_VALUE, points);
+					if (!Double.isNaN(d)) {
+						nearestSurfaceDistance[a] = d;
+						nearestSurface[a] = seed;
+						closest[a] = points;
+					}
+					for (int b : candidates.get(a)) {
+						if (boxDistance(box[a], box[b]) >= nearestSurfaceDistance[a] || g.trees[b] == null) {
+							continue;
+						}
+						points = new double[2][];
+						d = surfaceDistance(g.p, g.t, g.start, g.incident, g.trees[a], g.trees[b], box[b], nearestSurfaceDistance[a], points);
+						if (!Double.isNaN(d) && d < nearestSurfaceDistance[a]) {
+							nearestSurfaceDistance[a] = d;
+							nearestSurface[a] = b;
+							closest[a] = points;
+						}
+					}
+				});
+			}
+		} catch (java.io.IOException e) {
+			IJ.log("The full resolution of the pyramid could not be read: " + e.getMessage());
+		}
+	}
+
+	/* The squared distance of the nearest points of two point sets (an upper limit of the surface distance) */
+	private static double nearestKept(double[] a, double[] b) {
+		double best = Double.MAX_VALUE;
+		for (int i = 0; i < a.length; i += 3) {
+			for (int j = 0; j < b.length; j += 3) {
+				double dx = a[i] - b[j], dy = a[i + 1] - b[j + 1], dz = a[i + 2] - b[j + 2];
+				best = Math.min(best, dx * dx + dy * dy + dz * dz);
+			}
+		}
+		return best;
+	}
+
+	/* The meshes of a group of objects in one mesh (as measureDistances): positions, triangles, trees (index: rank) */
+	private static final class Group {
+		double[] p;
+		int[] t, start, incident;
+		KdTree[] trees;
+	}
+
+	private static Group group(int[] ranks, PyramidMeasure.ObjectResult[] obj, PyramidMeasure pm,
+			java.util.LinkedHashMap<Integer, PyramidMeasure.ObjectResult> cache, long[] cached, long cacheBudget, double sx, double sy,
+			double sz) throws java.io.IOException {
+		/* The meshes again (in parallel; the cached ones first) */
+		PyramidMeasure.ObjectResult[] mesh = new PyramidMeasure.ObjectResult[ranks.length];
+		List<Integer> missing = new ArrayList<>();
+		for (int i = 0; i < ranks.length; i++) {
+			mesh[i] = cache.get(ranks[i]);
+			if (mesh[i] == null) {
+				missing.add(i);
+			}
+		}
+		/* Read once for neighboring objects */
+		PyramidMeasure.ObjectResult[] todo = new PyramidMeasure.ObjectResult[missing.size()];
+		for (int k = 0; k < todo.length; k++) {
+			todo[k] = obj[ranks[missing.get(k)]];
+		}
+		PyramidMeasure.ObjectResult[] done = pm.remeshAll(todo);
+		for (int k = 0; k < todo.length; k++) {
+			mesh[missing.get(k)] = done[k];
+		}
+		for (int i : missing) {
+			if (mesh[i] != null) {
+				cache.put(ranks[i], mesh[i]);
+				cached[0] += PyramidMeasure.meshBytes(mesh[i]);
+			}
+		}
+		/* The cache within its budget (the meshes of this group are referenced here) */
+		java.util.Iterator<java.util.Map.Entry<Integer, PyramidMeasure.ObjectResult>> it = cache.entrySet().iterator();
+		while (cached[0] > cacheBudget && it.hasNext()) {
+			cached[0] -= PyramidMeasure.meshBytes(it.next().getValue());
+			it.remove();
+		}
+		int nv = 0, nt = 0;
+		for (PyramidMeasure.ObjectResult o : mesh) {
+			if (o != null) {
+				nv += o.vertices.length / 3;
+				nt += o.triangles.length;
+			}
+		}
+		Group g = new Group();
+		g.p = new double[nv * 3];
+		g.t = new int[nt];
+		int maxRank = 0;
+		for (int rank : ranks) {
+			maxRank = Math.max(maxRank, rank);
+		}
+		g.trees = new KdTree[obj.length];
+		int vi = 0, ti = 0;
+		for (int i = 0; i < ranks.length; i++) {
+			PyramidMeasure.ObjectResult o = mesh[i];
+			if (o == null) {
+				continue;
+			}
+			int count = o.vertices.length / 3;
+			int[] members = new int[count];
+			for (int k = 0; k < count; k++) {
+				g.p[(vi + k) * 3] = (o.vertices[k * 3] + 0.5) * sx;
+				g.p[(vi + k) * 3 + 1] = (o.vertices[k * 3 + 1] + 0.5) * sy;
+				g.p[(vi + k) * 3 + 2] = (o.vertices[k * 3 + 2] + 0.5) * sz;
+				members[k] = vi + k;
+			}
+			for (int k = 0; k < o.triangles.length; k++) {
+				g.t[ti + k] = o.triangles[k] + vi;
+			}
+			g.trees[ranks[i]] = new KdTree(g.p, members);
+			vi += count;
+			ti += o.triangles.length;
+		}
+		g.start = new int[nv + 1];
+		for (int k : g.t) {
+			g.start[k + 1]++;
+		}
+		for (int i = 0; i < nv; i++) {
+			g.start[i + 1] += g.start[i];
+		}
+		int[] fill = g.start.clone();
+		g.incident = new int[g.t.length];
+		for (int i = 0; i < g.t.length; i++) {
+			g.incident[fill[g.t[i]]++] = i / 3;
+		}
+		return g;
+	}
+
+	/* A uniform grid of boxes (calibrated): the objects whose boxes are near a box */
+	private static final class BoxGrid {
+		final double cell;
+		final double[] lo = { Double.MAX_VALUE, Double.MAX_VALUE, Double.MAX_VALUE };
+		final int nx, ny, nz;
+		final java.util.Map<Long, IsoSurface.IntList> cells = new java.util.HashMap<>();
+
+		BoxGrid(double[][] boxes, double cell) {
+			this.cell = cell;
+			double[] hi = { -Double.MAX_VALUE, -Double.MAX_VALUE, -Double.MAX_VALUE };
+			for (double[] b : boxes) {
+				for (int k = 0; k < 3; k++) {
+					lo[k] = Math.min(lo[k], b[k]);
+					hi[k] = Math.max(hi[k], b[k + 3]);
+				}
+			}
+			if (boxes.length == 0) {
+				lo[0] = lo[1] = lo[2] = 0;
+				hi[0] = hi[1] = hi[2] = 0;
+			}
+			nx = (int) ((hi[0] - lo[0]) / cell) + 1;
+			ny = (int) ((hi[1] - lo[1]) / cell) + 1;
+			nz = (int) ((hi[2] - lo[2]) / cell) + 1;
+			for (int i = 0; i < boxes.length; i++) {
+				double[] b = boxes[i];
+				for (int z = c(b[2], 2); z <= c(b[5], 2); z++) {
+					for (int y = c(b[1], 1); y <= c(b[4], 1); y++) {
+						for (int x = c(b[0], 0); x <= c(b[3], 0); x++) {
+							cells.computeIfAbsent(((long) z * ny + y) * nx + x, k -> new IsoSurface.IntList()).add(i);
+						}
+					}
+				}
+			}
+		}
+
+		private int c(double v, int axis) {
+			int n = axis == 0 ? nx : axis == 1 ? ny : nz;
+			return Math.max(0, Math.min(n - 1, (int) Math.floor((v - lo[axis]) / cell)));
+		}
+
+		long key(double x, double y, double z) {
+			return ((long) c(z, 2) * ny + c(y, 1)) * nx + c(x, 0);
+		}
+
+		/* The objects (ascending) whose boxes are in the cells of the box enlarged by the distance and pass the test */
+		int[] near(double[] b, double distance, java.util.function.IntPredicate test) {
+			java.util.BitSet found = new java.util.BitSet();
+			for (int z = c(b[2] - distance, 2); z <= c(b[5] + distance, 2); z++) {
+				for (int y = c(b[1] - distance, 1); y <= c(b[4] + distance, 1); y++) {
+					for (int x = c(b[0] - distance, 0); x <= c(b[3] + distance, 0); x++) {
+						IsoSurface.IntList list = cells.get(((long) z * ny + y) * nx + x);
+						if (list != null) {
+							for (int k = 0; k < list.size(); k++) {
+								found.set(list.get(k));
+							}
+						}
+					}
+				}
+			}
+			return found.stream().filter(test).toArray();
+		}
+	}
+
+	/* One step of a parallel loop: the progress (synchronized) and the cancel button */
+	private static void step(IProgressMonitor monitor) {
+		synchronized (monitor) {
+			checkCanceled(monitor);
+			monitor.worked(1);
 		}
 	}
 
@@ -2217,7 +2842,7 @@ public class Measurement3d {
 	}
 
 	/* The area weighted vertex normals (unit length, in double) of the mesh */
-	private static double[] vertexNormals(float[] pos, int[] idx) {
+	static double[] vertexNormals(float[] pos, int[] idx) {
 		double[] nor = new double[pos.length];
 		for (int i = 0; i < idx.length; i += 3) {
 			int a = idx[i] * 3, b = idx[i + 1] * 3, c = idx[i + 2] * 3;
@@ -2286,10 +2911,15 @@ public class Measurement3d {
 		String surface = (m.selection != null && !m.selection.isAll() ? "Values: " + m.selection
 				: "Iso value: " + format(m.isoValue))
 				+ (iso.hasRemovedSurface() ? " (removed parts of the surface: only the display and the mouse tools, the objects are measured complete)" : "");
-		return new String[] { surface, "Smoothing: " + format(iso.getSmoothing()) + " voxels",
+		String[] text = { surface, "Smoothing: " + format(iso.getSmoothing()) + " voxels",
 				"Mesh smoothing: " + iso.getMeshSmoothing() + " iterations", "Resolution: " + m.resolution + "x",
 				"Min. object size: " + getMinObjectSize() + " voxels",
 				"Max. object size: " + (getMaxObjectSize() > 0 ? getMaxObjectSize() + " voxels" : "all") };
+		if (m.pyramidNote != null) {
+			/* Level 0 of a pyramid: instead of the resolution (the upsampling is not used) */
+			text[3] = m.pyramidNote;
+		}
+		return text;
 	}
 
 	/**
@@ -2300,6 +2930,13 @@ public class Measurement3d {
 	 * @return the settings as text or null if no surface is available
 	 */
 	public String getSettings() {
+		PyramidMeasure pyramid = pyramid();
+		synchronized (this) {
+			/* Level 0 of a pyramid: the settings of its last measurement (with the current settings) */
+			if (pyramid != null && pyramidResult != null && pyramidResult.key.equals(pyramid.key)) {
+				return String.join(", ", settings(pyramidResult.data));
+			}
+		}
 		IsoSurface.MeasureData m = iso.getMeasurementData();
 		return m == null ? null : String.join(", ", settings(m));
 	}
@@ -2380,6 +3017,34 @@ public class Measurement3d {
 	 * @return the values of REGION_COLUMNS or null if no data is available
 	 */
 	public double[] measureRegion(boolean showTable) {
+		/* The cast selects the public method (null would select the private SubMonitor variant) */
+		return measureRegion(showTable, (IProgressMonitor) null);
+	}
+
+	/**
+	 * Measures the region (see measureRegion(boolean)) with the progress of the
+	 * blocks of level 0 of a pyramid.
+	 *
+	 * @param monitor the progress or null
+	 * @return the values of REGION_COLUMNS or null if no data is available or the
+	 *         measurement was canceled
+	 */
+	public double[] measureRegion(boolean showTable, IProgressMonitor monitor) {
+		SubMonitor progress = SubMonitor.convert(monitor, "Measuring the region", 1000);
+		try {
+			return measureRegion(showTable, progress);
+		} catch (OperationCanceledException e) {
+			return null;
+		} finally {
+			IJ.showProgress(1.0);
+			IJ.showStatus("");
+			if (monitor != null) {
+				monitor.done();
+			}
+		}
+	}
+
+	private double[] measureRegion(boolean showTable, SubMonitor progress) {
 		IsoSurface.MeasureData m = iso.getMeasureData();
 		ImagePlus imp = m != null ? m.image : volume.getImage();
 		double[] extent = displayedExtent();
@@ -2404,10 +3069,37 @@ public class Measurement3d {
 		}
 		boolean counted = selected != null || !Double.isNaN(threshold);
 		long n = 0, above = 0;
-		double sum = 0, sum2 = 0, min = Double.MAX_VALUE, max = -Double.MAX_VALUE;
+		/* The sums relative to the first value (shift): precise also for values with a large offset */
+		double sum = 0, sum2 = 0, min = Double.MAX_VALUE, max = -Double.MAX_VALUE, shift = Double.NaN;
 		double voxelVolume;
 		String unit;
-		if (imp != null) {
+		/* A lower level of a pyramid is displayed: the voxels of level 0 (read in blocks) */
+		PyramidMeasure pyramid = m != null && imp != null && imp == m.image ? pyramid() : null;
+		double pyramidMean = Double.NaN, pyramidM2 = Double.NaN, pyramidSum = Double.NaN;
+		if (pyramid != null) {
+			double[] r;
+			try {
+				pyramid.monitor = progress;
+				pyramid.resetProgress();
+				try {
+					r = pyramid.region(region, selected, threshold, imp.getProcessor().getCalibrationTable());
+				} finally {
+					pyramid.monitor = null;
+				}
+			} catch (java.io.IOException e) {
+				IJ.log("The full resolution of the pyramid could not be read: " + e.getMessage());
+				return null;
+			}
+			n = (long) r[0];
+			pyramidMean = r[1];
+			pyramidM2 = r[2];
+			min = r[3];
+			max = r[4];
+			above = (long) r[5];
+			pyramidSum = r[6];
+			voxelVolume = pyramid.voxelVolume();
+			unit = imp.getCalibration().getUnit();
+		} else if (imp != null) {
 			int w = imp.getWidth(), h = imp.getHeight(), d = imp.getNSlices();
 			ImageStack stack = imp.getStack();
 			for (int z = 0; z < d; z++) {
@@ -2424,9 +3116,12 @@ public class Measurement3d {
 						/* RGB: the luminance like the iso surface (the threshold is its iso value) */
 						double value = rgb ? IsoSurface.luminance(ip.getPixel(x, y))
 								: dp != null ? dp.getd(x, y) : ip.getPixelValue(x, y);
+						if (Double.isNaN(shift)) {
+							shift = Double.isFinite(value) ? value : 0;
+						}
 						n++;
-						sum += value;
-						sum2 += value * value;
+						sum += value - shift;
+						sum2 += (value - shift) * (value - shift);
 						min = Math.min(min, value);
 						max = Math.max(max, value);
 						if (selected != null ? selected.contains(value) : value >= threshold) {
@@ -2447,9 +3142,12 @@ public class Measurement3d {
 							continue;
 						}
 						double value = m.values[(z * m.ny + y) * m.nx + x] + m.valuesOffset;
+						if (Double.isNaN(shift)) {
+							shift = Double.isFinite(value) ? value : 0;
+						}
 						n++;
-						sum += value;
-						sum2 += value * value;
+						sum += value - shift;
+						sum2 += (value - shift) * (value - shift);
 						min = Math.min(min, value);
 						max = Math.max(max, value);
 						if (selected != null ? selected.contains(value) : value >= threshold) {
@@ -2464,9 +3162,13 @@ public class Measurement3d {
 		if (n == 0) {
 			min = max = Double.NaN;
 		}
-		double mean = n > 0 ? sum / n : Double.NaN;
-		double sd = n > 1 ? Math.sqrt(Math.max(0, (sum2 - sum * sum / n) / (n - 1))) : Double.NaN;
-		double[] result = { n, n * voxelVolume, mean, sd, min, max, sum, threshold,
+		if (Double.isNaN(shift)) {
+			shift = 0;
+		}
+		double mean = pyramid != null ? (n > 0 ? pyramidMean : Double.NaN) : n > 0 ? shift + sum / n : Double.NaN;
+		double sd = n > 1 ? Math.sqrt(Math.max(0, (pyramid != null ? pyramidM2 : sum2 - sum * sum / n) / (n - 1))) : Double.NaN;
+		double total = pyramid != null ? pyramidSum : sum + n * shift;
+		double[] result = { n, n * voxelVolume, mean, sd, min, max, total, threshold,
 				!counted ? Double.NaN : above, !counted ? Double.NaN : above * voxelVolume,
 				!counted || n == 0 ? Double.NaN : above / (double) n };
 		if (showTable) {
@@ -2491,7 +3193,7 @@ public class Measurement3d {
 			}
 			List<String[]> table = new ArrayList<>();
 			table.add(row);
-			showSheet("Region " + (imp != null ? imp.getTitle() : "Model"), header, table, null);
+			showSheet("Region " + (imp != null ? imp.getTitle() : "Model") + (pyramid != null ? " (level 0)" : ""), header, table, null);
 		}
 		return result;
 	}
@@ -4614,6 +5316,15 @@ public class Measurement3d {
 		if (h == null) {
 			return;
 		}
+		PyramidMeasure pyramid = pyramid();
+		if (pyramid != null) {
+			/* A lower level of a pyramid is displayed: the object at level 0 (in the background, it is read) */
+			/* A Job: shown in the progress view (a long object is measured along its blocks) */
+			org.eclipse.core.runtime.jobs.Job job = org.eclipse.core.runtime.jobs.Job.create("Volume Tool: Object at Level 0",
+					(org.eclipse.core.runtime.ICoreRunnable) monitor -> pyramidObjectVolume(h, pyramid));
+			job.schedule();
+			return;
+		}
 		IsoSurface.MeasureData full = iso.getMeasurementData();
 		if (full == null) {
 			return;
@@ -4762,6 +5473,137 @@ public class Measurement3d {
 		synchronized (this) {
 			areas.add(a);
 			/* The new measurement is the last one (not a former selected area, see removeAreaSurface) */
+			clearSelection();
+		}
+		showArea(a);
+	}
+
+	/*
+	 * The volume and the surface area of the clicked object at level 0 of a
+	 * pyramid: from the measured objects (if measured with the same settings),
+	 * else only this object is measured (see PyramidMeasure.measureAt)
+	 */
+	private void pyramidObjectVolume(Hit h, PyramidMeasure pyramid) {
+		IsoSurface.MeasureData display = iso.getMeasureData();
+		/* A click on the wall of a cavity (a closed surface of the display with a negative volume) */
+		int[] clicked = display != null && h.display >= 0 && display.triangles == h.displayMesh ? connectedTriangles(display, h.display) : null;
+		if (clicked != null && signedVolume(display, clicked) < 0) {
+			pyramidCavityVolume(h, pyramid, display, clicked);
+			return;
+		}
+		double[] row = null;
+		int object = 0;
+		synchronized (this) {
+			PyramidResult r = pyramidResult;
+			if (r != null && r.key.equals(pyramid.key) && objectRows != null && vertexObject != null && objectMesh != null
+					&& h.displayMesh == objectMesh && h.display >= 0 && h.display * 3 < objectMesh.length) {
+				object = vertexObject[objectMesh[h.display * 3]];
+				if (object >= 1 && object <= objectRows.length) {
+					row = objectRows[object - 1];
+				}
+			}
+		}
+		if (row == null) {
+			object = 0;
+			IJ.showStatus("Measuring the object at level 0...");
+			double[] f = pyramid.ds;
+			int radius = (int) Math.ceil(2 * Math.max(f[0], Math.max(f[1], f[2])));
+			/* The voxels of the part are held as bits, its blocks as floats: within a third of the free memory */
+			Runtime rt = Runtime.getRuntime();
+			long free = rt.maxMemory() - (rt.totalMemory() - rt.freeMemory());
+			PyramidMeasure.ObjectResult o;
+			try {
+				o = pyramid.measureAt(h.point[3], h.point[4], h.point[5], radius, Math.max(1L << 20, free / 3 / 5));
+			} catch (java.io.IOException e) {
+				IJ.log("The full resolution of the pyramid could not be read: " + e.getMessage());
+				return;
+			}
+			IJ.showStatus("");
+			if (o == null) {
+				IJ.showStatus("No object at level 0 (or too large for the memory: Measure Iso Surface Objects)");
+				return;
+			}
+			row = o.row;
+		}
+		Area a = new Area(AREA_OBJECT);
+		a.hits.add(h.point);
+		a.insideOnly = h.backside;
+		a.row = new double[] { AREA_OBJECT, 1, Double.NaN, Double.NaN, row[1], row[0], object };
+		a.displayMesh = h.displayMesh;
+		if (display != null && h.display >= 0 && display.triangles == h.displayMesh) {
+			/* The displayed surface of the object (the lower level) */
+			a.displayTriangles = connectedTriangles(display, h.display);
+			a.mainTriangles = surfaces(display).outer(a.displayTriangles);
+		}
+		synchronized (this) {
+			areas.add(a);
+			clearSelection();
+		}
+		showArea(a);
+	}
+
+	/* The signed volume of closed surfaces (triangles of a mesh, calibrated): negative for the wall of a cavity */
+	private static double signedVolume(IsoSurface.MeasureData md, int[] triangles) {
+		double sx = md.stepX * md.pixelSize, sy = md.stepY * md.pixelSize, sz = md.stepZ * md.pixelSize;
+		float[] mv = md.vertices;
+		int[] mt = md.triangles;
+		double signed = 0;
+		for (int tri : triangles) {
+			int ia = mt[tri * 3] * 3, ib = mt[tri * 3 + 1] * 3, ic = mt[tri * 3 + 2] * 3;
+			double ax = (mv[ia] + 0.5) * sx, ay = (mv[ia + 1] + 0.5) * sy, az = (mv[ia + 2] + 0.5) * sz;
+			double bx = (mv[ib] + 0.5) * sx, by = (mv[ib + 1] + 0.5) * sy, bz = (mv[ib + 2] + 0.5) * sz;
+			double cx = (mv[ic] + 0.5) * sx, cy = (mv[ic + 1] + 0.5) * sy, cz = (mv[ic + 2] + 0.5) * sz;
+			signed += (ax * (by * cz - bz * cy) - ay * (bx * cz - bz * cx) + az * (bx * cy - by * cx)) / 6.0;
+		}
+		return signed;
+	}
+
+	/*
+	 * The volume of the clicked cavity at level 0 of a pyramid (like the volume tool
+	 * in the memory): the object of the wall is measured at level 0 (the point half
+	 * a voxel inside of the wall), then its cavity nearest to the click; the free
+	 * space without the objects which float in it (option)
+	 */
+	private void pyramidCavityVolume(Hit h, PyramidMeasure pyramid, IsoSurface.MeasureData display, int[] clicked) {
+		IJ.showStatus("Measuring the cavity at level 0...");
+		double[] f = pyramid.ds;
+		int radius = (int) Math.ceil(2 * Math.max(f[0], Math.max(f[1], f[2])));
+		Runtime rt = Runtime.getRuntime();
+		long free = rt.maxMemory() - (rt.totalMemory() - rt.freeMemory());
+		boolean freeSpace = cavityFreeSpace;
+		PyramidMeasure.CavityResult c;
+		try {
+			PyramidMeasure.ObjectResult o = pyramid.measureAt(h.point[3], h.point[4], h.point[5], radius, Math.max(1L << 20, free / 3 / 5));
+			c = o == null ? null : pyramid.cavityAt(o, h.point[0], h.point[1], h.point[2], freeSpace);
+			if (o == null) {
+				IJ.showStatus("No object at level 0 (or too large for the memory: Measure Iso Surface Objects)");
+				return;
+			}
+		} catch (java.io.IOException e) {
+			IJ.log("The full resolution of the pyramid could not be read: " + e.getMessage());
+			IJ.showStatus("");
+			return;
+		}
+		if (c == null) {
+			IJ.showStatus("No closed cavity at level 0 at this point (the cavity of the display is open or closed at the full resolution)");
+			return;
+		}
+		IJ.showStatus(c.level > 0 ? "The object is too large for the memory: the cavity is measured at level " + c.level : "");
+		double cavityVolume = c.volume;
+		if (freeSpace && !Double.isNaN(c.enclosed)) {
+			cavityVolume = Math.max(0, cavityVolume - c.enclosed);
+		}
+		Area a = new Area(AREA_CAVITY);
+		a.hits.add(h.point);
+		a.insideOnly = h.backside;
+		a.row = new double[] { AREA_CAVITY, 1, Double.NaN, Double.NaN, c.area, cavityVolume, 0 };
+		/* The displayed wall (the lower level) and the objects in it: included (whole cavity) or subtracted (free space) */
+		a.displayMesh = h.displayMesh;
+		a.displayTriangles = clicked;
+		a.innerTriangles = enclosedObjects(display, clicked).triangles();
+		a.innerSubtracted = freeSpace;
+		synchronized (this) {
+			areas.add(a);
 			clearSelection();
 		}
 		showArea(a);
@@ -6629,7 +7471,7 @@ public class Measurement3d {
 	 * the x direction). The cavities of these objects belong to them, not to the
 	 * free space of the outer cavity.
 	 */
-	private static double enclosedObjectsVolume(IsoSurface.MeasureData md, int[] cavityTriangles) {
+	static double enclosedObjectsVolume(IsoSurface.MeasureData md, int[] cavityTriangles) {
 		return enclosedObjects(md, cavityTriangles).volume();
 	}
 
