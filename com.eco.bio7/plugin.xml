@@ -86,6 +86,14 @@
             name="Plot Options"
             restorable="true"/>
       <view
+            allowMultiple="false"
+            category="com.eco.bio7.image"
+            class="com.eco.bio7.geo.GeoView"
+            icon="icons/views/geoview.svg"
+            id="com.eco.bio7.geo.GeoView"
+            name="Geo"
+            restorable="true"/>
+      <view
             allowMultiple="true"
             category="com.eco.bio7.rapplication"
             class="com.eco.bio7.image.RImageMethodsView"
@@ -566,6 +574,11 @@
             class="com.eco.bio7.preferences.Bio7PreferencePage"
             id="com.eco.bio7.preferences.Bio7PreferencePage"
             name="Preferences Bio7"/>
+      <page
+            category="com.eco.bio7.image.preferences.Bio7ImageJPreferences"
+            class="com.eco.bio7.preferences.PluginWindowsPreferences"
+            id="com.eco.bio7.preferences.PluginWindowsPreferences"
+            name="Plugin Windows"/>
       <page
             category="com.eco.bio7.preferences.Bio7PreferencePage"
             class="com.eco.bio7.preferences.RPreferences"
@@ -2288,6 +2301,25 @@
       <command
             categoryId="com.eco.bio7.gdal.category"
             defaultHandler="com.eco.bio7.geo.GdalHandler"
+            description="Opens a vector file as georeferenced image over the extent of its layers (empty or the polygons filled by a numeric attribute), the features as ROIs"
+            id="com.eco.bio7.gdal.vectorMap"
+            name="Open Vector as Map">
+         <commandParameter
+               id="source"
+               name="Source"
+               optional="true">
+         </commandParameter>
+      </command>
+      <command
+            categoryId="com.eco.bio7.gdal.category"
+            defaultHandler="com.eco.bio7.geo.GdalHandler"
+            description="Shows the current georeferenced image (as displayed), its ROI groups and image overlays in WorldWind (transformed to WGS84)"
+            id="com.eco.bio7.gdal.toWorldWind"
+            name="Show Georeferenced Image and ROIs in WorldWind">
+      </command>
+      <command
+            categoryId="com.eco.bio7.gdal.category"
+            defaultHandler="com.eco.bio7.geo.GdalHandler"
             description="Adds the features of a vector file as ROIs of the current georeferenced image"
             id="com.eco.bio7.gdal.vectorRois"
             name="Vector as ImageJ ROIs">
@@ -2296,6 +2328,63 @@
                name="Source"
                optional="true">
          </commandParameter>
+      </command>
+      <command
+            categoryId="com.eco.bio7.gdal.category"
+            defaultHandler="com.eco.bio7.geo.GdalHandler"
+            description="Writes the ROIs of the ROI Manager as vector layers in map coordinates (a layer for each group, the image overlays as raster layers)"
+            id="com.eco.bio7.gdal.exportRoiLayers"
+            name="Export ROIs as Vector Layers">
+         <commandParameter
+               id="source"
+               name="Source"
+               optional="true">
+         </commandParameter>
+      </command>
+      <command
+            categoryId="com.eco.bio7.gdal.category"
+            defaultHandler="com.eco.bio7.geo.GdalHandler"
+            description="The current georeferenced image (terra SpatRaster), its ROIs (SpatVector for each layer) and image overlays to R"
+            id="com.eco.bio7.gdal.toR"
+            name="Transfer Georeferenced Image and ROIs to R">
+         <commandParameter
+               id="source"
+               name="Source"
+               optional="true">
+         </commandParameter>
+      </command>
+      <command
+            categoryId="com.eco.bio7.gdal.category"
+            defaultHandler="com.eco.bio7.geo.GdalHandler"
+            description="A raster of R (SpatRaster, stars, Raster*) or Python (rioxarray, rasterio, numpy with geo_transform) as georeferenced ImageJ image"
+            id="com.eco.bio7.gdal.rasterFromScript"
+            name="Georeferenced Raster from R or Python">
+      </command>
+      <command
+            categoryId="com.eco.bio7.gdal.category"
+            defaultHandler="com.eco.bio7.geo.GdalHandler"
+            description="Vector layers of R (SpatVector, sf) or Python (GeoDataFrame, GeoJSON) as ROIs of the current georeferenced image (a ROI group for each layer)"
+            id="com.eco.bio7.gdal.vectorsFromScript"
+            name="Vector Layers from R or Python as ROIs">
+      </command>
+      <command
+            categoryId="com.eco.bio7.gdal.category"
+            defaultHandler="com.eco.bio7.geo.GdalHandler"
+            description="The current georeferenced image (rasterio), its ROIs (GeoDataFrame for each layer) and image overlays to Python"
+            id="com.eco.bio7.gdal.toPython"
+            name="Transfer Georeferenced Image and ROIs to Python">
+         <commandParameter
+               id="source"
+               name="Source"
+               optional="true">
+         </commandParameter>
+      </command>
+      <command
+            categoryId="com.eco.bio7.gdal.category"
+            defaultHandler="com.eco.bio7.geo.GdalHandler"
+            description="The coordinates, the area of the selection and a map display of the current georeferenced image"
+            id="com.eco.bio7.gdal.geoPanel"
+            name="Geo Panel">
       </command>
       <command
             categoryId="com.eco.bio7.gdal.category"
@@ -2359,8 +2448,8 @@
                   style="push">
             </command>
             <command
-                  commandId="com.eco.bio7.gdal.exportGeoTiff"
-                  label="Export ImageJ Image as GeoTIFF..."
+                  commandId="com.eco.bio7.gdal.vectorMap"
+                  label="Open Vector as Map..."
                   style="push">
             </command>
             <command
@@ -2368,6 +2457,58 @@
                   label="Vector as ImageJ ROIs..."
                   style="push">
             </command>
+            <separator
+                  name="com.eco.bio7.gdal.menu.panel"
+                  visible="true">
+            </separator>
+            <command
+                  commandId="com.eco.bio7.gdal.geoPanel"
+                  icon="icons/views/geoview.svg"
+                  label="Geo Panel"
+                  style="push">
+            </command>
+            <separator
+                  name="com.eco.bio7.gdal.menu.export"
+                  visible="true">
+            </separator>
+            <command
+                  commandId="com.eco.bio7.gdal.exportGeoTiff"
+                  label="Export ImageJ Image as GeoTIFF..."
+                  style="push">
+            </command>
+            <command
+                  commandId="com.eco.bio7.gdal.exportRoiLayers"
+                  label="Export ROIs as Vector Layers..."
+                  style="push">
+            </command>
+            <separator
+                  name="com.eco.bio7.gdal.menu.scripts"
+                  visible="true">
+            </separator>
+            <command
+                  commandId="com.eco.bio7.gdal.toR"
+                  label="Transfer Image and ROIs to R"
+                  style="push">
+            </command>
+            <command
+                  commandId="com.eco.bio7.gdal.toPython"
+                  label="Transfer Image and ROIs to Python"
+                  style="push">
+            </command>
+            <command
+                  commandId="com.eco.bio7.gdal.rasterFromScript"
+                  label="Georeferenced Raster from R or Python..."
+                  style="push">
+            </command>
+            <command
+                  commandId="com.eco.bio7.gdal.vectorsFromScript"
+                  label="Vector Layers from R or Python as ROIs..."
+                  style="push">
+            </command>
+            <separator
+                  name="com.eco.bio7.gdal.menu.worldwind"
+                  visible="true">
+            </separator>
             <command
                   commandId="com.eco.bio7.gdal.rasterWorldWind"
                   label="Add Raster to WorldWind..."
@@ -2378,6 +2519,15 @@
                   label="Add Vector to WorldWind..."
                   style="push">
             </command>
+            <command
+                  commandId="com.eco.bio7.gdal.toWorldWind"
+                  label="Show Image and ROIs in WorldWind..."
+                  style="push">
+            </command>
+            <separator
+                  name="com.eco.bio7.gdal.menu.info"
+                  visible="true">
+            </separator>
             <command
                   commandId="com.eco.bio7.gdal.info"
                   label="GDAL Info..."
@@ -2405,6 +2555,28 @@
                </parameter>
             </command>
             <command
+                  commandId="com.eco.bio7.gdal.vectorMap"
+                  label="Open Vector as Map..."
+                  style="push">
+               <parameter
+                     name="source"
+                     value="popup">
+               </parameter>
+            </command>
+            <command
+                  commandId="com.eco.bio7.gdal.vectorRois"
+                  label="Vector as ImageJ ROIs..."
+                  style="push">
+               <parameter
+                     name="source"
+                     value="popup">
+               </parameter>
+            </command>
+            <separator
+                  name="com.eco.bio7.gdal.popup.worldwind"
+                  visible="true">
+            </separator>
+            <command
                   commandId="com.eco.bio7.gdal.rasterWorldWind"
                   label="Add Raster to WorldWind..."
                   style="push">
@@ -2422,6 +2594,10 @@
                      value="popup">
                </parameter>
             </command>
+            <separator
+                  name="com.eco.bio7.gdal.popup.info"
+                  visible="true">
+            </separator>
             <command
                   commandId="com.eco.bio7.gdal.info"
                   label="GDAL Info..."
@@ -2430,6 +2606,49 @@
                      name="source"
                      value="popup">
                </parameter>
+            </command>
+            <separator
+                  name="com.eco.bio7.gdal.popup.image"
+                  visible="true">
+            </separator>
+            <command
+                  commandId="com.eco.bio7.gdal.exportGeoTiff"
+                  label="Export ImageJ Image as GeoTIFF..."
+                  style="push">
+            </command>
+            <command
+                  commandId="com.eco.bio7.gdal.exportRoiLayers"
+                  label="Export ROIs as Vector Layers..."
+                  style="push">
+            </command>
+            <command
+                  commandId="com.eco.bio7.gdal.toWorldWind"
+                  label="Show Image and ROIs in WorldWind..."
+                  style="push">
+            </command>
+            <separator
+                  name="com.eco.bio7.gdal.popup.scripts"
+                  visible="true">
+            </separator>
+            <command
+                  commandId="com.eco.bio7.gdal.toR"
+                  label="Transfer Image and ROIs to R"
+                  style="push">
+            </command>
+            <command
+                  commandId="com.eco.bio7.gdal.toPython"
+                  label="Transfer Image and ROIs to Python"
+                  style="push">
+            </command>
+            <command
+                  commandId="com.eco.bio7.gdal.rasterFromScript"
+                  label="Georeferenced Raster from R or Python..."
+                  style="push">
+            </command>
+            <command
+                  commandId="com.eco.bio7.gdal.vectorsFromScript"
+                  label="Vector Layers from R or Python as ROIs..."
+                  style="push">
             </command>
             <visibleWhen
                   checkEnabled="false">

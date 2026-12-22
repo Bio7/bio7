@@ -4,6 +4,7 @@ Bundle-Name: Embedded R (Foreign Function and Memory API)
 Bundle-SymbolicName: com.eco.bio7.rffm
 Bundle-Version: 1.0.0.qualifier
 Bundle-Vendor: Bio7
+Bundle-License: EPL-2.0 OR GPL-2.0-or-later
 Bundle-RequiredExecutionEnvironment: JavaSE-25
 Automatic-Module-Name: com.eco.bio7.rffm
 Export-Package: com.eco.bio7.rffm,

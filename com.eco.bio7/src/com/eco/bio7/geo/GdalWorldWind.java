@@ -47,6 +47,11 @@ import gov.nasa.worldwind.render.SurfaceImage;
 import gov.nasa.worldwind.render.SurfacePolygon;
 import gov.nasa.worldwind.render.SurfacePolyline;
 
+import ij.ImagePlus;
+import ij.gui.Roi;
+import ij.process.ColorProcessor;
+import ij.process.ImageProcessor;
+
 /**
  * GDAL and WorldWind: rasters of all formats of GDAL as image layers
  * (reprojected to WGS84 by GDAL, the area outside of the data transparent),
@@ -142,10 +147,15 @@ public final class GdalWorldWind {
 
 	/** Adds a raster as layer to WorldWind and moves the view to it (not in the UI thread). */
 	public static void addRaster(Path file) {
+		addRaster(file, file.getFileName().toString());
+	}
+
+	/** As {@link #addRaster(Path)} with the name of the layer. */
+	public static void addRaster(Path file, String name) {
 		Raster r = raster(file);
 		SurfaceImage si = new SurfaceImage(r.image(), r.sector());
 		RenderableLayer layer = new RenderableLayer();
-		layer.setName(file.getFileName().toString());
+		layer.setName(name);
 		layer.setPickEnabled(false);
 		layer.addRenderable(si);
 		add(layer, si, r.sector());
@@ -158,8 +168,17 @@ public final class GdalWorldWind {
 	 * @return the number of features shown
 	 */
 	public static int addVector(Path file) {
+		return addVector(file, file.getFileName().toString());
+	}
+
+	/**
+	 * As {@link #addVector(Path)} with the name of the layer. Features with the
+	 * attributes stroke and fill ("#rrggbb", e.g. ROIs exported by Bio7) keep their
+	 * colors.
+	 */
+	public static int addVector(Path file, String name) {
 		RenderableLayer layer = new RenderableLayer();
-		layer.setName(file.getFileName().toString());
+		layer.setName(name);
 		BasicShapeAttributes attrs = new BasicShapeAttributes();
 		attrs.setOutlineMaterial(new Material(new java.awt.Color(255, 200, 0)));
 		attrs.setInteriorMaterial(new Material(new java.awt.Color(255, 200, 0)));
@@ -169,6 +188,7 @@ public final class GdalWorldWind {
 		pointAttrs.setScale(0.6);
 		pointAttrs.setLabelScale(0.8);
 		double[] extent = { Double.MAX_VALUE, Double.MAX_VALUE, -Double.MAX_VALUE, -Double.MAX_VALUE };
+		java.util.Map<String, BasicShapeAttributes> colored = new java.util.HashMap<String, BasicShapeAttributes>();
 		int count = 0;
 		try (GdalDataset ds = Gdal.open(file.toString()); SpatialReference wgs84 = SpatialReference.fromEpsg(4326)) {
 			if (ds.layerCount() == 0) {
@@ -185,7 +205,7 @@ public final class GdalWorldWind {
 						if (g == null) {
 							continue;
 						}
-						if (addGeometry(layer, g, ct, attrs, pointAttrs, label(f), extent)) {
+						if (addGeometry(layer, g, ct, attributes(f, attrs, colored), pointAttrs, label(f), extent)) {
 							count++;
 						}
 					}
@@ -271,6 +291,134 @@ public final class GdalWorldWind {
 		e[1] = Math.min(e[1], p.getLatitude().degrees);
 		e[2] = Math.max(e[2], p.getLongitude().degrees);
 		e[3] = Math.max(e[3], p.getLatitude().degrees);
+	}
+
+	/* The attributes with the colors of the feature (stroke, fill), else the default */
+	private static BasicShapeAttributes attributes(Feature f, BasicShapeAttributes def, java.util.Map<String, BasicShapeAttributes> cache) {
+		Object st = f.attributes().get("stroke"), fi = f.attributes().get("fill");
+		String stroke = st instanceof String s1 && s1.matches("#[0-9a-fA-F]{6}") ? s1 : null;
+		String fill = fi instanceof String s2 && s2.matches("#[0-9a-fA-F]{6}") ? s2 : null;
+		if (stroke == null && fill == null) {
+			return def;
+		}
+		return cache.computeIfAbsent(stroke + fill, k -> {
+			BasicShapeAttributes a = new BasicShapeAttributes(def);
+			java.awt.Color line = stroke != null ? java.awt.Color.decode(stroke) : java.awt.Color.decode(fill);
+			a.setOutlineMaterial(new Material(line));
+			a.setInteriorMaterial(new Material(fill != null ? java.awt.Color.decode(fill) : line));
+			/* Filled ROIs filled, else only a light interior */
+			a.setInteriorOpacity(fill != null ? 0.6 : 0.2);
+			return a;
+		});
+	}
+
+	/**
+	 * Adds the current slice of an image to WorldWind as it is displayed (the
+	 * color table and the display range; NaN and no data transparent),
+	 * reprojected to WGS84 (not in the UI thread).
+	 */
+	public static void addImage(ImagePlus imp) throws java.io.IOException {
+		Path file = imageFile(imp);
+		addRaster(file, imp.getTitle() + (imp.getStackSize() > 1 ? " (slice " + imp.getCurrentSlice() + ")" : ""));
+	}
+
+	/* The current slice as displayed: a temporary RGBA GeoTIFF */
+	static Path imageFile(ImagePlus imp) throws java.io.IOException {
+		double[] gt = GdalExport.geoTransform(imp);
+		if (gt == null) {
+			throw new GdalException(imp.getTitle() + " is not georeferenced");
+		}
+		ImageProcessor ip = imp.getProcessor();
+		int w = ip.getWidth(), h = ip.getHeight(), n = w * h;
+		byte[][] bands = new byte[4][n];
+		Object ndp = imp.getProperty(GdalImageJ.NODATA);
+		double nd = Double.NaN;
+		if (ndp != null) {
+			try {
+				nd = Double.parseDouble(ndp.toString());
+			} catch (NumberFormatException e) {
+				/* None */
+			}
+		}
+		if (ip instanceof ColorProcessor cp) {
+			int[] px = (int[]) cp.getPixels();
+			for (int i = 0; i < n; i++) {
+				bands[0][i] = (byte) (px[i] >> 16);
+				bands[1][i] = (byte) (px[i] >> 8);
+				bands[2][i] = (byte) px[i];
+				bands[3][i] = (byte) 255;
+			}
+		} else {
+			/* The display range and the color table of ImageJ */
+			byte[] idx = (byte[]) ip.convertToByte(true).getPixels();
+			java.awt.image.IndexColorModel cm = ip.getLut().getColorModel();
+			for (int i = 0; i < n; i++) {
+				int k = idx[i] & 0xff;
+				float v = ip.getf(i);
+				boolean empty = Float.isNaN(v) || !Double.isNaN(nd) && v == (float) nd;
+				bands[0][i] = (byte) cm.getRed(k);
+				bands[1][i] = (byte) cm.getGreen(k);
+				bands[2][i] = (byte) cm.getBlue(k);
+				bands[3][i] = (byte) (empty ? 0 : 255);
+			}
+		}
+		java.nio.file.Path dir = java.nio.file.Files.createTempDirectory("bio7-worldwind");
+		dir.toFile().deleteOnExit();
+		Path file = dir.resolve(GdalExport.layerName(imp.getShortTitle()) + ".tif");
+		String wkt = GdalExport.projection(imp);
+		try (GdalDataset ds = Gdal.create(file.toString(), "GTiff", w, h, 4, GdalDataType.BYTE, "COMPRESS=DEFLATE", "PHOTOMETRIC=RGB", "ALPHA=YES")) {
+			ds.setGeoTransform(gt);
+			if (wkt != null) {
+				ds.setProjection(wkt);
+			}
+			for (int k = 0; k < 4; k++) {
+				ds.band(k + 1).write(bands[k]);
+			}
+		}
+		file.toFile().deleteOnExit();
+		return file;
+	}
+
+	/**
+	 * Adds ROIs of a georeferenced image as a layer to WorldWind (their colors;
+	 * transformed to WGS84; not in the UI thread).
+	 *
+	 * @return the number of features
+	 */
+	public static int addRois(ImagePlus imp, Roi[] rois, String name) throws java.io.IOException {
+		java.nio.file.Path dir = java.nio.file.Files.createTempDirectory("bio7-worldwind");
+		Path file = dir.resolve("rois.gpkg");
+		GdalExport.export(imp, rois, file, GdalExport.Format.GEOPACKAGE, false, false, false);
+		try {
+			return addVector(file, name);
+		} finally {
+			file.toFile().delete();
+			dir.toFile().delete();
+		}
+	}
+
+	/** Adds the image overlays (ImageRoi) of the ROIs as raster layers to WorldWind. */
+	public static int addOverlays(ImagePlus imp, Roi[] rois) throws java.io.IOException {
+		java.util.List<Roi> images = new java.util.ArrayList<Roi>();
+		for (Roi r : rois) {
+			if (r instanceof ij.gui.ImageRoi) {
+				images.add(r);
+			}
+		}
+		if (images.isEmpty()) {
+			return 0;
+		}
+		java.nio.file.Path dir = java.nio.file.Files.createTempDirectory("bio7-worldwind");
+		dir.toFile().deleteOnExit();
+		GdalExport.Result r = GdalExport.export(imp, images.toArray(new Roi[0]), dir.resolve("overlays"), GdalExport.Format.SHAPEFILE, true, false, true);
+		for (int i = 0; i < r.files().size(); i++) {
+			Path f = r.files().get(i);
+			if (f.toString().endsWith(".tif")) {
+				f.toFile().deleteOnExit();
+				addRaster(f, i < r.rasterLayers().size() ? r.rasterLayers().get(i) : f.getFileName().toString());
+			}
+		}
+		return images.size();
 	}
 
 	private static String label(Feature f) {

@@ -1,0 +1,460 @@
+/*******************************************************************************
+ * Copyright (c) 2007-2026 M. Austenfeld
+ * All rights reserved. This program and the accompanying materials
+ * are made available under the terms of the Eclipse Public License v1.0
+ * which accompanies this distribution, and is available at
+ * http://www.eclipse.org/legal/epl-v10.html
+ *
+ * Contributors:
+ *     M. Austenfeld
+ *******************************************************************************/
+package com.eco.bio7.collection;
+
+import java.util.ArrayList;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Set;
+
+import org.eclipse.jface.action.Action;
+import org.eclipse.jface.action.IToolBarManager;
+import org.eclipse.jface.preference.IPreferenceStore;
+import org.eclipse.swt.SWT;
+import org.eclipse.swt.graphics.Point;
+import org.eclipse.swt.graphics.Rectangle;
+import org.eclipse.swt.widgets.Composite;
+import org.eclipse.swt.widgets.Control;
+import org.eclipse.swt.widgets.Display;
+import org.eclipse.swt.widgets.Event;
+import org.eclipse.swt.widgets.Layout;
+import org.eclipse.swt.widgets.Listener;
+import org.eclipse.swt.widgets.Shell;
+import org.eclipse.ui.IEditorReference;
+import org.eclipse.ui.IPartListener2;
+import org.eclipse.ui.IWorkbenchPage;
+import org.eclipse.ui.IWorkbenchPartReference;
+import org.eclipse.ui.PlatformUI;
+
+import com.eco.bio7.Bio7Plugin;
+
+import ij.Executer;
+
+/**
+ * Docks the windows of SWTImageJ plugins into Bio7 custom views, without changes
+ * to the plugins. Docked are the LLM Assistant (recognized by the title of its
+ * chat window) and every plugin window which marks itself with
+ * {@code shell.setData("swtimagej.dockable", "<name of the view>")} (optionally
+ * {@code "swtimagej.dockable.command"}: the menu command which opens the window).
+ * The preferences (Preferences ImageJ > Plugin Windows) decide for each plugin
+ * whether its window is shown in a view or as a window.
+ * <p>
+ * When the shell of a plugin is opened (it is transparent until then), its
+ * controls are moved into a custom view and the (empty) shell is hidden. The
+ * plugin still uses the hidden shell, e.g., for its dialogs, which are centered
+ * on the view. Closing the view closes the plugin window. The tool bar of the
+ * view can open the plugin again as a window.
+ */
+public final class PluginDocking {
+
+	/** The data key of a dockable plugin window: the name of the view. */
+	public static final String DOCKABLE = "swtimagej.dockable";
+	/** The data key of the menu command which opens the window (it shows the view again). */
+	public static final String DOCKABLE_COMMAND = "swtimagej.dockable.command";
+
+	/** The name of the LLM Assistant (the view and the preference). */
+	public static final String LLM_ASSISTANT = "LLM Assistant";
+
+	/* The preferences: "PLUGIN_WINDOW_VIEW_" + name (true: in a view), the names of the plugins seen */
+	private static final String PREF_VIEW = "PLUGIN_WINDOW_VIEW_";
+	private static final String PREF_KNOWN = "PLUGIN_WINDOWS_KNOWN";
+
+	/* The title of the chat shell of the plugin is "LLM Assistant <version> - SWTImageJ" (not the dialogs "LLM Assistant - ...")! */
+	private static final String LLM_TITLE_START = "LLM Assistant ";
+	private static final String LLM_TITLE_END = " - SWTImageJ";
+	private static final String LLM_COMMAND = "Chat...";
+
+	private static final String DOCKED = "com.eco.bio7.plugin.docked";
+	private static final String UNDOCKED = "com.eco.bio7.plugin.undocked";
+
+	private static boolean installed;
+
+	/* The docked plugin windows (UI thread) and their commands (read by the command listener) */
+	private static final List<Docked> docked = new ArrayList<Docked>();
+	private static final Set<String> commands = java.util.concurrent.ConcurrentHashMap.newKeySet();
+
+	/* A docked window: the hidden shell of the plugin and the composite of the view */
+	private static final class Docked {
+		final String name;
+		final String command;
+		final boolean llm;
+		Shell shell;
+		Composite content;
+		Listener closePlugin;
+
+		Docked(String name, String command, boolean llm) {
+			this.name = name;
+			this.command = command;
+			this.llm = llm;
+		}
+	}
+
+	private PluginDocking() {
+	}
+
+	/** Installs the docking (in the UI thread, once). */
+	public static void install(Display display) {
+		if (installed) {
+			return;
+		}
+		installed = true;
+		/*
+		 * Show is sent before the shell of the plugin is displayed. The controls are
+		 * moved into the view at once (before the shell is displayed, also on slow
+		 * machines), the shell is transparent and (where the transparency is not
+		 * supported, e.g., X11 without a compositor) outside of the screens. The empty
+		 * shell is hidden later (it cannot be hidden while it is shown)!
+		 */
+		display.addFilter(SWT.Show, com.eco.bio7.util.SafeEvents.guard("PluginDocking", e -> {
+			if (!(e.widget instanceof Shell)) {
+				return;
+			}
+			Shell s = (Shell) e.widget;
+			if (s.isDisposed() || s.getParent() != null || s.getData(DOCKED) != null || s.getData(UNDOCKED) != null) {
+				return;
+			}
+			Docked d = dockable(s);
+			if (d == null) {
+				return;
+			}
+			remember(d.name);
+			if (!isShownInView(d.name)) {
+				s.setData(UNDOCKED, Boolean.TRUE);
+				return;
+			}
+			s.setData(DOCKED, Boolean.TRUE);
+			s.setAlpha(0);
+			Composite parent = moveControls(s, d);
+			if (parent != null) {
+				if (!"cocoa".equals(SWT.getPlatform())) {
+					/* macOS moves windows back onto the screen (the transparency works there) */
+					Rectangle screens = display.getBounds();
+					s.setBounds(screens.x + screens.width + 500, screens.y + screens.height + 500, 1, 1);
+				}
+				display.asyncExec(() -> dock(s, parent, d));
+			}
+		}));
+		/* The command of an open (docked) plugin window shows its view! */
+		try {
+			Executer.addCommandListener(command -> {
+				if (command == null || !commands.contains(command)) {
+					return command;
+				}
+				display.asyncExec(() -> {
+					for (Docked d : new ArrayList<Docked>(docked)) {
+						if (command.equals(d.command) && d.shell != null && !d.shell.isDisposed()) {
+							showView(d);
+						}
+					}
+				});
+				return command;
+			});
+		} catch (RuntimeException | LinkageError e) {
+			/* Without ImageJ the view is not shown again by the command! */
+		}
+	}
+
+	/* The docking of the shell, or null if it is not the window of a dockable plugin */
+	private static Docked dockable(Shell s) {
+		Object name = s.getData(DOCKABLE);
+		if (name instanceof String && !((String) name).isBlank()) {
+			Object command = s.getData(DOCKABLE_COMMAND);
+			return new Docked((String) name, command instanceof String ? (String) command : null, false);
+		}
+		String title = s.getText();
+		if (title.startsWith(LLM_TITLE_START) && title.endsWith(LLM_TITLE_END)) {
+			return new Docked(LLM_ASSISTANT, LLM_COMMAND, true);
+		}
+		return null;
+	}
+
+	/* ---------------------------------------------------------------- preferences */
+
+	private static IPreferenceStore store() {
+		return Bio7Plugin.getDefault().getPreferenceStore();
+	}
+
+	/** True if the window of the plugin is shown in a view (the default), false: as a window. */
+	public static boolean isShownInView(String name) {
+		String key = PREF_VIEW + name;
+		IPreferenceStore store = store();
+		return !store.contains(key) || store.getBoolean(key);
+	}
+
+	/** Shows the window of the plugin in a view (true) or as a window (from the next opening). */
+	public static void setShownInView(String name, boolean view) {
+		store().setValue(PREF_VIEW + name, view);
+	}
+
+	/** The plugins with a dockable window which have been opened (the LLM Assistant always). */
+	public static List<String> knownPlugins() {
+		Set<String> names = new LinkedHashSet<String>();
+		names.add(LLM_ASSISTANT);
+		for (String n : store().getString(PREF_KNOWN).split("\n")) {
+			if (!n.isBlank()) {
+				names.add(n);
+			}
+		}
+		return new ArrayList<String>(names);
+	}
+
+	private static void remember(String name) {
+		List<String> names = knownPlugins();
+		if (!names.contains(name)) {
+			names.add(name);
+			names.remove(LLM_ASSISTANT);
+			store().setValue(PREF_KNOWN, String.join("\n", names));
+		}
+	}
+
+	/* ---------------------------------------------------------------- docking */
+
+	/*
+	 * Moves the controls of the shell into a custom view (in the Show event of the
+	 * shell, before it is displayed). Returns the composite of the view or null if
+	 * the plugin stays a window!
+	 */
+	private static Composite moveControls(Shell s, Docked d) {
+		Control[] children = s.getChildren();
+		/* One view for each plugin (a second window of the plugin stays a window) */
+		boolean movable = true;
+		for (Docked other : docked) {
+			movable &= !other.name.equals(d.name);
+		}
+		for (Control c : children) {
+			/* The platform cannot move the controls, the plugin stays a window! */
+			movable &= c.isReparentable();
+		}
+		Composite parent = movable ? new CustomView().getComposite(d.name, s.getImage()) : null;
+		if (parent == null) {
+			s.setData(UNDOCKED, Boolean.TRUE);
+			s.setData(DOCKED, null);
+			s.setAlpha(255);
+			return null;
+		}
+		Layout layout = s.getLayout();
+		parent.setLayout(layout);
+		s.setLayout(null);
+		for (Control c : children) {
+			c.setParent(parent);
+		}
+		parent.layout(true, true);
+		return parent;
+	}
+
+	/* Hides the empty shell and connects the view with the shell of the plugin! */
+	private static void dock(Shell s, Composite parent, Docked d) {
+		if (s.isDisposed() || parent.isDisposed()) {
+			return;
+		}
+		Control[] children = parent.getChildren();
+		s.setVisible(false);
+		d.shell = s;
+		d.content = parent;
+		docked.add(d);
+		if (d.command != null) {
+			commands.add(d.command);
+		}
+
+		Listener sync = e -> syncBounds(d);
+		parent.addListener(SWT.Resize, sync);
+		parent.addListener(SWT.Move, sync);
+		syncBounds(d);
+		if (d.llm) {
+			addEditorListeners(parent, d);
+		}
+		/* Closing the view closes the plugin window! */
+		d.closePlugin = e -> {
+			Shell shell = d.shell;
+			forget(d);
+			if (shell != null && !shell.isDisposed()) {
+				shell.dispose();
+			}
+		};
+		parent.addListener(SWT.Dispose, d.closePlugin);
+		/* The window is closed by the plugin (shell disposed)! */
+		s.addListener(SWT.Dispose, e -> {
+			if (d.content == parent) {
+				forget(d);
+				parent.removeListener(SWT.Dispose, d.closePlugin);
+				if (!parent.isDisposed()) {
+					closeView(parent);
+				}
+			}
+		});
+		addUndockAction(parent, d);
+		/* The first control which takes it gets the focus (e.g. the input field of the assistant)! */
+		for (Control c : children) {
+			if (c.setFocus()) {
+				break;
+			}
+		}
+	}
+
+	private static void forget(Docked d) {
+		d.shell = null;
+		d.content = null;
+		docked.remove(d);
+	}
+
+	/*
+	 * The LLM Assistant updates its editor list (and the "Auto" target) when its
+	 * shell is activated, but the hidden shell is never activated. The shell is
+	 * notified when the view gets the focus and when editors are opened, closed or
+	 * activated in the workbench!
+	 */
+	private static void addEditorListeners(Composite parent, Docked d) {
+		parent.addListener(SWT.Activate, com.eco.bio7.util.SafeEvents.guard("PluginDocking activation", e -> notifyActivated(d)));
+		IWorkbenchPage page = viewPage(parent);
+		if (page == null) {
+			return;
+		}
+		IPartListener2 editorListener = new IPartListener2() {
+			@Override
+			public void partActivated(IWorkbenchPartReference ref) {
+				notifyActivated(d);
+			}
+
+			@Override
+			public void partOpened(IWorkbenchPartReference ref) {
+				if (ref instanceof IEditorReference) {
+					notifyActivated(d);
+				}
+			}
+
+			@Override
+			public void partClosed(IWorkbenchPartReference ref) {
+				if (ref instanceof IEditorReference) {
+					notifyActivated(d);
+				}
+			}
+
+			@Override
+			public void partInputChanged(IWorkbenchPartReference ref) {
+				if (ref instanceof IEditorReference) {
+					notifyActivated(d);
+				}
+			}
+		};
+		page.addPartListener(editorListener);
+		parent.addListener(SWT.Dispose, e -> page.removePartListener(editorListener));
+	}
+
+	/* Lets the plugin refresh its editor list (later, so that the workbench has finished the part change)! */
+	private static void notifyActivated(Docked d) {
+		Shell s = d.shell;
+		if (s == null || s.isDisposed()) {
+			return;
+		}
+		s.getDisplay().asyncExec(() -> {
+			if (!s.isDisposed() && s == d.shell) {
+				/*
+				 * Only the Activate listeners of the shell are called. notifyListeners would
+				 * also run the Activate filters of the display: the workbench would then take
+				 * the hidden shell as the active (dialog) shell and disable the key bindings
+				 * of the editors!
+				 */
+				Event event = new Event();
+				event.type = SWT.Activate;
+				event.display = s.getDisplay();
+				event.widget = s;
+				event.time = (int) System.currentTimeMillis();
+				for (Listener listener : s.getListeners(SWT.Activate)) {
+					listener.handleEvent(event);
+				}
+			}
+		});
+	}
+
+	private static IWorkbenchPage viewPage(Composite parent) {
+		Object view = parent.getData(CustomViewFullscreen.VIEW_KEY);
+		return view instanceof CustomView ? ((CustomView) view).getSite().getPage() : null;
+	}
+
+	/* The hidden shell has the bounds of the view, so that dialogs of the plugin are centered on the view! */
+	private static void syncBounds(Docked d) {
+		Shell shell = d.shell;
+		Composite content = d.content;
+		if (shell == null || shell.isDisposed() || content == null || content.isDisposed()) {
+			return;
+		}
+		Rectangle r = content.getClientArea();
+		Point p = content.toDisplay(r.x, r.y);
+		shell.setBounds(p.x, p.y, Math.max(1, r.width), Math.max(1, r.height));
+	}
+
+	/* A tool bar action of the view which opens the plugin again as a window! */
+	private static void addUndockAction(Composite parent, Docked d) {
+		Object view = parent.getData(CustomViewFullscreen.VIEW_KEY);
+		if (!(view instanceof CustomView)) {
+			return;
+		}
+		CustomView customView = (CustomView) view;
+		IToolBarManager tbm = customView.getViewSite().getActionBars().getToolBarManager();
+		Action undock = new Action("Open as Window") {
+			@Override
+			public void run() {
+				undock(parent, d);
+			}
+		};
+		undock.setToolTipText("Open " + d.name + " in a separate window (Preferences ImageJ > Plugin Windows: always as a window)");
+		undock.setImageDescriptor(Bio7Plugin.getImageDescriptor("/icons/views/openwindow.svg"));
+		tbm.add(undock);
+		customView.getViewSite().getActionBars().updateActionBars();
+	}
+
+	/* Moves the controls back into the shell of the plugin and closes the view! */
+	private static void undock(Composite parent, Docked d) {
+		Shell s = d.shell;
+		if (s == null || s.isDisposed() || parent.isDisposed()) {
+			return;
+		}
+		parent.removeListener(SWT.Dispose, d.closePlugin);
+		forget(d);
+		s.setData(UNDOCKED, Boolean.TRUE);
+		s.setData(DOCKED, null);
+		s.setLayout(parent.getLayout());
+		for (Control c : parent.getChildren()) {
+			c.setParent(s);
+		}
+		Rectangle b = s.getBounds();
+		s.setBounds(b.x, b.y, Math.max(b.width, 500), Math.max(b.height, 400));
+		s.layout(true, true);
+		s.setAlpha(255);
+		s.setVisible(true);
+		s.forceActive();
+		closeView(parent);
+	}
+
+	/* Brings the view of the docked plugin to front! */
+	private static void showView(Docked d) {
+		Composite content = d.content;
+		if (content == null || content.isDisposed()) {
+			return;
+		}
+		Object view = content.getData(CustomViewFullscreen.VIEW_KEY);
+		if (view instanceof CustomView) {
+			IWorkbenchPage page = ((CustomView) view).getSite().getPage();
+			page.activate((CustomView) view);
+		}
+	}
+
+	private static void closeView(Composite parent) {
+		Object view = parent.getData(CustomViewFullscreen.VIEW_KEY);
+		if (view instanceof CustomView && PlatformUI.isWorkbenchRunning()) {
+			CustomView customView = (CustomView) view;
+			IWorkbenchPage page = customView.getSite().getPage();
+			if (page != null) {
+				page.hideView(customView);
+			}
+		}
+	}
+}

@@ -35,7 +35,6 @@ Bundle-RequiredExecutionEnvironment: JavaSE-25
 Bundle-ClassPath: bin/,
  commons-io-1.4.jar
 Export-Package: com.eco.bio7.ImageJPluginActions,
- com.eco.bio7.image.ui,
- com.eco.bio7.image.thumbs
+ com.eco.bio7.image.ui
 Bundle-ActivationPolicy: lazy
 

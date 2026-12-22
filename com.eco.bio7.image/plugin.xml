@@ -11,12 +11,6 @@
             id="com.eco.bio7.imagej"
             name="ImageJ-Canvas"/>
       <view
-            category="com.eco.bio7.image.plugin.extra"
-            class="com.eco.bio7.image.thumbs.ThumbnailsView"
-            icon="pics/thumbnails.svg"
-            id="com.eco.bio7.thumbnails"
-            name="Thumbnails"/>
-      <view
             allowMultiple="true"
             category="com.eco.bio7.image.plugin"
             class="com.eco.bio7.image.ui.IJtoolbar"
@@ -80,9 +74,9 @@
                class="com.eco.bio7.image.popup.action.OpenImageThumbnailView"
                icon="pics/thumbnails.svg"
                id="com.eco.bio7.image.open.thumbnail.view"
-               label="Open in Thumbnail view"
+               label="Open in Thumbnail Viewer"
                menubarPath="additions.path"
-               tooltip="Open image directory in Thumbnail View">
+               tooltip="Show the images of the folder in the Thumbnail Viewer plugin">
          </action>
       </objectContribution>
       <objectContribution
@@ -93,9 +87,9 @@
                class="com.eco.bio7.image.popup.action.OpenImageThumbnailView"
                icon="pics/thumbnails.svg"
                id="com.eco.bio7.image.open.thumbnail.view"
-               label="Open in Thumbnail view"
+               label="Open in Thumbnail Viewer"
                menubarPath="additions.path"
-               tooltip="Open image directory in Thumbnail View">
+               tooltip="Show the images of the project in the Thumbnail Viewer plugin">
          </action>
       </objectContribution>
    </extension>

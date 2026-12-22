@@ -1,1 +1,1 @@
-The default folder for the bundled R packages (Windows only).
+An optional folder for R packages of an R installation in the folder above (Windows only). Bio7 does not include R or R packages.

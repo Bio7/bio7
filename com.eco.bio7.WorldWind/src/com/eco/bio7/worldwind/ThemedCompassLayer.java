@@ -94,6 +94,22 @@ public class ThemedCompassLayer extends CompassLayer {
 		return k.toString();
 	}
 
+	/**
+	 * The key of the current colors of the compass (changes when the theme
+	 * changes), e.g. to cache {@link #currentImage()}.
+	 */
+	public static String currentKey() {
+		return state.key();
+	}
+
+	/**
+	 * The compass with the current colors of the theme (256 x 256 pixels, north
+	 * up, transparent outside), e.g. as north arrow outside of WorldWind.
+	 */
+	public static BufferedImage currentImage() {
+		return draw(state.colors());
+	}
+
 	/* The key of the texture with the colors (a new texture for other colors) */
 	@Override
 	public String getIconFilePath() {

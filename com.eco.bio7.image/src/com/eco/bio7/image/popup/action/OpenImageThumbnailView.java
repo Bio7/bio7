@@ -10,8 +10,6 @@ import org.eclipse.jface.viewers.IStructuredSelection;
 import org.eclipse.ui.IObjectActionDelegate;
 import org.eclipse.ui.IWorkbenchPart;
 import org.eclipse.ui.PlatformUI;
-import com.eco.bio7.image.ui.Util;
-import com.eco.bio7.image.thumbs.ThumbnailAction;
 
 public class OpenImageThumbnailView extends Action implements IObjectActionDelegate {
 
@@ -53,14 +51,26 @@ public class OpenImageThumbnailView extends Action implements IObjectActionDeleg
 
 				String cleanedPath = loc.replace("\\", "/");
 				
-				Util.openView("com.eco.bio7.thumbnails");
-				
-				ThumbnailAction thumbAction=new ThumbnailAction();
-				thumbAction.loadDirectoryJob(cleanedPath);
+				openInThumbnailViewer(cleanedPath);
 
 			}
 		}
 
+	}
+
+	/*
+	 * Shows the folder in the Thumbnail Viewer plugin of SWTImageJ (a view, see
+	 * Preferences ImageJ > Plugin Windows)!
+	 */
+	private static void openInThumbnailViewer(String folder) {
+		try {
+			ij.IJ.getClassLoader().loadClass("ijthumbs.Thumbnail_Viewer");
+		} catch (ClassNotFoundException | RuntimeException | LinkageError e) {
+			org.eclipse.jface.dialogs.MessageDialog.openInformation(PlatformUI.getWorkbench().getActiveWorkbenchWindow().getShell(), "Thumbnail Viewer",
+					"The Thumbnail Viewer plugin is not installed.\n\nInstall it with Plugins > Plugin Manager, or copy Thumbnail_Viewer.jar into the plugins folder of ImageJ.");
+			return;
+		}
+		ij.IJ.runPlugIn("ijthumbs.Thumbnail_Viewer", folder);
 	}
 
 	public void selectionChanged(IAction action, ISelection selection) {

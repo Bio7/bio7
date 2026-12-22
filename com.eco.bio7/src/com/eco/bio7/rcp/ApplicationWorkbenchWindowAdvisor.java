@@ -1395,6 +1395,9 @@ public class ApplicationWorkbenchWindowAdvisor extends WorkbenchWindowAdvisor {
 		com.eco.bio7.util.FullscreenMonitors.keepHighestZoom(mainShell.getDisplay());
 		/* A click into an editor or view activates it, also when the embedded browser had the focus */
 		BrowserFocusFix.install(mainShell.getDisplay());
+		/* GDAL as a reader of the thumbnail view (GeoTIFFs and the rasters of GDAL) */
+		/* GDAL previews and opens georeferenced images in the thumbnail viewer plugin! */
+		com.eco.bio7.geo.GdalThumbnailReader.register();
 		/* No context help with F1 (the help is the Bio7 manual of the Help menu) */
 		mainShell.getDisplay().addFilter(org.eclipse.swt.SWT.Help, e -> e.type = org.eclipse.swt.SWT.None);
 
@@ -1407,8 +1410,8 @@ public class ApplicationWorkbenchWindowAdvisor extends WorkbenchWindowAdvisor {
 		// *************************************************
 		/* Set the Bio7-Toobar menu in the ImageJ plugin! */
 		ImageJWindowAction.setBio7RCP(true);
-		/* The window of the LLM Assistant plugin is docked into a custom view! */
-		com.eco.bio7.collection.AssistantDocking.install(getWindowConfigurer().getWindow().getShell().getDisplay());
+		/* The windows of the LLM Assistant and of dockable plugins (e.g. the thumbnails) are docked into custom views! */
+		com.eco.bio7.collection.PluginDocking.install(getWindowConfigurer().getWindow().getShell().getDisplay());
 		/* The ROI Manager is docked into a custom view (option of the Bio7 ImageJ preferences)! */
 		com.eco.bio7.collection.RoiManagerDocking.install(getWindowConfigurer().getWindow().getShell().getDisplay());
 		/* A view tool bar wrapped below the tabs gets the background of the tab folder! */

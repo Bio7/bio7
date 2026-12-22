@@ -1,1 +1,1 @@
-The folder for the bundled R binary (Windows only).
+An optional folder for an R installation (Windows only). Bio7 does not include R: it uses the R installation of the computer (see Preferences > R). An R copied into this folder is used if no other R is set.

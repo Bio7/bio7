@@ -14,6 +14,7 @@ package com.eco.bio7.geo;
 
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Map;
 import java.util.Locale;
 
 import com.eco.bio7.gdal.CoordinateTransform;
@@ -91,6 +92,44 @@ public final class GdalImageJ {
 			georeference(imp, ds, (double) w / bw, (double) h / bh);
 			imp.setProperty(SOURCE, file.toString());
 			imp.setProperty("Info", ds.info() + (factor > 1 ? "\nRead as overview: " + bw + " x " + bh + " of " + w + " x " + h + " pixels\n" : ""));
+			return imp;
+		}
+	}
+
+	/**
+	 * A small image of a raster (not shown, e.g. a thumbnail): the RGB bands or the
+	 * first band, read at most size pixels wide and high (GDAL uses the overviews of
+	 * the file). The property "Info" describes the raster.
+	 */
+	public static ImagePlus preview(Path file, int size) {
+		try (GdalDataset ds = Gdal.open(file.toString())) {
+			int bands = ds.bandCount();
+			if (bands == 0) {
+				throw new GdalException("The file has no raster (a vector file?): " + file);
+			}
+			int w = ds.width(), h = ds.height();
+			double factor = Math.max(1, (double) Math.max(w, h) / Math.max(1, size));
+			int bw = (int) Math.max(1, Math.round(w / factor)), bh = (int) Math.max(1, Math.round(h / factor));
+			String title = file.getFileName().toString();
+			ImagePlus imp;
+			if (isRgb(ds)) {
+				imp = new ImagePlus(title, rgb(ds, bw, bh));
+			} else {
+				GdalBand b = ds.band(1);
+				int[] table = b.dataType() == GdalDataType.BYTE ? b.colorTable() : null;
+				if (table != null) {
+					/* A palette: the colors of the reduced band */
+					ByteProcessor ip = new ByteProcessor(bw, bh, read(b, w, h, bw, bh));
+					ip.setLut(lut(table));
+					imp = new ImagePlus(title, ip);
+				} else {
+					imp = new ImagePlus(title, processor(b, w, h, bw, bh));
+				}
+			}
+			String srs = ds.projection();
+			imp.setProperty("Info", "GDAL driver: " + ds.driverName() + "\nSize: " + w + " x " + h + ", " + bands + (bands == 1 ? " band" : " bands")
+					+ "\nData type: " + ds.band(1).dataType() + "\nGeoreferenced: " + (ds.geoTransform() != null ? "yes" : "no")
+					+ (srs != null && !srs.isBlank() ? "" : " (no coordinate system)") + "\n");
 			return imp;
 		}
 	}
@@ -174,9 +213,24 @@ public final class GdalImageJ {
 		}
 		/* The geotransform of the (possibly resampled) image */
 		double[] g = { gt[0], gt[1] * sx, gt[2] * sy, gt[3], gt[4] * sx, gt[5] * sy };
+		georeference(imp, g, wkt, ds.bandCount() > 0 ? ds.band(1).noData() : null);
+	}
+
+	/**
+	 * Georeferences an image: the GDAL geotransform and the coordinate system (WKT,
+	 * may be null) as properties, the calibration in map units for a north-up
+	 * raster.
+	 *
+	 * @param nd the no data value (may be null)
+	 */
+	public static void georeference(ImagePlus imp, double[] g, String wkt, Double nd) {
+		if (g == null || g.length != 6) {
+			throw new IllegalArgumentException("A geotransform with 6 values is expected");
+		}
 		imp.setProperty(GEOTRANSFORM, join(g));
-		imp.setProperty(PROJECTION, wkt);
-		Double nd = ds.bandCount() > 0 ? ds.band(1).noData() : null;
+		if (wkt != null && !wkt.isBlank()) {
+			imp.setProperty(PROJECTION, wkt);
+		}
 		if (nd != null) {
 			imp.setProperty(NODATA, String.valueOf(nd));
 		}
@@ -210,7 +264,8 @@ public final class GdalImageJ {
 	/**
 	 * Writes an ImageJ image as GeoTIFF (compressed): 8 bit as Byte, 16 bit as
 	 * UInt16, 32 bit as Float32 (NaN as no data), RGB as 3 bands; a stack as bands.
-	 * The georeferencing of an image read with GDAL is written.
+	 * The georeferencing of an image read with GDAL (or of a calibration in map
+	 * units) is written.
 	 */
 	public static void exportGeoTiff(ImagePlus imp, Path file) {
 		int w = imp.getWidth(), h = imp.getHeight();
@@ -223,9 +278,10 @@ public final class GdalImageJ {
 		default -> GdalDataType.FLOAT32;
 		};
 		try (GdalDataset ds = Gdal.create(file.toString(), "GTiff", w, h, bands, type, "COMPRESS=DEFLATE", "BIGTIFF=IF_SAFER")) {
-			Object gt = imp.getProperty(GEOTRANSFORM);
-			if (gt instanceof String s && !s.isBlank()) {
-				ds.setGeoTransform(split(s));
+			/* The current georeferencing (the calibration follows a crop or a scaling) */
+			double[] gt = GdalExport.geoTransform(imp);
+			if (gt != null) {
+				ds.setGeoTransform(gt);
 			}
 			Object wkt = imp.getProperty(PROJECTION);
 			if (wkt instanceof String s && !s.isBlank()) {
@@ -260,41 +316,80 @@ public final class GdalImageJ {
 
 	/**
 	 * The features of a vector file as ROIs of the image (in the ROI Manager): the
-	 * coordinates are transformed into the coordinate system of the image (read
-	 * with GDAL) and into pixels. Points as point ROIs, lines as polylines,
-	 * polygons (with holes) as polygon or composite ROIs.
+	 * coordinates are transformed into the coordinate system of the image and into
+	 * pixels. Points as point ROIs, lines as polylines, polygons (with holes) as
+	 * polygon or composite ROIs. Each layer is a ROI group (named after the layer;
+	 * a group with this name is reused). Features written by
+	 * {@link GdalExport} keep their group, name, colors and position (the
+	 * attributes group, group_name, name, stroke, fill, c, z, t).
 	 *
 	 * @return the number of ROIs
 	 */
 	public static int addVectorRois(Path file, ImagePlus imp, RoiManager manager) {
-		Object gtp = imp.getProperty(GEOTRANSFORM);
-		if (!(gtp instanceof String gts) || gts.isBlank()) {
-			throw new GdalException("The image has no georeferencing of GDAL (open the raster with GDAL first)");
+		double[] gt = GdalExport.geoTransform(imp);
+		if (gt == null) {
+			throw new GdalException("The image is not georeferenced (open the raster with GDAL first)");
 		}
-		double[] gt = split(gts);
-		Object wkt = imp.getProperty(PROJECTION);
+		String wkt = GdalExport.projection(imp);
+		java.util.Set<Integer> used = new java.util.HashSet<Integer>();
+		for (Roi r : manager.getRoisAsArray()) {
+			used.add(r.getGroup());
+		}
 		int count = 0;
 		try (GdalDataset ds = Gdal.open(file.toString())) {
 			for (VectorLayer layer : ds.layers()) {
 				CoordinateTransform ct = null;
 				SpatialReference from = layer.spatialReference();
-				SpatialReference to = wkt instanceof String s && !s.isBlank() ? SpatialReference.fromWkt(s) : null;
+				SpatialReference to = wkt != null ? SpatialReference.fromWkt(wkt) : null;
 				try {
 					if (from != null && to != null) {
 						ct = from.transformTo(to);
 					}
-					List<Feature> features = layer.features();
-					for (Feature f : features) {
+					int layerGroup = -1;
+					for (Feature f : layer.features()) {
 						Geometry g = f.geometry();
 						if (g == null) {
 							continue;
 						}
 						Roi roi = roi(g, ct, gt);
-						if (roi != null) {
-							roi.setName(layer.name() + " " + f.fid() + label(f));
-							manager.addRoi(roi);
-							count++;
+						if (roi == null) {
+							continue;
 						}
+						Map<String, Object> at = f.attributes();
+						/* The group: of the export (attribute), else of the layer */
+						int group;
+						/* Only with group_name: a column group of other data is no ROI group */
+						Number exported = at.containsKey("group_name") && at.get("group") instanceof Number n ? n : null;
+						if (exported != null && exported.intValue() >= 0 && exported.intValue() <= Roi.MAX_ROI_GROUP) {
+							group = exported.intValue();
+							if (group > 0 && at.get("group_name") instanceof String gn && !gn.isBlank() && groupName(group) == null) {
+								Roi.setGroupName(group, gn);
+							}
+						} else {
+							if (layerGroup < 0) {
+								layerGroup = layerGroup(layer.name(), used);
+							}
+							group = layerGroup;
+						}
+						used.add(group);
+						if (group > 0) {
+							roi.setGroup(group);
+						}
+						String name = at.get("name") instanceof String n && !n.isBlank() ? n : layer.name() + " " + f.fid() + label(f);
+						roi.setName(name);
+						java.awt.Color stroke = color(at.get("stroke")), fill = color(at.get("fill"));
+						if (stroke != null) {
+							roi.setStrokeColor(stroke);
+						}
+						if (fill != null) {
+							roi.setFillColor(fill);
+						}
+						int c = number(at.get("c")), z = number(at.get("z")), t = number(at.get("t"));
+						if (c > 0 || z > 0 || t > 0) {
+							roi.setPosition(c, z, t);
+						}
+						manager.addRoi(roi);
+						count++;
 					}
 				} finally {
 					if (ct != null) {
@@ -312,6 +407,43 @@ public final class GdalImageJ {
 		return count;
 	}
 
+	/*
+	 * The group of a layer: the group with the name of the layer, else a free
+	 * group (not used by ROIs and without name) named after the layer
+	 */
+	private static int layerGroup(String layer, java.util.Set<Integer> used) {
+		String name = layer == null || layer.isBlank() ? "layer" : layer;
+		for (int g = 1; g <= 1024; g++) {
+			if (name.equals(groupName(g))) {
+				return g;
+			}
+		}
+		for (int g = 1; g <= Roi.MAX_ROI_GROUP; g++) {
+			if (!used.contains(g) && groupName(g) == null) {
+				Roi.setGroupName(g, name);
+				return g;
+			}
+		}
+		return 0;
+	}
+
+	private static String groupName(int group) {
+		String n = Roi.getGroupName(group);
+		return n == null || n.isBlank() ? null : n;
+	}
+
+	/* "#rrggbb" (of the export) as color, null otherwise */
+	private static java.awt.Color color(Object v) {
+		if (v instanceof String s && s.matches("#[0-9a-fA-F]{6}")) {
+			return new java.awt.Color(Integer.parseInt(s.substring(1), 16));
+		}
+		return null;
+	}
+
+	private static int number(Object v) {
+		return v instanceof Number n ? n.intValue() : 0;
+	}
+
 	private static String label(Feature f) {
 		for (Object v : f.attributes().values()) {
 			if (v instanceof String s && !s.isBlank()) {
@@ -321,7 +453,7 @@ public final class GdalImageJ {
 		return "";
 	}
 
-	private static Roi roi(Geometry g, CoordinateTransform ct, double[] gt) {
+	static Roi roi(Geometry g, CoordinateTransform ct, double[] gt) {
 		if ("COLLECTION".equals(g.type())) {
 			ShapeRoi all = null;
 			for (Geometry m : g.members()) {
@@ -347,48 +479,84 @@ public final class GdalImageJ {
 			return points;
 		}
 		case "LINESTRING": {
-			ShapeRoi all = null;
-			Roi single = null;
-			for (List<double[][]> part : g.parts()) {
-				Roi r = polygon(part.get(0), ct, gt, Roi.POLYLINE);
-				if (g.parts().size() == 1) {
-					single = r;
-				} else {
-					all = all == null ? new ShapeRoi(r) : all.or(new ShapeRoi(r));
-				}
+			if (g.parts().size() == 1) {
+				return polygon(g.parts().get(0).get(0), ct, gt, Roi.POLYLINE);
 			}
-			return single != null ? single : all;
+			/* The lines as subpaths of a shape (fast also for many parts) */
+			java.awt.geom.Path2D.Double path = new java.awt.geom.Path2D.Double();
+			for (List<double[][]> part : g.parts()) {
+				append(path, part.get(0), ct, gt, false);
+			}
+			return new ShapeRoi(path);
 		}
 		case "POLYGON": {
-			ShapeRoi all = null;
-			Roi single = null;
-			for (List<double[][]> part : g.parts()) {
-				Roi outer = polygon(part.get(0), ct, gt, Roi.POLYGON);
-				if (part.size() == 1 && g.parts().size() == 1) {
-					single = outer;
-					break;
-				}
-				ShapeRoi s = new ShapeRoi(outer);
-				for (int k = 1; k < part.size(); k++) {
-					s = s.not(new ShapeRoi(polygon(part.get(k), ct, gt, Roi.POLYGON)));
-				}
-				all = all == null ? s : all.or(s);
+			if (g.parts().size() == 1 && g.parts().get(0).size() == 1) {
+				return polygon(g.parts().get(0).get(0), ct, gt, Roi.POLYGON);
 			}
-			return single != null ? single : all;
+			/*
+			 * All rings in one shape with the even-odd rule: the holes are holes, the parts
+			 * do not overlap (valid polygons); no union of areas (slow for countries with
+			 * thousands of islands)
+			 */
+			java.awt.geom.Path2D.Double path = new java.awt.geom.Path2D.Double(java.awt.geom.Path2D.WIND_EVEN_ODD);
+			for (List<double[][]> part : g.parts()) {
+				for (double[][] ring : part) {
+					append(path, ring, ct, gt, true);
+				}
+			}
+			return new ShapeRoi(path);
 		}
 		default:
 			return null;
 		}
 	}
 
-	private static PolygonRoi polygon(double[][] path, CoordinateTransform ct, double[] gt, int type) {
-		float[] x = new float[path.length], y = new float[path.length];
-		for (int i = 0; i < path.length; i++) {
-			double[] p = pixel(path[i], ct, gt);
-			x[i] = (float) p[0];
-			y[i] = (float) p[1];
+	private static void append(java.awt.geom.Path2D path, double[][] ring, CoordinateTransform ct, double[] gt, boolean close) {
+		float[][] p = pixels(ring, ct, gt);
+		if (p[0].length == 0) {
+			return;
 		}
-		return new PolygonRoi(x, y, path.length, type);
+		path.moveTo(p[0][0], p[1][0]);
+		for (int i = 1; i < p[0].length; i++) {
+			path.lineTo(p[0][i], p[1][i]);
+		}
+		if (close) {
+			path.closePath();
+		}
+	}
+
+	private static PolygonRoi polygon(double[][] path, CoordinateTransform ct, double[] gt, int type) {
+		float[][] p = pixels(path, ct, gt);
+		return new PolygonRoi(p[0], p[1], path.length, type);
+	}
+
+	/* The pixels of a path (transformed at once: one native call for all points) */
+	private static float[][] pixels(double[][] path, CoordinateTransform ct, double[] gt) {
+		int n = path.length;
+		double[] x = new double[n], y = new double[n];
+		for (int i = 0; i < n; i++) {
+			x[i] = path[i][0];
+			y[i] = path[i][1];
+		}
+		if (ct != null) {
+			try {
+				ct.transform(x, y);
+			} catch (GdalException e) {
+				/* Single points (a point may not be transformable) */
+				for (int i = 0; i < n; i++) {
+					double[] w = ct.transform(path[i][0], path[i][1]);
+					x[i] = w[0];
+					y[i] = w[1];
+				}
+			}
+		}
+		float[] px = new float[n], py = new float[n];
+		for (int i = 0; i < n; i++) {
+			double[] p = pixel(new double[] { x[i], y[i] }, null, gt);
+			px[i] = (float) p[0];
+			py[i] = (float) p[1];
+		}
+		return new float[][] { px, py };
 	}
 
 	/* World coordinates (of the vector) -> pixels of the image */
@@ -396,7 +564,13 @@ public final class GdalImageJ {
 		double[] w = ct != null ? ct.transform(c[0], c[1]) : c;
 		double det = gt[1] * gt[5] - gt[2] * gt[4];
 		double dx = w[0] - gt[0], dy = w[1] - gt[3];
-		return new double[] { (gt[5] * dx - gt[2] * dy) / det, (-gt[4] * dx + gt[1] * dy) / det };
+		return new double[] { snap((gt[5] * dx - gt[2] * dy) / det), snap((-gt[4] * dx + gt[1] * dy) / det) };
+	}
+
+	/* Whole pixels stay whole (the error of the transformations, the export rounds to 1/10000 pixel) */
+	private static double snap(double v) {
+		double r = Math.rint(v);
+		return Math.abs(v - r) < 1e-4 ? r : v;
 	}
 
 	private static String join(double[] v) {

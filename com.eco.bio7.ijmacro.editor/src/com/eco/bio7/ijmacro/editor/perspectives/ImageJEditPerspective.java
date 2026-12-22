@@ -14,10 +14,8 @@ public class ImageJEditPerspective implements IPerspectiveFactory {
 		addFastViews(layout);
 		addViewShortcuts(layout);
 		addPerspectiveShortcuts(layout);
-		/* The thumbnails view is behind the Project Explorer! */
 		IFolderLayout explorerFolder = layout.createFolder("explorerFolder", IPageLayout.LEFT, 0.15f, IPageLayout.ID_EDITOR_AREA);
 		explorerFolder.addView("org.eclipse.ui.navigator.ProjectExplorer");
-		explorerFolder.addView("com.eco.bio7.thumbnails");
 		{
 			IFolderLayout folderLayout = layout.createFolder("folder", IPageLayout.BOTTOM, 0.5f, "explorerFolder");
 			folderLayout.addView("org.eclipse.ui.views.ContentOutline");

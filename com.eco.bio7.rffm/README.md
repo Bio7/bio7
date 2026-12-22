@@ -57,3 +57,12 @@ r.resizeDevice(dev, 800, 600);                     // replays the plot in the ne
 
 R errors never reach Java frames: all evaluation runs through `R_tryEval`, and
 the parsing of the console is done in R.
+
+## License
+
+Eclipse Public License 2.0 with the GNU General Public License, version 2 or
+later, as Secondary License (EPL-2.0 Exhibit A):
+`SPDX-License-Identifier: EPL-2.0 OR GPL-2.0-or-later`. The bridge can so be
+combined with R, which is licensed under the GPL (version 2 or 3), and be used
+in GPL software. R itself is not part of this bundle: it is loaded from the R
+installation of the computer.

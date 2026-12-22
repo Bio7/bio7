@@ -31,7 +31,7 @@ import ij.plugin.frame.RoiManager;
  * Bio7 ImageJ preferences). When the shell of the ROI Manager is opened (by the
  * menu, the key "t", the popup menu, a macro or a plugin), its controls are
  * moved into the custom view and the empty shell stays hidden (as
- * {@link AssistantDocking}). The ROI Manager still uses the hidden shell, e.g.,
+ * {@link PluginDocking}). The ROI Manager still uses the hidden shell, e.g.,
  * for its dialogs, which are centered on the view. Closing the view closes the
  * ROI Manager.
  */
