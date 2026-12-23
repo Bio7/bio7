@@ -283,7 +283,28 @@ public final class IconColors {
 	 * details (white and light grey tones) by the detail color.
 	 */
 	public static String recolor(String svg, RGB target, RGB detail) {
-		float[] base = BIO7_GREEN.getHSB();
+		return recolor(svg, BIO7_GREEN, target, detail);
+	}
+
+	/**
+	 * Replaces the base color and its shades by the given color and the white
+	 * details by the detail color (e.g., for the icons of plugins with another
+	 * main color than the Bio7 green).
+	 */
+	public static String recolor(String svg, RGB baseColor, RGB target, RGB detail) {
+		return recolor(svg, new RGB[] { baseColor }, target, detail);
+	}
+
+	/**
+	 * Replaces several base colors and their shades by the given color (each color
+	 * of the svg from the base nearest in hue, in one pass) and the white details by
+	 * the detail color.
+	 */
+	public static String recolor(String svg, RGB[] baseColors, RGB target, RGB detail) {
+		float[][] bases = new float[baseColors.length][];
+		for (int i = 0; i < baseColors.length; i++) {
+			bases[i] = baseColors[i].getHSB();
+		}
 		float[] to = target.getHSB();
 		float[] det = detail.getHSB();
 		boolean details = !WHITE.equals(detail);
@@ -306,7 +327,15 @@ public final class IconColors {
 			RGB rgb = parse(m.group(1));
 			float[] hsb = rgb.getHSB();
 			String replacement = m.group();
+			float[] base = bases[0];
 			float dh = hueDistance(hsb[0], base[0]);
+			for (float[] b : bases) {
+				float d = hueDistance(hsb[0], b[0]);
+				if (Math.abs(d) < Math.abs(dh)) {
+					base = b;
+					dh = d;
+				}
+			}
 			if (hsb[1] >= MIN_SATURATION && Math.abs(dh) <= HUE_RANGE) {
 				float h = (to[0] + dh + 360f) % 360f;
 				float s = clamp(hsb[1] * ratio(to[1], base[1]));

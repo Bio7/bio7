@@ -44,6 +44,10 @@ import ij.Executer;
  * chat window) and every plugin window which marks itself with
  * {@code shell.setData("swtimagej.dockable", "<name of the view>")} (optionally
  * {@code "swtimagej.dockable.command"}: the menu command which opens the window).
+ * In a view the SVG icons of the tool bars get the icon color of the theme
+ * (Preferences: icon colors) if the window names their main color
+ * ({@code "swtimagej.icon.accent"}, e.g. "#4a90d9", several separated by commas) and the tool items have
+ * their SVG text as data {@code "swtimagej.icon.svg"}.
  * The preferences (Preferences ImageJ > Plugin Windows) decide for each plugin
  * whether its window is shown in a view or as a window.
  * <p>
@@ -74,6 +78,11 @@ public final class PluginDocking {
 
 	private static final String DOCKED = "com.eco.bio7.plugin.docked";
 	private static final String UNDOCKED = "com.eco.bio7.plugin.undocked";
+
+	/* The icons of the tool items: their SVG text, the main color of the window, the original image */
+	private static final String ICON_SVG = "swtimagej.icon.svg";
+	private static final String ICON_ACCENT = "swtimagej.icon.accent";
+	private static final String ICON_ORIGINAL = "com.eco.bio7.plugin.icon.original";
 
 	private static boolean installed;
 
@@ -291,12 +300,82 @@ public final class PluginDocking {
 			}
 		});
 		addUndockAction(parent, d);
+		themeIcons(s, parent);
 		/* The first control which takes it gets the focus (e.g. the input field of the assistant)! */
 		for (Control c : children) {
 			if (c.setFocus()) {
 				break;
 			}
 		}
+	}
+
+	/*
+	 * The SVG icons of the tool bars with the icon color of the theme (only in the
+	 * view, see restoreIcons()): the main color of the plugin (and its shades) is
+	 * replaced by the icon color, white details by the detail color.
+	 */
+	private static void themeIcons(Shell s, Composite parent) {
+		Object accent = s.getData(ICON_ACCENT);
+		if (!(accent instanceof String hex) || !com.eco.bio7.util.IconColors.isActive()) {
+			return;
+		}
+		String[] colors = hex.split(",");
+		org.eclipse.swt.graphics.RGB[] base = new org.eclipse.swt.graphics.RGB[colors.length];
+		try {
+			for (int i = 0; i < colors.length; i++) {
+				int v = Integer.parseInt(colors[i].trim().replace("#", ""), 16);
+				base[i] = new org.eclipse.swt.graphics.RGB(v >> 16 & 255, v >> 8 & 255, v & 255);
+			}
+		} catch (NumberFormatException e) {
+			return;
+		}
+		org.eclipse.swt.graphics.RGB color = com.eco.bio7.util.IconColors.getColor();
+		org.eclipse.swt.graphics.RGB detail = com.eco.bio7.util.IconColors.getDetailColor();
+		for (org.eclipse.swt.widgets.ToolItem item : toolItems(parent)) {
+			if (!(item.getData(ICON_SVG) instanceof String svg) || item.getData(ICON_ORIGINAL) != null) {
+				continue;
+			}
+			try {
+				String recolored = com.eco.bio7.util.IconColors.recolor(svg, base, color, detail);
+				org.eclipse.swt.graphics.Image image = new org.eclipse.swt.graphics.Image(item.getDisplay(),
+						new java.io.ByteArrayInputStream(recolored.getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+				item.setData(ICON_ORIGINAL, item.getImage());
+				item.setImage(image);
+				item.addListener(SWT.Dispose, e -> image.dispose());
+			} catch (RuntimeException e) {
+				/* The original icon */
+			}
+		}
+	}
+
+	/* The original icons again (the window of the plugin)! */
+	private static void restoreIcons(Composite parent) {
+		for (org.eclipse.swt.widgets.ToolItem item : toolItems(parent)) {
+			if (item.getData(ICON_ORIGINAL) instanceof org.eclipse.swt.graphics.Image original && !original.isDisposed()) {
+				org.eclipse.swt.graphics.Image themed = item.getImage();
+				item.setImage(original);
+				item.setData(ICON_ORIGINAL, null);
+				if (themed != null && themed != original) {
+					themed.dispose();
+				}
+			}
+		}
+	}
+
+	/* The tool items in the controls of the composite */
+	private static List<org.eclipse.swt.widgets.ToolItem> toolItems(Composite parent) {
+		List<org.eclipse.swt.widgets.ToolItem> items = new ArrayList<org.eclipse.swt.widgets.ToolItem>();
+		java.util.ArrayDeque<Control> todo = new java.util.ArrayDeque<Control>(java.util.Arrays.asList(parent.getChildren()));
+		while (!todo.isEmpty()) {
+			Control c = todo.pop();
+			if (c instanceof org.eclipse.swt.widgets.ToolBar bar) {
+				items.addAll(java.util.Arrays.asList(bar.getItems()));
+			}
+			if (c instanceof Composite comp) {
+				todo.addAll(java.util.Arrays.asList(comp.getChildren()));
+			}
+		}
+		return items;
 	}
 
 	private static void forget(Docked d) {
@@ -421,6 +500,7 @@ public final class PluginDocking {
 		forget(d);
 		s.setData(UNDOCKED, Boolean.TRUE);
 		s.setData(DOCKED, null);
+		restoreIcons(parent);
 		s.setLayout(parent.getLayout());
 		for (Control c : parent.getChildren()) {
 			c.setParent(s);

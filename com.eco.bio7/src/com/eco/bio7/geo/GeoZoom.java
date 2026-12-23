@@ -184,11 +184,28 @@ final class GeoZoom {
 	}
 
 	private static void wheel(Event e) {
-		if (!wheelZoom || !(e.widget instanceof ImageCanvas ic) || ic.isDisposed() || e.count == 0) {
+		if (!wheelZoom || !(e.widget instanceof ImageCanvas ic) || ic.isDisposed()) {
 			return;
 		}
 		ImagePlus imp = ic.getImage();
 		if (imp == null || GeoReference.of(imp) == null) {
+			return;
+		}
+		/*
+		 * A trackpad with the smooth zoom: two fingers move the view (in all
+		 * directions), the pinch zooms
+		 */
+		if (ImageCanvas.smoothZoom && ImageCanvas.isTrackpadScroll()) {
+			return;
+		}
+		/*
+		 * With the smooth zoom of the canvas: soft, with the precise deltas of a
+		 * trackpad, up (away from the user) zooms in
+		 */
+		if (ic.zoomByWheel(e, true)) {
+			return;
+		}
+		if (e.count == 0) {
 			return;
 		}
 		/* Up (away from the user) zooms in; fast wheels and trackpads are limited */
