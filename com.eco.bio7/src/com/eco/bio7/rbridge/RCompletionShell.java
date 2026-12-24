@@ -154,6 +154,7 @@ public class RCompletionShell extends Shell {
 		setSize(296, 388);
 		Image image = Bio7Plugin.getImageDescriptor("/icons/views/raction.svg").createImage();
 		setImage(image);
+		addDisposeListener(e -> image.dispose()); // the icon with the shell
 
 		final ExpandBar expandBar = new ExpandBar(this, SWT.NONE | SWT.V_SCROLL);
 		final FormData fd_expandBar = new FormData();

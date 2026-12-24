@@ -24,7 +24,8 @@ public class ConsoleRShellAction extends Action {
 		setId("RConsole");
 		setText("R Shell");
 
-		ImageDescriptor desc = ImageDescriptor.createFromImage(Bio7Plugin.getImageDescriptor("/icons/views/raction.svg").createImage());
+		/* The descriptor itself: an image made from it would never be disposed */
+		ImageDescriptor desc = Bio7Plugin.getImageDescriptor("/icons/views/raction.svg");
 
 		this.setImageDescriptor(desc);
 	}

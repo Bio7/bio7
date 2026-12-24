@@ -87,6 +87,11 @@ public class LayerCompositeDynamic extends Composite {
 		// r.setText("X");
 		image = Activator.getImageDescriptor("/pics/deleteaction.png").createImage();
 		r.setImage(image);
+		/* The images of the buttons with the composite, also when it is disposed otherwise (e.g. a new layer list) */
+		addDisposeListener(e -> {
+			if (image != null && !image.isDisposed())
+				image.dispose();
+		});
 		r.setSelection(true);
 		r.addSelectionListener(new SelectionAdapter() {
 			public void widgetSelected(final SelectionEvent e) {
@@ -95,8 +100,7 @@ public class LayerCompositeDynamic extends Composite {
 				if (wwd != null) {
 					LayerList layers = wwd.getModel().getLayers();
 					layers.remove(layer);
-					image.dispose();
-					dispose();
+					dispose(); // disposes the image (see the dispose listener)
 					WorldWindOptionsView.computeScrolledSize();
 
 					wwd.redraw();

@@ -90,6 +90,11 @@ public class LayerCompositeVideo extends Composite {
 		// r.setText("X");
 		image = Activator.getImageDescriptor("/pics/deleteaction.png").createImage();
 		r.setImage(image);
+		/* The images of the buttons with the composite, also when it is disposed otherwise (e.g. a new layer list) */
+		addDisposeListener(e -> {
+			if (image != null && !image.isDisposed())
+				image.dispose();
+		});
 		r.setSelection(true);
 		r.addSelectionListener(new SelectionAdapter() {
 			public void widgetSelected(final SelectionEvent e) {
@@ -97,8 +102,7 @@ public class LayerCompositeVideo extends Composite {
 				LayerList layers = WorldWindView.getWwd().getModel().getLayers();
 				layers.remove(layerImages);
 				timer.stop();
-				image.dispose();
-				dispose();
+				dispose(); // disposes the image (see the dispose listener)
 				WorldWindOptionsView.getOptionsInstance();
 				WorldWindOptionsView.computeScrolledSize();
 				WorldWindView.getWwd().redraw();

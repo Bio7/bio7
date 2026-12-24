@@ -59,6 +59,12 @@ public class RPopupTable {
 			listStyle |= SWT.H_SCROLL;
 		
 		shell = new Shell(parent, checkStyle(style));
+		/* The icons of the items with the popup */
+		shell.addDisposeListener(e -> {
+			imageArgs.dispose();
+			imageVariables.dispose();
+			imageFunctions.dispose();
+		});
 
 		// list = new List(shell, listStyle);
 		table = new Table(shell, listStyle);

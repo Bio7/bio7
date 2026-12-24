@@ -336,7 +336,8 @@ public class RTable extends ViewPart {
 
 			}
 		};
-		ImageDescriptor desc1 = ImageDescriptor.createFromImage(Bio7Plugin.getImageDescriptor("/icons/views/addspreadaction.svg").createImage());
+		/* The descriptors themselves: images made from them would never be disposed */
+		ImageDescriptor desc1 = Bio7Plugin.getImageDescriptor("/icons/views/addspreadaction.svg");
 		addSpread.setImageDescriptor(desc1);
 
 		addColumn = new Action("Add Column") {
@@ -353,7 +354,7 @@ public class RTable extends ViewPart {
 				}
 			}
 		};
-		ImageDescriptor desc2 = ImageDescriptor.createFromImage(Bio7Plugin.getImageDescriptor("/icons/views/addcolumnaction.svg").createImage());
+		ImageDescriptor desc2 = Bio7Plugin.getImageDescriptor("/icons/views/addcolumnaction.svg");
 		addColumn.setImageDescriptor(desc2);
 
 		addRow = new Action("Add Row") {
@@ -367,7 +368,7 @@ public class RTable extends ViewPart {
 
 			}
 		};
-		ImageDescriptor desc3 = ImageDescriptor.createFromImage(Bio7Plugin.getImageDescriptor("/icons/views/addrowaction.svg").createImage());
+		ImageDescriptor desc3 = Bio7Plugin.getImageDescriptor("/icons/views/addrowaction.svg");
 		addRow.setImageDescriptor(desc3);
 
 		ISharedImages images = PlatformUI.getWorkbench().getSharedImages();
@@ -397,7 +398,7 @@ public class RTable extends ViewPart {
 			}
 		};
 		fitColumnsAction.setToolTipText("Fit the column widths to the content (the complete numbers and texts); press again: the widths before");
-		fitColumnsAction.setImageDescriptor(ImageDescriptor.createFromImage(Bio7Plugin.getImageDescriptor("/icons/views/fitcolumnaction.svg").createImage()));
+		fitColumnsAction.setImageDescriptor(Bio7Plugin.getImageDescriptor("/icons/views/fitcolumnaction.svg"));
 
 	}
 

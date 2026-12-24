@@ -24,8 +24,8 @@ public class ConsolePythonShellAction extends Action {
 		setId("Python");
 		setText("Python");
 
-		ImageDescriptor desc = ImageDescriptor
-				.createFromImage(Bio7Plugin.getImageDescriptor("/icons/views/pythonaction.svg").createImage());
+		/* The descriptor itself: an image made from it would never be disposed */
+		ImageDescriptor desc = Bio7Plugin.getImageDescriptor("/icons/views/pythonaction.svg");
 
 		this.setImageDescriptor(desc);
 	}

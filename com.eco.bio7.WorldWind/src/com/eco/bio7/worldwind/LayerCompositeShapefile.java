@@ -96,9 +96,7 @@ public class LayerCompositeShapefile extends Composite {
 
 				LayerList layers = WorldWindView.getWwd().getModel().getLayers();
 				layers.remove(layer);
-				image.dispose();
-				imagePerspective.dispose();
-				dispose();
+				dispose(); // disposes the images (see the dispose listener)
 				WorldWindOptionsView.getOptionsInstance();
 				WorldWindOptionsView.computeScrolledSize();
 				WorldWindView.getWwd().redraw();
@@ -111,6 +109,13 @@ public class LayerCompositeShapefile extends Composite {
 		// goTo.setText("Loc");
 		imagePerspective = Activator.getImageDescriptor("/pics/worldwindpersp.svg").createImage();
 		goTo.setImage(imagePerspective);
+		/* The images of the buttons with the composite, also when it is disposed otherwise (e.g. a new layer list) */
+		addDisposeListener(e -> {
+			if (image != null && !image.isDisposed())
+				image.dispose();
+			if (imagePerspective != null && !imagePerspective.isDisposed())
+				imagePerspective.dispose();
+		});
 		goTo.setToolTipText("Move to location");
 		goTo.setSelection(true);
 		goTo.addSelectionListener(new SelectionAdapter() {

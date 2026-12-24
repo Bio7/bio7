@@ -26,7 +26,8 @@ public class ConsoleNativeShellAction extends Action {
 		setId("Shell");
 		setText("Shell");
 
-		ImageDescriptor desc = ImageDescriptor.createFromImage(Bio7Plugin.getImageDescriptor("/icons/views/console.svg").createImage());
+		/* The descriptor itself: an image made from it would never be disposed */
+		ImageDescriptor desc = Bio7Plugin.getImageDescriptor("/icons/views/console.svg");
 
 		this.setImageDescriptor(desc);
 	}
