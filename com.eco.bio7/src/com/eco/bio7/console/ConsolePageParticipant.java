@@ -133,6 +133,16 @@ public class ConsolePageParticipant implements IConsolePageParticipant {
 	public Thread pythonProcessThread;
 	private IOConsoleInputStream iocinput;
 	private Font customShellFont;
+
+	/* The font of the console text; the font before is disposed */
+	void setShellFont(FontData data) {
+		Font oldCustomShellFont = customShellFont;
+		customShellFont = new Font(Display.getDefault(), data);
+		styledText.setFont(customShellFont);
+		if (oldCustomShellFont != null && !oldCustomShellFont.isDisposed()) {
+			oldCustomShellFont.dispose();
+		}
+	}
 	private boolean runThread;
 	public ConsoleInterpreterAction ia;
 	public IToolBarManager toolBarManager;
@@ -201,12 +211,7 @@ public class ConsolePageParticipant implements IConsolePageParticipant {
 		IPreferenceStore store = Bio7Plugin.getDefault().getPreferenceStore();
 		FontData shellFont = PreferenceConverter.getFontData(store, "Bio7ShellFonts");
 		if (shellFont != null) {
-			Font oldCustomShellFont = customShellFont;
-			customShellFont = new Font(Display.getDefault(), shellFont);
-			styledText.setFont(customShellFont);
-			if (oldCustomShellFont != null && !oldCustomShellFont.isDisposed()) {
-				oldCustomShellFont.dispose();
-			}
+			setShellFont(shellFont);
 		}
 		styledText.setKeyBinding(SWT.ARROW_UP, SWT.NULL);
 		styledText.setKeyBinding(SWT.ARROW_DOWN, SWT.NULL);

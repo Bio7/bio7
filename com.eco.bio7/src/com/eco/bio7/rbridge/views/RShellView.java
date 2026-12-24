@@ -161,6 +161,8 @@ public class RShellView extends ViewPart {
 	private static boolean isConsoleExpanded = true;
 	/* The input: a StyledText (bracket highlighting) with the methods of a Text */
 	public RShellText text;
+	/* The font of the input, the output and the list (disposed with the input) */
+	private Font shellFont;
 	/* Evaluates the input (Return, Eval) */
 	private Listener evaluateInput;
 	private SimpleContentProposalProvider prov;
@@ -313,7 +315,13 @@ public class RShellView extends ViewPart {
 		}
 		target.setTransfer(types);
 		Font font = new Font(Util.getDisplay(), currentFont);
+		shellFont = font;
 		text.setFont(font);
+		text.addDisposeListener(e -> {
+			if (shellFont != null && !shellFont.isDisposed()) {
+				shellFont.dispose();
+			}
+		});
 		GridData gd_text = new GridData(SWT.FILL, SWT.FILL, true, false, 6, 1);
 		gd_text.heightHint = 30;
 		// gd_text.widthHint = 570;
@@ -1104,9 +1112,10 @@ public class RShellView extends ViewPart {
 				FontData newFont = fd.open();
 				if (newFont == null)
 					return;
-				Font oldFont = text.getFont();
+				Font oldFont = shellFont;
 				
 				Font font = new Font(Util.getDisplay(), newFont);
+				shellFont = font;
 				text.setFont(font);
 				Util.updateTextHeight(text, font, parent);
 				text.updateHeight();

@@ -33,15 +33,12 @@ import org.eclipse.swt.events.MenuEvent;
 import org.eclipse.swt.events.MenuListener;
 import org.eclipse.swt.events.SelectionEvent;
 import org.eclipse.swt.events.SelectionListener;
-import org.eclipse.swt.graphics.Font;
 import org.eclipse.swt.graphics.FontData;
 import org.eclipse.swt.graphics.RGB;
 import org.eclipse.swt.widgets.Control;
-import org.eclipse.swt.widgets.Display;
 import org.eclipse.swt.widgets.FontDialog;
 import org.eclipse.swt.widgets.Menu;
 import org.eclipse.swt.widgets.MenuItem;
-import org.eclipse.swt.widgets.Shell;
 import com.eco.bio7.rbridge.backend.RBackend;
 
 import com.eco.bio7.Bio7Plugin;
@@ -352,7 +349,7 @@ public class ConsoleCustomActions extends Action implements IMenuCreator {
 				IPreferenceStore store = Bio7Plugin.getDefault().getPreferenceStore();
 				FontData defaultFont = PreferenceConverter.getDefaultFontData(store, "Bio7ShellFonts");
 				StyledText styledText = (StyledText) participant.page.getControl();
-				com.eco.bio7.util.ThemedFontDialog fd = new com.eco.bio7.util.ThemedFontDialog(new Shell(), SWT.NONE);
+				com.eco.bio7.util.ThemedFontDialog fd = new com.eco.bio7.util.ThemedFontDialog(styledText.getShell(), SWT.NONE); // the console window, not a new shell that stays
 				fd.setText("Select Font");
 				fd.setRGB(new RGB(0, 0, 0));
 				if (defaultFont != null) {
@@ -361,7 +358,7 @@ public class ConsoleCustomActions extends Action implements IMenuCreator {
 				FontData newFont = fd.open();
 				if (newFont == null)
 					return;
-				styledText.setFont(new Font(Display.getDefault(), newFont));
+				participant.setShellFont(newFont); // disposes the font before
 				PreferenceConverter.setValue(store, "Bio7ShellFonts", newFont);
 
 			}
