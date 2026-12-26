@@ -693,8 +693,6 @@ public class ApplicationActionBarAdvisor extends ActionBarAdvisor {
 		fileMenu.add(new Separator());
 		fileMenu.add(Import);
 		fileMenu.add(Export);
-		/* The GDAL menu (plugin com.eco.bio7.gdal, see plugin.xml) */
-		fileMenu.add(new GroupMarker("gdal"));
 		fileMenu.add(new Separator());
 		fileMenu.add(restartDebugAction);
 		fileMenu.add(new Separator());

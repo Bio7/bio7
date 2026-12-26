@@ -344,6 +344,7 @@ class Simulation:
         self._more_charts = []
         self._drawing = []
         self._records = {}
+        self.dt = 1.0   # the model time of a step (diffuse, decay, time())
         self._stopped = False
 
     def init(self):
@@ -424,6 +425,122 @@ class Simulation:
         r = float(self.rng.random()) * total
         return int(min(len(w) - 1, np.searchsorted(np.cumsum(w), r, side="right")))
 
+    # fields: continuous processes on grids (arrays (height, width); the same operations as in Java)
+
+    def time(self):
+        """The model time: the number of the steps times dt."""
+        return self.t * self.dt
+
+    def _field_grid(self):
+        raise RuntimeError("The field functions need a grid: a GridModel, ValueGridModel, GeoGridModel or the map of a GeoAgentModel")
+
+    def _field_dx(self):
+        return 1.0
+
+    def _field_wrap(self):
+        return False
+
+    def _field(self, f, name):
+        h, w = self._field_grid()
+        if not isinstance(f, np.ndarray) or f.size != w * h or f.dtype.kind != "f":
+            raise ValueError("%s: the field needs a float array of height * width = %d values" % (name, w * h))
+        return f.reshape(h, w)
+
+    def _neighbors4(self, f, wrap):
+        """The left, right, upper and lower neighbors: outside of the grid (without wrap) the cell itself."""
+        p = np.pad(f, 1, mode="wrap" if wrap else "edge")
+        return p[1:-1, :-2], p[1:-1, 2:], p[:-2, 1:-1], p[2:, 1:-1]
+
+    def _difference_sum(self, f, wrap):
+        s = np.zeros_like(f)
+        for nb in self._neighbors4(f, wrap):
+            s = s + np.where(np.isnan(nb), 0.0, nb - f)        # no flux into no data
+        return s
+
+    def diffuse(self, f, D, dt=None):
+        """Diffuses a field (in place) with the diffusion coefficient D (cells² or m² per time unit) over dt
+        (default: self.dt). Stable sub-steps; no flux over the borders (without wrap) and into NaN cells."""
+        g = self._field(f, "diffuse")
+        r = D * (self.dt if dt is None else dt) / self._field_dx() ** 2
+        if not r > 0:
+            return
+        steps = max(1, int(math.ceil(r / 0.2)))
+        for _ in range(steps):
+            g[...] = g + (r / steps) * self._difference_sum(g, self._field_wrap())
+
+    def laplacian(self, f):
+        """The Laplacian of a field (a new array; per spacing²)."""
+        g = self._field(f, "laplacian")
+        return self._difference_sum(g, self._field_wrap()) / self._field_dx() ** 2
+
+    def _gradient(self, f, axis, name):
+        g = self._field(f, name)
+        p = np.pad(g, 1, mode="wrap") if self._field_wrap() else np.pad(g, 1, constant_values=np.nan)
+        a, b = (p[1:-1, :-2], p[1:-1, 2:]) if axis == 1 else (p[:-2, 1:-1], p[2:, 1:-1])
+        dx = self._field_dx()
+        ha, hb = ~np.isnan(a), ~np.isnan(b)
+        out = np.where(ha & hb, (b - a) / (2 * dx), np.where(hb, (b - g) / dx, np.where(ha, (g - a) / dx, 0.0)))
+        return np.where(np.isnan(g), np.nan, out)
+
+    def gradient_x(self, f):
+        """The gradient of a field in the direction of x (a new array: the rise per cell or per meter)."""
+        return self._gradient(f, 1, "gradient_x")
+
+    def gradient_y(self, f):
+        """The gradient of a field in the direction of y (down, on maps to the south)."""
+        return self._gradient(f, 0, "gradient_y")
+
+    def flow_down(self, f, elevation, rate):
+        """Moves the share rate of the amounts (in place) to the lowest of the eight neighbors (D8); the sum is kept."""
+        g = self._field(f, "flow_down")
+        e = np.asarray(elevation, dtype=float).reshape(g.shape)
+        h, w = g.shape
+        wrap = self._field_wrap()
+        pe = np.pad(e, 1, mode="wrap") if wrap else np.pad(e, 1, constant_values=np.nan)
+        pf = np.pad(g, 1, mode="wrap") if wrap else np.pad(g, 1, constant_values=np.nan)
+        dirs = [(dy, dx) for dy in (-1, 0, 1) for dx in (-1, 0, 1) if dy or dx]
+        drops = np.stack([np.where(np.isnan(pf[1 + dy:1 + dy + h, 1 + dx:1 + dx + w]), np.nan,
+                                   (e - pe[1 + dy:1 + dy + h, 1 + dx:1 + dx + w]) / (1.4142135623730951 if dx and dy else 1.0)) for dy, dx in dirs])
+        drops = np.where(np.isnan(drops), -np.inf, drops)
+        best = np.argmax(drops, axis=0)
+        ok = (np.max(drops, axis=0) > 0) & ~np.isnan(e) & ~np.isnan(g) & (g > 0)
+        m = np.where(ok, g * max(0.0, min(1.0, rate)), 0.0)
+        ys, xs = np.nonzero(ok)
+        d = np.array(dirs)[best[ys, xs]]
+        ty, tx = ys + d[:, 0], xs + d[:, 1]
+        if wrap:
+            ty, tx = ty % h, tx % w
+        nxt = g - m
+        np.add.at(nxt, (ty, tx), m[ys, xs])
+        g[...] = nxt
+
+    def decay(self, f, rate):
+        """Exponential decay of a field (in place) over dt: f = f * exp(-rate * dt)."""
+        f *= math.exp(-rate * self.dt)
+
+    def hillshade(self, elevation, azimuth=315.0, altitude=45.0):
+        """The hillshade of elevations (a new array, 0: in the shadow, 1: facing the light): the light from the
+        azimuth (degrees clockwise from the north) at the altitude above the horizon, the slopes with the spacing
+        of the grid (meters on geospatial grids). E.g., a map under the model in load():
+        self.background_values("Relief", self.hillshade(elevation), 0, 1, "#000000", "#ffffff")."""
+        g = self._field(np.asarray(elevation, dtype=float), "hillshade")
+        dx = self._field_dx()
+        p = np.pad(g, 1, constant_values=np.nan)
+        h, w = g.shape
+
+        def nb(dy, dxx):                                   # a neighbor; outside and NaN: the cell itself
+            v = p[1 + dy:1 + dy + h, 1 + dxx:1 + dxx + w]
+            return np.where(np.isnan(v), g, v)
+        a, b, c = nb(-1, -1), nb(-1, 0), nb(-1, 1)
+        d, f = nb(0, -1), nb(0, 1)
+        gg, hh, i = nb(1, -1), nb(1, 0), nb(1, 1)
+        east = ((c + 2 * f + i) - (a + 2 * d + gg)) / (8 * dx)
+        north = ((a + 2 * b + c) - (gg + 2 * hh + i)) / (8 * dx)  # the rows go down (to the south)
+        az, alt = math.radians(azimuth), math.radians(altitude)
+        lx, ly, lz = math.sin(az) * math.cos(alt), math.cos(az) * math.cos(alt), math.sin(alt)
+        shade = np.maximum(0.0, (-east * lx - north * ly + lz) / np.sqrt(east * east + north * north + 1))
+        return np.where(np.isnan(g), np.nan, shade)
+
     # charts
 
     def chart(self, name, value, chart=None):
@@ -454,6 +571,38 @@ class Simulation:
     def chart_bars(self, chart, labels, values):
         """A bar chart (replaced in each call, e.g., a histogram)."""
         self._more_charts.append({"t": str(chart), "k": "bars", "l": [str(v) for v in labels], "v": [float(v) for v in values]})
+
+    def chart_pie(self, chart, labels, values):
+        """A pie chart (a donut, replaced in each call); more than six slices: the five largest and "Other"."""
+        self._more_charts.append({"t": str(chart), "k": "pie", "l": [str(v) for v in labels], "v": [float(v) for v in values]})
+
+    def chart_stacked(self, chart, name, value):
+        """A value of a series of stacked areas (one value per step; the top line is the total)."""
+        self._more_charts.append({"t": str(chart), "k": "stacked", "n": str(name), "x": self.t, "y": float(value)})
+
+    def chart_histogram(self, chart, values, bins=20):
+        """A histogram of values: equal bins between the smallest and the largest value (NaN left out; replaced in each call)."""
+        v = np.asarray(values, dtype=float).ravel()
+        v = v[~np.isnan(v)]
+        n = max(1, int(bins))
+        counts = np.zeros(n)
+        if v.size == 0:
+            lo, hi = 0.0, 1.0
+        else:
+            lo, hi = float(v.min()), float(v.max())
+            if hi == lo:
+                hi = lo + 1
+            idx = np.minimum(n - 1, np.floor((v - lo) / (hi - lo) * n).astype(int))
+            counts = np.bincount(idx, minlength=n).astype(float)
+        self._more_charts.append({"t": str(chart), "k": "hist", "v": [float(c) for c in counts], "lo": lo, "hi": hi})
+
+    def chart_points(self, chart, name, xs, ys):
+        """The points of a series of a scatter plot (the series is replaced in each call)."""
+        x, y = np.asarray(xs, dtype=float).ravel(), np.asarray(ys, dtype=float).ravel()
+        n = min(x.size, y.size)
+        ok = np.isfinite(x[:n]) & np.isfinite(y[:n])                  # JSON has no NaN
+        self._more_charts.append({"t": str(chart), "k": "points", "n": str(name),
+                                  "x": [float(v) for v in x[:n][ok]], "y": [float(v) for v in y[:n][ok]]})
 
     def chart_colors(self, chart, *colors):
         """The colors of a chart: of its series (in the order of their first values) or of its bars ("": the first chart)."""
@@ -703,6 +852,12 @@ class GridModel(_GridAgents, Simulation):
         self._palette = ["#ffffff", "#000000"]
         self.agents = []
 
+    def _field_grid(self):
+        return self.height, self.width
+
+    def _field_wrap(self):
+        return self.wrap
+
     def size(self, w, h):
         """A new grid (all states 0)."""
         self.width, self.height = int(w), int(h)
@@ -761,6 +916,12 @@ class ValueGridModel(_GridAgents, Simulation):
         self._min, self._max = 0.0, 1.0
         self._colors = list(VIRIDIS)
 
+    def _field_grid(self):
+        return self.height, self.width
+
+    def _field_wrap(self):
+        return self.wrap
+
     def size(self, w, h):
         self.width, self.height = int(w), int(h)
         self.values = np.zeros((self.height, self.width))
@@ -792,8 +953,10 @@ class ValueGridModel(_GridAgents, Simulation):
         v = np.asarray(self.values, dtype=float)
         return sum(_shift(v, dy, dx, self.wrap) for dy, dx in _N8)
 
-    def laplacian(self):
-        """sum4 - 4 * values (a diffusion: values + d * laplacian())."""
+    def laplacian(self, f=None):
+        """sum4 - 4 * values (a diffusion: values + d * laplacian()); laplacian(field): of a field (no flux at the borders)."""
+        if f is not None:
+            return Simulation.laplacian(self, f)
         return self.sum4() - 4 * np.asarray(self.values, dtype=float)
 
     def mean(self, values=None):
@@ -1144,6 +1307,12 @@ class GeoGridModel(GridModel):
     the page gets the loaded layers. The grid is shown in ImageJ (and on the WorldWind globe with
     show_on_globe()), in the page on an online map."""
 
+    def _field_dx(self):
+        return self.cell_size_meters
+
+    def _field_wrap(self):
+        return False
+
     def __init__(self):
         super().__init__()
         self.origin_x = self.origin_y = 0.0
@@ -1155,6 +1324,7 @@ class GeoGridModel(GridModel):
         self._layers = {}
         self._work = {}
         self._shown = None
+        self._background = None
 
     def load(self):
         """Reads the data (in Bio7 with GDAL, once before the first init; not in the page)."""
@@ -1184,6 +1354,29 @@ class GeoGridModel(GridModel):
         """The sources and licenses of the data (shown on the map of the page)."""
         if not BROWSER:
             _java("attribution", text)
+
+    def background(self, name, file):
+        """A map under the grid in Bio7 (an RGB raster; in load(); the page shows its online map). The cells are
+        drawn with the alpha of their colors (#rrggbbaa) over the map; show_background(name)."""
+        if not BROWSER:
+            _java("background", name, file)
+
+    def background_web(self, name, source, attribution=None):
+        """A web map under the grid in Bio7 (in load(); loaded from the internet once and cached): "topo"
+        (OpenTopoMap), "osm" (OpenStreetMap), "satellite" (Sentinel-2 cloudless of EOX) or a tile address with
+        {z}, {x} and {y}. Its attribution is shown in the image; use web maps by the terms of their providers."""
+        if not BROWSER:
+            _java("background_web", name, source, attribution or "")
+
+    def background_values(self, name, values, lo, hi, *colors):
+        """Values on the cells (an array (height, width), e.g., self.hillshade(elevation)) as a map under the grid
+        in Bio7 (in load())."""
+        if not BROWSER:
+            _java("background_values", name, float(lo), float(hi), *colors, value=np.ascontiguousarray(values, dtype=np.float64).ravel())
+
+    def show_background(self, name):
+        """Shows a map of load() under the grid (None: none)."""
+        self._background = "" if name is None else str(name)
 
     def show_on_globe(self):
         """Shows the grid also on the WorldWind globe of Bio7 (call it in load())."""
@@ -1252,6 +1445,19 @@ class GeoGridModel(GridModel):
     def slope_degrees(self, layer):
         return np.degrees(np.arctan(self.gradient(layer)))
 
+    def save_geotiff(self, file, values=None):
+        """Writes values on the cells (an array (height, width), e.g., a layer) as a GeoTIFF in the
+        coordinate system of the grid (Float32, NaN: no data), without values the states of the
+        cells (Int32). A relative path is in the project of the model. Only in Bio7 (not in the page)."""
+        if BROWSER:
+            return
+        import bio7
+        if values is None:
+            v, kind = np.asarray(self.cells, dtype=np.float64), "states"
+        else:
+            v, kind = np.asarray(values, dtype=np.float64), "values"
+        bio7.call("sim_geotiff", str(file), kind, value=np.ascontiguousarray(v.reshape(self.height, self.width)).ravel())
+
     # internal
     def _geometry(self, g):
         self.width, self.height = int(g["width"]), int(g["height"])
@@ -1286,6 +1492,8 @@ class GeoGridModel(GridModel):
         if self._shown is not None:
             v, lo, hi, colors = self._shown
             s.update({"shown": np.ascontiguousarray(v, dtype=np.float64).ravel(), "min": lo, "max": hi, "colors": colors})
+        if self._background is not None:
+            s["background"] = [self._background]
         return s
 
 
@@ -1347,6 +1555,195 @@ class GeoAgentModel(Simulation):
         self.agent_shape = "point"
         self.agent_size_meters = 300.0
         self.view_pitch = 0.0
+        # the map (load() with map(...)): a georeferenced image in Bio7, Web Mercator (EPSG:3857)
+        self.width = self.height = 0
+        self.origin_x = self.origin_y = 0.0
+        self.cell_width, self.cell_height = 1.0, -1.0
+        self.cell_size_meters = 1.0
+        self.crs = ""
+        self._layers = {}
+        self._work = {}
+        self._shown = None
+        self._background = None
+
+    # load() (only in Bio7): the map and its layers
+    def load(self):
+        """Reads the map and its layers with GDAL (in Bio7, once before the first init; not in the page).
+        A model with load() is shown on a georeferenced image in ImageJ (show_on_globe(): the globe)."""
+
+    def map(self, *args):
+        """map(file, columns): the map of a raster (its area in Web Mercator, the number of the columns);
+        map(south, west, north, east, columns): the map of an area in degrees."""
+        if len(args) == 2:
+            g = _java("map", str(args[0]), int(args[1]))
+        elif len(args) == 5:
+            g = _java("map_area", *[str(float(v)) for v in args[:4]], str(int(args[4])))
+        else:
+            raise TypeError("map(file, columns) or map(south, west, north, east, columns)")
+        self._geometry({k: (v.item() if hasattr(v, "item") else v) for k, v in g.items()})
+
+    def raster(self, file, band=1, resampling="bilinear"):
+        """The values of a raster band on the map (an array (height, width), no data: NaN)."""
+        return self._grid_array(_java("raster", file, int(band), resampling))
+
+    def vector(self, file, value=1.0, attribute=None):
+        """A vector file on the map: the value in the features (or the value of the attribute), 0 outside."""
+        return self._grid_array(_java("vector", file, "" if attribute is None else attribute, float(value)))
+
+    def add_layer(self, name, values):
+        """Adds a layer for init() and step() (layer(name))."""
+        v = np.asarray(values, dtype=np.float64).reshape(self.height, self.width)
+        self._layers[name] = v
+        if not BROWSER:
+            _java("add_layer", name, value=np.ascontiguousarray(v).ravel())
+
+    def background(self, name, file):
+        """A map under the agents in Bio7 (an RGB raster; the page shows its online map)."""
+        if not BROWSER:
+            _java("background", name, file)
+
+    def background_web(self, name, source, attribution=None):
+        """A web map under the agents in Bio7 (in load(); loaded from the internet once and cached): "topo"
+        (OpenTopoMap), "osm" (OpenStreetMap), "satellite" (Sentinel-2 cloudless of EOX) or a tile address with
+        {z}, {x} and {y}. Its attribution is shown in the image; use web maps by the terms of their providers."""
+        if not BROWSER:
+            _java("background_web", name, source, attribution or "")
+
+    def background_values(self, name, values, lo, hi, *colors):
+        """Values on the cells of the map (e.g., self.hillshade(elevation)) as a background in Bio7 (in load())."""
+        if not BROWSER:
+            _java("background_values", name, float(lo), float(hi), *colors, value=np.ascontiguousarray(values, dtype=np.float64).ravel())
+
+    def attribution(self, text):
+        """The sources and licenses of the data (shown on the map of the page)."""
+        if not BROWSER:
+            _java("attribution", text)
+
+    def show_on_globe(self):
+        """Shows the model on the WorldWind globe of Bio7 instead of the map image (call it in load())."""
+        if not BROWSER:
+            _java("globe")
+
+    # init() and step(): the map
+    def layer(self, name):
+        """A copy of a loaded layer for this setup (an array (height, width)), None if unknown."""
+        return self._work.get(name)
+
+    def show_values(self, values, lo, hi, *colors):
+        """Shows values on the map (e.g., a layer) with a color map (#rrggbbaa: over the background)."""
+        self._shown = (np.asarray(values, dtype=float), float(lo), float(hi), list(colors) if len(colors) >= 2 else list(VIRIDIS))
+
+    def hide_values(self):
+        self._shown = None
+
+    def show_background(self, name):
+        """Shows a background of load() (None: none)."""
+        self._background = "" if name is None else str(name)
+
+    def map_x(self, lon):
+        """The x of a longitude in cells of the map (0 at the left border, fractional)."""
+        return (lon * _MERCATOR / 180 - self.origin_x) / self.cell_width
+
+    def map_y(self, lat):
+        """The y of a latitude in cells of the map (0 at the upper border, fractional)."""
+        return (math.log(math.tan((90 + lat) * math.pi / 360)) / (math.pi / 180) * _MERCATOR / 180 - self.origin_y) / self.cell_height
+
+    def col_at(self, lon, lat):
+        """The column of the cell at the position, -1 outside of the map."""
+        x = self.map_x(lon)
+        return int(math.floor(x)) if self.width > 0 and 0 <= x < self.width else -1
+
+    def row_at(self, lon, lat):
+        y = self.map_y(lat)
+        return int(math.floor(y)) if self.height > 0 and 0 <= y < self.height else -1
+
+    def lon(self, x):
+        """The longitude of the center of the column x."""
+        return (self.origin_x + (x + 0.5) * self.cell_width) / _MERCATOR * 180
+
+    def lat(self, y):
+        return 180 / math.pi * (2 * math.atan(math.exp((self.origin_y + (y + 0.5) * self.cell_height) / _MERCATOR * math.pi)) - math.pi / 2)
+
+    def inside_map(self, lon, lat):
+        return self.col_at(lon, lat) >= 0 and self.row_at(lon, lat) >= 0
+
+    def value_at(self, layer, lon, lat):
+        """The value of a layer at the position (bilinear; the nearest cell beside no data; NaN outside)."""
+        return self._sample(layer, self.map_x(lon), self.map_y(lat))
+
+    def _sample(self, layer, x, y):
+        w, h = self.width, self.height
+        if layer is None or w <= 0 or not (0 <= x < w and 0 <= y < h):
+            return float("nan")
+        v = np.asarray(layer, dtype=float).ravel()
+        fx, fy = max(0.0, min(w - 1.0, x - 0.5)), max(0.0, min(h - 1.0, y - 0.5))
+        x0, y0 = int(math.floor(fx)), int(math.floor(fy))
+        x1, y1 = min(w - 1, x0 + 1), min(h - 1, y0 + 1)
+        tx, ty = fx - x0, fy - y0
+        a, b, c, d = v[y0 * w + x0], v[y0 * w + x1], v[y1 * w + x0], v[y1 * w + x1]
+        if math.isnan(a) or math.isnan(b) or math.isnan(c) or math.isnan(d):
+            return float(v[min(h - 1, int(math.floor(y))) * w + min(w - 1, int(math.floor(x)))])
+        return float((a * (1 - tx) + b * tx) * (1 - ty) + (c * (1 - tx) + d * tx) * ty)
+
+    def slope_at(self, elevation, lon, lat):
+        """The slope of a layer of elevations (m) at the position in degrees (NaN outside)."""
+        x, y, w, h = self.map_x(lon), self.map_y(lat), self.width, self.height
+        if not (0 <= x < w and 0 <= y < h):
+            return float("nan")
+        ground = abs(self.cell_width) * cos_lat(lat)
+        xl, xr, yu, yd = max(0.0, x - 1), min(w - 1e-9, x + 1), max(0.0, y - 1), min(h - 1e-9, y + 1)
+        dzdx = (self._sample(elevation, xr, y) - self._sample(elevation, xl, y)) / ((xr - xl) * ground)
+        dzdy = (self._sample(elevation, x, yd) - self._sample(elevation, x, yu)) / ((yd - yu) * ground)
+        return math.degrees(math.atan(math.sqrt(dzdx * dzdx + dzdy * dzdy)))
+
+    def geo_transform(self):
+        return [self.origin_x, self.cell_width, 0.0, self.origin_y, 0.0, self.cell_height]
+
+    def _field_grid(self):
+        if self.width <= 0:
+            return super()._field_grid()
+        return self.height, self.width
+
+    def _field_dx(self):
+        return self.cell_size_meters
+
+    def agent_counts(self):
+        """The number of the agents in each cell of the map (an array (height, width))."""
+        n = np.zeros((self.height, self.width))
+        for a in self.agents:
+            x, y = self.col_at(a.lon, a.lat), self.row_at(a.lon, a.lat)
+            if x >= 0 and y >= 0:
+                n[y, x] += 1
+        return n
+
+    def save_geotiff(self, file, values):
+        """Writes values on the map (an array (height, width)) as a GeoTIFF in EPSG:3857 (only in Bio7)."""
+        if BROWSER:
+            return
+        import bio7
+        v = np.asarray(values, dtype=np.float64).reshape(self.height, self.width)
+        bio7.call("sim_geotiff", str(file), "values", value=np.ascontiguousarray(v).ravel())
+
+    def _grid_array(self, v):
+        return np.asarray(v, dtype=np.float64).reshape(self.height, self.width)
+
+    def _geometry(self, g):
+        self.width, self.height = int(g["width"]), int(g["height"])
+        self.origin_x, self.origin_y = float(g["originX"]), float(g["originY"])
+        self.cell_width, self.cell_height = float(g["cellWidth"]), float(g["cellHeight"])
+        self.cell_size_meters = float(g["cellSizeMeters"])
+        self.south, self.west, self.north, self.east = float(g["south"]), float(g["west"]), float(g["north"]), float(g["east"])
+        self.crs = str(g.get("crs", ""))
+
+    def _load(self):
+        self._layers = {}
+        if BROWSER:
+            if "GEO" in globals() and GEO:
+                self._geometry(GEO)
+                for k, v in GEO["layers"].items():
+                    self._layers[k] = np.asarray(v, dtype=np.float64).reshape(self.height, self.width)
+        else:
+            self.load()
 
     def area(self, south, west, north, east):
         """The area of the model (the globe flies to it, the map shows it)."""
@@ -1389,8 +1786,20 @@ class GeoAgentModel(Simulation):
 
     def _prepare(self):
         self.agents = []
+        self._work = {k: v.copy() for k, v in self._layers.items()}
+        self._shown = None
 
     def _state(self):
+        s = self._agents_state()
+        if self._shown is not None:
+            v, lo, hi, colors = self._shown
+            # "ramp": "colors" are the colors of the agents
+            s.update({"shown": np.ascontiguousarray(v, dtype=np.float64).ravel(), "min": lo, "max": hi, "ramp": colors})
+        if self._background is not None:
+            s["background"] = [self._background]
+        return s
+
+    def _agents_state(self):
         a = self.agents
         return {"area": [self.south, self.west, self.north, self.east], "size": float(self.agent_size), "color": self.agent_color,
                 "shape": self.agent_shape, "meters": float(self.agent_size_meters), "pitch": float(self.view_pitch),
@@ -1432,7 +1841,10 @@ def _spec(cls):
                 seen.add(name)
                 actions.append({"name": name, "label": v._bio7_action["label"], "group": v._bio7_action["group"]})
     doc = (cls.__doc__ or "").strip()
-    return {"name": cls.__name__, "kind": kind, "language": "python", "description": " ".join(doc.split()), "params": params, "actions": actions}
+    # geospatial agents with an own load(): the map image in Bio7
+    has_load = kind == "GeoAgentModel" and cls.load is not GeoAgentModel.load
+    return {"name": cls.__name__, "kind": kind, "language": "python", "description": " ".join(doc.split()), "params": params, "actions": actions,
+            "load": has_load}
 
 
 def simulation(cls, source=None):
@@ -1468,7 +1880,7 @@ def _measures(m):
     for name, value in m._charts:
         r[name] = value
     for c in m._more_charts:
-        if c.get("k") == "line":
+        if c.get("k") in ("line", "stacked"):
             r[c["t"] + ": " + c["n"]] = c["y"]
     r.update(m._records)
     return r
@@ -1617,7 +2029,7 @@ def _do(op, arg=""):
     if m is None:
         raise RuntimeError("No model: call simulation(MyModel) at the end of the script")
     if op == "load":
-        if isinstance(m, GeoGridModel):
+        if isinstance(m, (GeoGridModel, GeoAgentModel)):
             m._load()
         return {}
     if op == "setup":

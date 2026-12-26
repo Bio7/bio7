@@ -225,7 +225,7 @@ public class HtmlSimulation {
 	 * model (e.g., agents with sim.geoAgents = {lon, lat, colors, sizes, labels}). The page has a "Map" panel (the base map, the
 	 * opacity, the map on or off). Colors with an alpha (#rrggbbaa) show the map.
 	 *
-	 * @param basemap     "topo" (OpenTopoMap, CC-BY-SA) or "osm" (OpenStreetMap: only
+	 * @param basemap     "topo" (OpenTopoMap, CC-BY-SA), "satellite" (Sentinel-2 cloudless of EOX, CC BY 4.0) or "osm" (OpenStreetMap: only
 	 *                    for a page on a web server, its tile servers block a local
 	 *                    file); both need no key and show their attribution
 	 * @param opacity     the opacity of the grid (0 - 1)
@@ -702,7 +702,9 @@ public class HtmlSimulation {
 			  ctx.fillText(title, left, 17 * r);
 			  ctx.strokeStyle = cssColor('--border'); ctx.lineWidth = r; ctx.strokeRect(left, top, pw, ph);
 			  ctx.font = (10 * r) + 'px ' + cssColor('--font');
-			  if (kind === 'bars') {
+			  if (kind === 'pie') { drawPie(ctx, r, left, top, W, ph, bars, color, own); return; }
+			  if (kind === 'histogram') { drawHistogram(ctx, r, left, top, pw, ph, bars, color); return; }
+			  if (kind === 'stacked') { drawStacked(ctx, r, left, top, pw, ph, data, color); return; }
 			    const n = Math.min(bars.labels.length, bars.values.length); if (n === 0) return;
 			    let ymin = 0, ymax = 0; for (let i = 0; i < n; i++) { ymin = Math.min(ymin, bars.values[i]); ymax = Math.max(ymax, bars.values[i]); }
 			    if (ymax === ymin) ymax = ymin + 1; ymax *= 1.05;
@@ -749,12 +751,85 @@ public class HtmlSimulation {
 			    /* At most about 2000 points (every n-th value) */
 			    const n = Math.max(1, Math.floor(s.length / 2000));
 			    for (let i = 0; i < s.length; i += n) { const x = X(s[i][0]), y = Y(s[i][1]); if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y); }
+			    if (kind === 'points') {
+			      /* A scatter plot: dots with a ring of the card (overlapping points stay visible) */
+			      ctx.beginPath(); ctx.fillStyle = c; ctx.strokeStyle = cssColor('--card'); ctx.lineWidth = r;
+			      for (let i = 0; i < s.length; i++) { ctx.beginPath(); ctx.arc(X(s[i][0]), Y(s[i][1]), 4 * r, 0, 2 * Math.PI); ctx.fill(); ctx.stroke(); }
+			      ctx.fillStyle = c; ctx.fillRect(left + pw + 12 * r, top + k * 18 * r, 12 * r, 10 * r);
+			      ctx.fillStyle = cssColor('--text'); ctx.textAlign = 'left'; ctx.fillText(name + ' (' + s.length + ')', left + pw + 28 * r, top + k * 18 * r + 9 * r);
+			      k++; return;
+			    }
 			    ctx.stroke();
 			    if (kind === 'xy' && s.length) { const q = s[s.length - 1]; ctx.fillStyle = c; ctx.beginPath(); ctx.arc(X(q[0]), Y(q[1]), 3.5 * r, 0, 2 * Math.PI); ctx.fill(); }
 			    ctx.fillStyle = c; ctx.fillRect(left + pw + 12 * r, top + k * 18 * r, 12 * r, 10 * r);
 			    ctx.fillStyle = cssColor('--text'); ctx.textAlign = 'left'; const last = s[s.length - 1][1];
 			    ctx.fillText(name + ': ' + (Math.abs(last) >= 1e5 || (Math.abs(last) < 1e-3 && last !== 0) ? last.toExponential(2) : +last.toFixed(3)), left + pw + 28 * r, top + k * 18 * r + 9 * r);
 			    k++;
+			  });
+			}
+			/* The slices of a pie: more than six the five largest and "Other" (as in Bio7) */
+			function pieSlices(bars) {
+			  const n = Math.min(bars.labels.length, bars.values.length), idx = [];
+			  for (let i = 0; i < n; i++) idx.push(i);
+			  if (n <= 6) return idx.map(function (i) { return { label: String(bars.labels[i]), value: Math.max(0, bars.values[i]), index: i }; });
+			  idx.sort(function (a, b) { return bars.values[b] - bars.values[a]; });
+			  const out = idx.slice(0, 5).map(function (i, k) { return { label: String(bars.labels[i]), value: Math.max(0, bars.values[i]), index: k }; });
+			  let rest = 0; for (let k = 5; k < n; k++) rest += Math.max(0, bars.values[idx[k]]);
+			  out.push({ label: 'Other', value: rest, index: -1 }); return out;
+			}
+			function drawPie(ctx, r, left, top, W, ph, bars, color, own) {
+			  const s = pieSlices(bars); let total = 0; s.forEach(function (q) { total += q.value; }); if (!(total > 0)) return;
+			  let lw = 0; s.forEach(function (q) { lw = Math.max(lw, ctx.measureText(q.label + ': 100.0 %').width); });
+			  const lx = Math.max(left + 60 * r, W - lw - 40 * r), d = Math.min(lx - left - 20 * r, ph), cx = left + d / 2, cy = top + ph / 2;
+			  if (d < 30 * r) return;
+			  let a = -Math.PI / 2;
+			  s.forEach(function (q, k) {
+			    const arc = q.value / total * 2 * Math.PI, c = q.index < 0 ? '#7f7f7f' : color(own ? q.index : k);
+			    ctx.fillStyle = c; ctx.beginPath(); ctx.moveTo(cx, cy); ctx.arc(cx, cy, d / 2, a, a + arc); ctx.closePath(); ctx.fill();
+			    ctx.strokeStyle = cssColor('--card'); ctx.lineWidth = 2 * r; ctx.stroke();
+			    ctx.fillRect(lx, top + k * 18 * r, 12 * r, 10 * r);
+			    ctx.fillStyle = cssColor('--text'); ctx.textAlign = 'left'; ctx.fillText(q.label + ': ' + (100 * q.value / total).toFixed(1) + ' %', lx + 16 * r, top + k * 18 * r + 9 * r);
+			    a += arc;
+			  });
+			  ctx.fillStyle = cssColor('--card'); ctx.beginPath(); ctx.arc(cx, cy, d * 0.275, 0, 2 * Math.PI); ctx.fill();
+			}
+			function drawHistogram(ctx, r, left, top, pw, ph, bars, color) {
+			  const v = bars.values, n = v.length; if (!n) return;
+			  let ymax = 0; for (let i = 0; i < n; i++) ymax = Math.max(ymax, v[i]); if (ymax === 0) ymax = 1; ymax *= 1.05;
+			  const Y = function (q) { return top + ph - q / ymax * ph; }, ys = niceStep(ymax);
+			  ctx.textAlign = 'right';
+			  for (let q = 0; q <= ymax; q += ys) { ctx.strokeStyle = cssColor('--grid'); ctx.beginPath(); ctx.moveTo(left, Y(q)); ctx.lineTo(left + pw, Y(q)); ctx.stroke(); ctx.fillStyle = cssColor('--muted'); ctx.fillText(chartNumber(q), left - 5 * r, Y(q) + 3 * r); }
+			  const lo = bars.lo, hi = bars.hi, xs = niceStep(hi - lo); ctx.textAlign = 'center';
+			  for (let q = Math.ceil(lo / xs) * xs; q <= hi; q += xs) ctx.fillText(chartNumber(q), left + (q - lo) / (hi - lo) * pw, top + ph + 15 * r);
+			  const bw = pw / n; ctx.fillStyle = color(0);
+			  for (let i = 0; i < n; i++) ctx.fillRect(left + i * bw + r, Y(v[i]), Math.max(r, bw - r), top + ph - Y(v[i]));
+			}
+			function drawStacked(ctx, r, left, top, pw, ph, data, color) {
+			  const list = [], names = []; data.forEach(function (s, name) { list.push(s); names.push(name); });
+			  let steps = 0; list.forEach(function (s) { steps = Math.max(steps, s.length); }); if (!steps) return;
+			  const xs = new Array(steps).fill(0), cum = list.map(function () { return new Array(steps).fill(0); });
+			  list.forEach(function (s, k) {
+			    const off = steps - s.length;
+			    for (let i = 0; i < steps; i++) { const v = i >= off ? s[i - off][1] : 0; if (i >= off) xs[i] = s[i - off][0]; cum[k][i] = (k > 0 ? cum[k - 1][i] : 0) + (v === v ? Math.max(0, v) : 0); }
+			  });
+			  let ymax = 0; for (let i = 0; i < steps; i++) ymax = Math.max(ymax, cum[list.length - 1][i]); if (ymax === 0) ymax = 1; ymax *= 1.05;
+			  let xmin = xs[0], xmax = xs[steps - 1]; if (xmax === xmin) xmax = xmin + 1;
+			  const X = function (v) { return left + (v - xmin) / (xmax - xmin) * pw; }, Y = function (v) { return top + ph - v / ymax * ph; };
+			  const ys = niceStep(ymax); ctx.textAlign = 'right';
+			  for (let v = 0; v <= ymax; v += ys) { ctx.strokeStyle = cssColor('--grid'); ctx.beginPath(); ctx.moveTo(left, Y(v)); ctx.lineTo(left + pw, Y(v)); ctx.stroke(); ctx.fillStyle = cssColor('--muted'); ctx.fillText(chartNumber(v), left - 5 * r, Y(v) + 3 * r); }
+			  const xst = niceStep(xmax - xmin); ctx.textAlign = 'center';
+			  for (let v = Math.ceil(xmin / xst) * xst; v <= xmax; v += xst) ctx.fillText(+v.toFixed(6), X(v), top + ph + 15 * r);
+			  list.forEach(function (s, k) {
+			    const c = color(k); ctx.fillStyle = c; ctx.beginPath();
+			    for (let i = 0; i < steps; i++) { if (i === 0) ctx.moveTo(X(xs[i]), Y(cum[k][i])); else ctx.lineTo(X(xs[i]), Y(cum[k][i])); }
+			    for (let i = steps - 1; i >= 0; i--) ctx.lineTo(X(xs[i]), Y(k > 0 ? cum[k - 1][i] : 0));
+			    ctx.closePath(); ctx.fill();
+			    ctx.strokeStyle = cssColor('--card'); ctx.lineWidth = 2 * r; ctx.beginPath();
+			    for (let i = 0; i < steps; i++) { if (i === 0) ctx.moveTo(X(xs[i]), Y(cum[k][i])); else ctx.lineTo(X(xs[i]), Y(cum[k][i])); }
+			    ctx.stroke();
+			    ctx.fillStyle = c; ctx.fillRect(left + pw + 12 * r, top + k * 18 * r, 12 * r, 10 * r);
+			    const last = s.length ? s[s.length - 1][1] : 0;
+			    ctx.fillStyle = cssColor('--text'); ctx.textAlign = 'left'; ctx.fillText(names[k] + ': ' + (Math.abs(last) >= 1e5 || (Math.abs(last) < 1e-3 && last !== 0) ? last.toExponential(2) : +last.toFixed(3)), left + pw + 28 * r, top + k * 18 * r + 9 * r);
 			  });
 			}
 
@@ -1542,6 +1617,11 @@ public class HtmlSimulation {
 			  chartLine: function (title, name, x, y) { moreChart(title, 'line').add(name, x, y); },
 			  chartXY: function (title, name, x, y) { moreChart(title, 'xy').add(name, x, y); },
 			  chartBars: function (title, labels, values) { const c = moreChart(title, 'bars'); c.labels = labels; c.values = values; },
+			  /* A pie (replaced), stacked areas over the steps, a histogram of counts (replaced), points of a series (replaced) */
+			  chartPie: function (title, labels, values) { const c = moreChart(title, 'pie'); c.labels = labels; c.values = values; },
+			  chartStacked: function (title, name, x, y) { moreChart(title, 'stacked').add(name, x, y); },
+			  chartHistogram: function (title, counts, lo, hi) { const c = moreChart(title, 'histogram'); c.values = counts; c.lo = lo; c.hi = hi; },
+			  chartPoints: function (title, name, xs, ys) { const c = moreChart(title, 'points'), p = []; for (let i = 0; i < Math.min(xs.length, ys.length); i++) p.push([xs[i], ys[i]]); c.series.set(name, p); },
 			  chartColors: function (title, colors) { chartColorMap.set(title, colors); },
 			  clearChart: function () { series.clear(); moreCharts.clear(); },
 			  pause: function () { playing = false; updatePlay(); },
@@ -1737,6 +1817,7 @@ public class HtmlSimulation {
 			const BASEMAPS = {
 			  osm: { label: 'OpenStreetMap', url: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png', attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors', maxZoom: 19 },
 			  topo: { label: 'OpenTopoMap (terrain)', url: 'https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png', attribution: 'Map data: &copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors, SRTM | Map style: &copy; <a href="https://opentopomap.org">OpenTopoMap</a> (CC-BY-SA)', maxZoom: 17 },
+			  satellite: { label: 'Satellite (Sentinel-2 cloudless)', url: 'https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless_3857/default/g/{z}/{y}/{x}.jpg', attribution: '<a href="https://cloudless.eox.at">EOxCloudless</a> https://cloudless.eox.at by <a href="https://eox.at">EOX IT Services GmbH</a> (Contains modified Copernicus Sentinel data 2016, <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>)', maxZoom: 14 },
 			};
 			/*
 			 * The tile servers of OpenStreetMap need the address of the page (Referer, tile usage policy): a local file

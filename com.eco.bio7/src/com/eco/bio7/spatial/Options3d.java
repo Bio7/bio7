@@ -790,6 +790,7 @@ public class Options3d extends ViewPart {
 		});
 
 		createModelTab(expandBar);
+		createPointCloudTab(expandBar);
 
 		/* The texture and in addition the height map (surface plot) in one tab! */
 		Composite compositeTexture = createTextureTab(expandBar);
@@ -2242,6 +2243,439 @@ public class Options3d extends ViewPart {
 			}
 		});
 		scrollModel.setMinSize(200, 560);
+	}
+
+	/*
+	 * The tab for a point cloud (LiDAR, a LAS file): loaded in a job (thinned to
+	 * a maximum number of points), colors, point size, the exaggeration of the z
+	 * axis and the visible classes. The clipping box and the plane cut the cloud.
+	 */
+	private void createPointCloudTab(CTabFolder tabFolder) {
+		final CTabItem cloudItem = new CTabItem(tabFolder, SWT.NONE);
+		cloudItem.setText("Point Cloud");
+		ScrolledComposite scroll = new ScrolledComposite(tabFolder, SWT.V_SCROLL);
+		final Composite composite = new Composite(scroll, SWT.NONE);
+		cloudItem.setControl(scroll);
+		composite.setLayout(new GridLayout(1, false));
+		scroll.setContent(composite);
+		scroll.setExpandVertical(true);
+		scroll.setExpandHorizontal(true);
+		scroll.setAlwaysShowScrollBars(true);
+		/* The content as wide as the tab (the texts wrap, no horizontal scrolling) */
+		final Runnable relayout = () -> {
+			if (scroll.isDisposed()) {
+				return;
+			}
+			int width = Math.max(150, scroll.getClientArea().width);
+			composite.layout(true, true);
+			scroll.setMinSize(composite.computeSize(width, SWT.DEFAULT));
+		};
+		scroll.addListener(SWT.Resize, e -> relayout.run());
+
+		final SpatialStructure current = SpatialStructure.getSpatialStructureInstance();
+		final PointCloudLayer layer0 = current != null ? current.getPointCloud() : null;
+		final Display display = composite.getDisplay();
+
+		final Label infoLabel = new Label(composite, SWT.WRAP);
+		infoLabel.setLayoutData(wrapData(1));
+		infoLabel.setText(layer0 != null ? layer0.getInfo() : "No point cloud loaded (LAS 1.0 - 1.4)");
+		/* The information (wraps: the layout with the new height) */
+		final java.util.function.Consumer<String> setInfo = text -> {
+			if (!infoLabel.isDisposed()) {
+				infoLabel.setText(text);
+				relayout.run();
+			}
+		};
+
+		/* The file: the path, the loading (Bio7, R, Python) and the raster */
+		final Group fileGroup = new Group(composite, SWT.NONE);
+		fileGroup.setText("File");
+		fileGroup.setLayout(new GridLayout(2, true));
+		fileGroup.setLayoutData(new GridData(SWT.FILL, SWT.TOP, true, false));
+		final Composite pathRow = new Composite(fileGroup, SWT.NONE);
+		GridLayout pathLayout = new GridLayout(2, false);
+		pathLayout.marginWidth = 0;
+		pathLayout.marginHeight = 0;
+		pathRow.setLayout(pathLayout);
+		pathRow.setLayoutData(new GridData(SWT.FILL, SWT.CENTER, true, false, 2, 1));
+		final Text pathText = new Text(pathRow, SWT.BORDER);
+		GridData gd_path = new GridData(SWT.FILL, SWT.CENTER, true, false);
+		gd_path.widthHint = 100;
+		pathText.setLayoutData(gd_path);
+		pathText.setText(store.getString("pointCloudFile"));
+		pathText.setToolTipText("The LiDAR file (*.las, LAS 1.0 - 1.4, the point formats 0 - 10; *.laz is read with R or Python)");
+		pathText.addModifyListener(e -> store.setValue("pointCloudFile", pathText.getText()));
+		final Button browseButton = new Button(pathRow, SWT.NONE);
+		browseButton.setLayoutData(new GridData(SWT.RIGHT, SWT.CENTER, false, false));
+		browseButton.setText("Browse...");
+		browseButton.setToolTipText("Selects a LAS or LAZ file (*.las, *.laz)");
+		browseButton.addSelectionListener(new SelectionAdapter() {
+			public void widgetSelected(final SelectionEvent e) {
+				FileDialog fd = new FileDialog(browseButton.getShell(), SWT.OPEN);
+				fd.setText("Load Point Cloud");
+				fd.setFilterExtensions(new String[] { "*.las;*.laz;*.LAS;*.LAZ", "*.las;*.LAS", "*.laz;*.LAZ", "*.*" });
+				fd.setFilterNames(new String[] { "Point Clouds (*.las, *.laz)", "LAS (*.las)", "LAZ (*.laz, with R or Python)", "All Files" });
+				String path = fd.open();
+				if (path != null) {
+					pathText.setText(path);
+				}
+			}
+		});
+
+		createModelRowLabel(fileGroup, "Max. Points (Mio.):");
+		final Spinner maxSpinner = createModelSpinner(fileGroup, 1, 1, 10000, 10,
+				store.contains("pointCloudMaxPoints") ? store.getDouble("pointCloudMaxPoints") : 50,
+				"The maximum number of points in millions which are loaded (more points are thinned: every n-th point)."
+						+ "\nAbout 22 bytes of main memory per point (about twice while loading)."
+						+ "\nThe display draws at most the point budget (the level of detail).");
+		maxSpinner.addModifyListener(e -> store.setValue("pointCloudMaxPoints", spinnerValue(maxSpinner)));
+		final Button loadButton = new Button(fileGroup, SWT.NONE);
+		loadButton.setLayoutData(new GridData(SWT.FILL, SWT.CENTER, true, false, 2, 1));
+		loadButton.setText("Load Point Cloud");
+		loadButton.setToolTipText("Loads the LAS file in the background (the progress is shown in the status bar)."
+				+ "\nA LAZ file is read with R (rlas) or Python (laspy) if available.");
+
+		/* R and Python (e.g., for LAZ files): enabled if the packages are installed */
+		final Button rButton = new Button(fileGroup, SWT.NONE);
+		rButton.setLayoutData(new GridData(SWT.FILL, SWT.CENTER, true, false, 1, 1));
+		rButton.setText("Load with R");
+		rButton.setEnabled(false);
+		rButton.setToolTipText("Reads the file (LAS or LAZ) with the R package rlas (also used by lidR); checking...");
+		final Button pyButton = new Button(fileGroup, SWT.NONE);
+		pyButton.setLayoutData(new GridData(SWT.FILL, SWT.CENTER, true, false, 1, 1));
+		pyButton.setText("Load with Python");
+		pyButton.setEnabled(false);
+		pyButton.setToolTipText("Reads the file (LAS or LAZ) with laspy (and lazrs or laszip for LAZ); checking...");
+		final Label externalLabel = new Label(fileGroup, SWT.WRAP);
+		externalLabel.setLayoutData(wrapData(2));
+		externalLabel.setText("R and Python: not checked yet");
+		final Button rasterButton = new Button(fileGroup, SWT.NONE);
+		rasterButton.setLayoutData(new GridData(SWT.FILL, SWT.CENTER, true, false, 2, 1));
+		rasterButton.setText("Raster in ImageJ...");
+		rasterButton.setToolTipText("Opens the file as georeferenced raster in ImageJ (surface, terrain, canopy height, intensity, density)");
+		rasterButton.addListener(SWT.Selection, e -> {
+			java.io.File file = new java.io.File(pathText.getText().trim());
+			if (!file.isFile()) {
+				setInfo.accept("Select a LAS or LAZ file!");
+				return;
+			}
+			com.eco.bio7.geo.LasRasterHandler.open(rasterButton.getShell(), file);
+		});
+		/* The check of R and Python (own processes, in the background, once the tab is shown) */
+		final boolean[] checking = { false };
+		final Runnable checkExternal = () -> {
+			if (checking[0]) {
+				return;
+			}
+			checking[0] = true;
+			externalLabel.setText("Checking R and Python...");
+			Thread thread = new Thread(() -> {
+				PointCloudExternal.Availability r = PointCloudExternal.checkR();
+				PointCloudExternal.Availability py = PointCloudExternal.checkPython();
+				display.asyncExec(() -> {
+					checking[0] = false;
+					if (externalLabel.isDisposed()) {
+						return;
+					}
+					rButton.setEnabled(r.available());
+					rButton.setToolTipText("Reads the file (LAS or LAZ) with the R package rlas (also used by lidR).\n" + r.description());
+					pyButton.setEnabled(py.available());
+					pyButton.setToolTipText("Reads the file (LAS or LAZ) with laspy (and lazrs or laszip for LAZ).\n" + py.description());
+					externalLabel.setText(r.description() + "\n" + py.description());
+					relayout.run();
+				});
+			}, "Check R and Python (point cloud)");
+			thread.setDaemon(true);
+			thread.start();
+		};
+		tabFolder.addListener(SWT.Selection, e -> {
+			if (e.item == cloudItem && !rButton.isDisposed() && (!rButton.getEnabled() || !pyButton.getEnabled())) {
+				checkExternal.run();
+			}
+		});
+		if (tabFolder.getSelection() == cloudItem) {
+			checkExternal.run();
+		}
+
+		/* The display: colors, sizes, the level of detail */
+		final Group displayGroup = new Group(composite, SWT.NONE);
+		displayGroup.setText("Display");
+		displayGroup.setLayout(new GridLayout(2, true));
+		displayGroup.setLayoutData(new GridData(SWT.FILL, SWT.TOP, true, false));
+		final Button showButton = new Button(displayGroup, SWT.CHECK);
+		showButton.setLayoutData(new GridData(SWT.FILL, SWT.CENTER, true, false, 1, 1));
+		showButton.setText("Show Point Cloud");
+		showButton.setToolTipText("Displays the loaded point cloud");
+		showButton.setSelection(layer0 == null || layer0.isShow());
+		final Button removeButton = new Button(displayGroup, SWT.NONE);
+		removeButton.setLayoutData(new GridData(SWT.FILL, SWT.CENTER, true, false, 1, 1));
+		removeButton.setText("Remove");
+		removeButton.setToolTipText("Removes the point cloud (and frees the memory)");
+
+		createModelRowLabel(displayGroup, "Color:");
+		final CCombo colorCombo = new com.eco.bio7.util.ThemeCombo(displayGroup, SWT.READ_ONLY | SWT.BORDER);
+		colorCombo.setItems(PointCloudLayer.COLOR_MODES);
+		colorCombo.setLayoutData(new GridData(SWT.FILL, SWT.CENTER, true, false, 1, 1));
+		colorCombo.setToolTipText("The colors of the points: the elevation (z), the intensity (2 - 98 % stretched), the classes of the LAS specification, the colors of the file or the return number");
+		colorCombo.select(layer0 != null ? layer0.getColorMode() : 0);
+
+		createModelRowLabel(displayGroup, "Point Size:");
+		final Spinner sizeSpinner = createModelSpinner(displayGroup, 1, 10, 200, 5, layer0 != null ? layer0.getPointSize() : 2,
+				"The size of the points in pixels");
+		createModelRowLabel(displayGroup, "Z Exaggeration:");
+		final Spinner zSpinner = createModelSpinner(displayGroup, 1, 1, 1000, 5, layer0 != null ? layer0.getExaggeration() : 1,
+				"The exaggeration of the z axis (1: the same scale as x and y, e.g., 3 for a flat terrain)");
+		createModelRowLabel(displayGroup, "Point Budget (Mio.):");
+		final Spinner budgetSpinner = createModelSpinner(displayGroup, 1, 5, 1000, 5,
+				store.contains("pointCloudBudget") ? store.getDouble("pointCloudBudget") : PointCloudLayer.DEFAULT_BUDGET / 1e6,
+				"The maximum number of points which are drawn (the level of detail: the nearest parts of the cloud"
+						+ "\nin more detail). About 15 bytes of graphics memory per point (the nodes of twice the budget are kept).");
+		if (layer0 != null) {
+			layer0.setPointBudget((int) (spinnerValue(budgetSpinner) * 1e6));
+		}
+		final Label drawnLabel = new Label(displayGroup, SWT.WRAP);
+		drawnLabel.setLayoutData(wrapData(2));
+		drawnLabel.setToolTipText("The points and the nodes of the octree which are drawn");
+		/* The drawn points (while the tab exists) */
+		final Runnable[] drawnUpdate = new Runnable[1];
+		drawnUpdate[0] = () -> {
+			if (drawnLabel.isDisposed()) {
+				return;
+			}
+			SpatialStructure g = SpatialStructure.getSpatialStructureInstance();
+			int[] drawn = g != null && g.getPointCloud().isDisplayed() ? g.getPointCloud().getDrawn() : null;
+			String text = drawn == null ? "Drawn: -" : String.format("Drawn: %.2f Mio. points (%,d nodes)", drawn[0] / 1e6, drawn[1]);
+			if (!text.equals(drawnLabel.getText())) {
+				drawnLabel.setText(text);
+			}
+			display.timerExec(500, drawnUpdate[0]);
+		};
+		display.timerExec(500, drawnUpdate[0]);
+		final Button roundButton = new Button(displayGroup, SWT.CHECK);
+		roundButton.setLayoutData(new GridData(SWT.FILL, SWT.CENTER, true, false, 2, 1));
+		roundButton.setText("Round Points");
+		roundButton.setToolTipText("Draws round points (else squares, slightly faster)");
+		roundButton.setSelection(layer0 == null || layer0.isRound());
+
+		/* The classes (checked: visible) */
+		final Group classGroup = new Group(composite, SWT.NONE);
+		classGroup.setText("Classes (checked: visible)");
+		classGroup.setLayout(new GridLayout(1, false));
+		classGroup.setLayoutData(new GridData(SWT.FILL, SWT.TOP, true, false));
+		final org.eclipse.swt.widgets.Table classTable = new org.eclipse.swt.widgets.Table(classGroup,
+				SWT.CHECK | SWT.BORDER | SWT.V_SCROLL | SWT.FULL_SELECTION);
+		GridData gd_table = new GridData(SWT.FILL, SWT.FILL, true, false);
+		gd_table.heightHint = 140;
+		gd_table.widthHint = 100;
+		classTable.setLayoutData(gd_table);
+		classTable.setToolTipText("The classes of the points (LAS specification); unchecked classes are hidden (noise by default)");
+
+		/* The classes of the loaded cloud with the number of points */
+		final Runnable fillClasses = () -> {
+			if (classTable.isDisposed()) {
+				return;
+			}
+			classTable.removeAll();
+			SpatialStructure grid = SpatialStructure.getSpatialStructureInstance();
+			PointCloudLayer layer = grid != null ? grid.getPointCloud() : null;
+			com.eco.bio7.loader3d.LasData data = layer != null ? layer.getData() : null;
+			if (data == null) {
+				return;
+			}
+			for (int code : data.getClasses()) {
+				org.eclipse.swt.widgets.TableItem item = new org.eclipse.swt.widgets.TableItem(classTable, SWT.NONE);
+				item.setText(String.format("%d  %s  (%,d)", code, com.eco.bio7.loader3d.LasData.className(code),
+						data.getClassCount(code)));
+				item.setData(code);
+				item.setChecked(!layer.isClassHidden(code));
+			}
+		};
+		fillClasses.run();
+		classTable.addListener(SWT.Selection, e -> {
+			if (e.detail == SWT.CHECK && e.item instanceof org.eclipse.swt.widgets.TableItem item) {
+				SpatialStructure grid = SpatialStructure.getSpatialStructureInstance();
+				if (grid != null && item.getData() instanceof Integer code) {
+					grid.getPointCloud().setClassHidden(code, !item.getChecked());
+				}
+			}
+		});
+		final Runnable updateInfo = () -> {
+			SpatialStructure grid = SpatialStructure.getSpatialStructureInstance();
+			if (!infoLabel.isDisposed() && grid != null) {
+				setInfo.accept(grid.getPointCloud().getInfo());
+				colorCombo.select(grid.getPointCloud().getColorMode());
+				fillClasses.run();
+				relayout.run();
+			}
+		};
+
+		/* Loads the file: 0 = the LAS reader of Bio7 (a LAZ file with R or Python), 1 = R, 2 = Python */
+		final java.util.function.IntConsumer load = reader -> {
+			SpatialStructure grid = SpatialStructure.getSpatialStructureInstance();
+			if (grid == null) {
+				setInfo.accept("Open the 3D view first!");
+				return;
+			}
+			final java.io.File file = new java.io.File(pathText.getText().trim());
+			if (!file.isFile()) {
+				setInfo.accept("The file doesn't exist!");
+				return;
+			}
+			int how = reader;
+			if (how == 0) {
+				if (!com.eco.bio7.loader3d.LasReader.isSupported(file)) {
+					setInfo.accept("Unknown format (supported: *.las, *.laz)!");
+					return;
+				}
+				boolean laz;
+				try {
+					laz = com.eco.bio7.loader3d.LasReader.readHeader(file).compressed
+							|| file.getName().toLowerCase().endsWith(".laz");
+				} catch (java.io.IOException ex) {
+					setInfo.accept("The file can't be loaded: " + ex.getMessage());
+					return;
+				}
+				if (laz) {
+					/* LAZ: with R or Python (checked when the tab was shown) */
+					how = rButton.getEnabled() ? 1 : pyButton.getEnabled() ? 2 : -1;
+					if (how < 0) {
+						setInfo.accept("A LAZ file needs R with the package rlas (install.packages(\"lidR\")) or Python with laspy (pip install \"laspy[lazrs]\")!");
+						checkExternal.run();
+						return;
+					}
+				}
+			}
+			final int mode = how;
+			final long maxPoints = Math.round(spinnerValue(maxSpinner) * 1_000_000);
+			loadButton.setEnabled(false);
+			rButton.setEnabled(false);
+			pyButton.setEnabled(false);
+			setInfo.accept("Loading " + file.getName() + (mode == 1 ? " with R..." : mode == 2 ? " with Python..." : "..."));
+			org.eclipse.core.runtime.jobs.Job job = new org.eclipse.core.runtime.jobs.Job("Load Point Cloud") {
+				@Override
+				protected org.eclipse.core.runtime.IStatus run(org.eclipse.core.runtime.IProgressMonitor m) {
+					org.eclipse.core.runtime.IProgressMonitor monitor = MeasureStatus.wrap(getName(), m);
+					String message;
+					try {
+						com.eco.bio7.loader3d.LasData data;
+						if (mode == 1) {
+							data = PointCloudExternal.readWithR(file, maxPoints, monitor);
+						} else if (mode == 2) {
+							data = PointCloudExternal.readWithPython(file, maxPoints, monitor);
+						} else {
+							monitor.beginTask("Load " + file.getName(), 1000);
+							final int[] reported = { 0 };
+							data = com.eco.bio7.loader3d.LasReader.read(file, maxPoints, (done, total) -> {
+								int work = (int) (1000 * done / Math.max(1, total));
+								if (work > reported[0]) {
+									monitor.worked(work - reported[0]);
+									reported[0] = work;
+								}
+								return !monitor.isCanceled();
+							});
+						}
+						if (data == null) {
+							message = "The loading was canceled!";
+						} else {
+							grid.getPointCloud().setPointBudget((int) ((store.contains("pointCloudBudget") ? store.getDouble("pointCloudBudget")
+									: PointCloudLayer.DEFAULT_BUDGET / 1e6) * 1e6));
+							grid.getPointCloud().setData(data);
+							grid.getPointCloud().setShow(true);
+							message = null;
+						}
+					} catch (java.io.IOException | RuntimeException | OutOfMemoryError ex) {
+						message = ex instanceof OutOfMemoryError
+								? "Not enough memory: reduce the maximum number of points!"
+								: "The file can't be loaded: " + ex.getMessage();
+					} finally {
+						monitor.done();
+					}
+					final String msg = message;
+					display.asyncExec(() -> {
+						if (loadButton.isDisposed()) {
+							return;
+						}
+						loadButton.setEnabled(true);
+						PointCloudExternal.Availability r = PointCloudExternal.checkRCached();
+						PointCloudExternal.Availability py = PointCloudExternal.checkPythonCached();
+						rButton.setEnabled(r != null && r.available());
+						pyButton.setEnabled(py != null && py.available());
+						showButton.setSelection(true);
+						updateInfo.run();
+						if (msg != null) {
+							setInfo.accept(msg);
+						}
+					});
+					return m.isCanceled() ? org.eclipse.core.runtime.Status.CANCEL_STATUS
+							: org.eclipse.core.runtime.Status.OK_STATUS;
+				}
+			};
+			job.setUser(true);
+			job.schedule();
+		};
+		loadButton.addListener(SWT.Selection, e -> load.accept(0));
+		rButton.addListener(SWT.Selection, e -> load.accept(1));
+		pyButton.addListener(SWT.Selection, e -> load.accept(2));
+		showButton.addSelectionListener(new SelectionAdapter() {
+			public void widgetSelected(final SelectionEvent e) {
+				SpatialStructure grid = SpatialStructure.getSpatialStructureInstance();
+				if (grid != null) {
+					grid.getPointCloud().setShow(showButton.getSelection());
+					setInfo.accept(grid.getPointCloud().getInfo());
+				}
+			}
+		});
+		removeButton.addSelectionListener(new SelectionAdapter() {
+			public void widgetSelected(final SelectionEvent e) {
+				SpatialStructure grid = SpatialStructure.getSpatialStructureInstance();
+				if (grid != null) {
+					/* The buffers are deleted with the next frame (OpenGL thread) */
+					grid.getPointCloud().setData(null);
+					updateInfo.run();
+				}
+			}
+		});
+		colorCombo.addListener(SWT.Selection, e -> {
+			SpatialStructure grid = SpatialStructure.getSpatialStructureInstance();
+			if (grid != null) {
+				grid.getPointCloud().setColorMode(colorCombo.getSelectionIndex());
+			}
+		});
+		sizeSpinner.addModifyListener(e -> {
+			SpatialStructure grid = SpatialStructure.getSpatialStructureInstance();
+			if (grid != null) {
+				grid.getPointCloud().setPointSize((float) spinnerValue(sizeSpinner));
+			}
+		});
+		zSpinner.addModifyListener(e -> {
+			SpatialStructure grid = SpatialStructure.getSpatialStructureInstance();
+			if (grid != null) {
+				grid.getPointCloud().setExaggeration((float) spinnerValue(zSpinner));
+			}
+		});
+		budgetSpinner.addModifyListener(e -> {
+			store.setValue("pointCloudBudget", spinnerValue(budgetSpinner));
+			SpatialStructure grid = SpatialStructure.getSpatialStructureInstance();
+			if (grid != null) {
+				grid.getPointCloud().setPointBudget((int) (spinnerValue(budgetSpinner) * 1e6));
+			}
+		});
+		roundButton.addSelectionListener(new SelectionAdapter() {
+			public void widgetSelected(final SelectionEvent e) {
+				SpatialStructure grid = SpatialStructure.getSpatialStructureInstance();
+				if (grid != null) {
+					grid.getPointCloud().setRound(roundButton.getSelection());
+				}
+			}
+		});
+		relayout.run();
+	}
+
+	/* A label which wraps (its text doesn't widen the tab) */
+	private static GridData wrapData(int span) {
+		GridData data = new GridData(SWT.FILL, SWT.TOP, true, false, span, 1);
+		data.widthHint = 100;
+		return data;
 	}
 
 	private static void createModelRowLabel(Composite parent, String text) {

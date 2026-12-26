@@ -85,6 +85,18 @@ public class AddRemoveAction extends Action implements IMenuCreator {
 		menuItem3.setText("Delete Columns");
 		new MenuItem(fMenu, SWT.SEPARATOR);
 
+		MenuItem menuItemColumn = new MenuItem(fMenu, SWT.PUSH);
+		menuItemColumn.setText("Rename Column");
+		menuItemColumn.addListener(SWT.Selection, e -> {
+			Grid grid = RTable.getGrid();
+			if (grid != null) {
+				Point[] sel = grid.getCellSelection();
+				if (sel.length > 0) {
+					Bio7Grid.renameColumn(grid, sel[0].x);
+				}
+			}
+		});
+
 		MenuItem menuItem4 = new MenuItem(fMenu, SWT.PUSH);
 
 		menuItem4.setText("Rename Sheet");
@@ -175,9 +187,10 @@ public class AddRemoveAction extends Action implements IMenuCreator {
 				if (grid != null) {
 					Point[] sel = grid.getCellSelection();
 					int index = sel.length == 0 ? grid.getColumnCount() : sel[0].x;
+					java.util.Set<GridColumn> titled = Bio7Grid.titledColumns(grid);
 					GridHistory.of(grid).recordGrid("Add Column", () -> {
 						new GridColumn(grid, SWT.NONE, index).setWidth(50);
-						renameColumnsSorted(grid);
+						Bio7Grid.letterColumns(grid, titled);
 					});
 				}
 
@@ -198,9 +211,10 @@ public class AddRemoveAction extends Action implements IMenuCreator {
 				if (grid != null) {
 					Point[] sel = grid.getCellSelection();
 					int index = sel.length == 0 ? grid.getColumnCount() : sel[0].x + 1;
+					java.util.Set<GridColumn> titled = Bio7Grid.titledColumns(grid);
 					GridHistory.of(grid).recordGrid("Add Column", () -> {
 						new GridColumn(grid, SWT.NONE, index).setWidth(50);
-						renameColumnsSorted(grid);
+						Bio7Grid.letterColumns(grid, titled);
 					});
 				}
 
@@ -326,28 +340,16 @@ public class AddRemoveAction extends Action implements IMenuCreator {
 		for (Point p : sel) {
 			columns.add(p.x);
 		}
+		java.util.Set<GridColumn> titled = Bio7Grid.titledColumns(grid);
 		GridHistory.of(grid).recordGrid("Delete Columns", () -> {
 			for (int column : columns) {
 				if (column < grid.getColumnCount()) {
 					grid.getColumn(column).dispose();
 				}
 			}
-			renameColumns(grid);
+			Bio7Grid.letterColumns(grid, titled);
 		});
 	}
 
-	/* The titles of the columns again (A, B, C, ...) */
-	private static void renameColumns(Grid grid) {
-		for (int i = 0; i < grid.getColumnCount(); i++) {
-			grid.getColumn(i).setText(Bio7Grid.columnName(i));
-		}
-	}
-
-	private void renameColumnsSorted(Grid grid) {
-		for (int i = 0; i < grid.getColumnCount(); i++) {
-			GridColumn c = grid.getColumn(i);
-			c.setText(Bio7Grid.columnName(i));
-		}
-	}
 
 }

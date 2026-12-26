@@ -69,9 +69,13 @@ final class GridDisplay {
 
 	/**
 	 * A map under the grid (e.g., a satellite image or a drawn map): RGB pixels of
-	 * the extent of the grid, row by row from the top.
+	 * the extent of the grid, row by row from the top, the attribution of the map
+	 * (shown in the image; null: none).
 	 */
-	record Background(int[] rgb, int width, int height) {
+	record Background(int[] rgb, int width, int height, String attribution) {
+		Background(int[] rgb, int width, int height) {
+			this(rgb, width, height, null);
+		}
 	}
 
 	/* The map sampled to the size of the image (the last one: kept while the size and the map stay) */
@@ -168,13 +172,18 @@ final class GridDisplay {
 		}
 		again = null;
 		/* With shapes and images: a finer image (at least about 800 pixels) */
-		int wanted = drawing.isEmpty() ? Math.max(1, Math.min(16, 480 / Math.max(w, h))) : Math.max(1, Math.min(24, (int) Math.ceil(800.0 / Math.max(w, h))));
+		int wanted = drawing.isEmpty() ? Math.max(1, Math.min(16, 480 / Math.max(w, h))) : shapeScale(w, h);
+		/* The map of geospatial agents: always the scale of the shapes (the sizes of the agents are pixels of this scale) */
+		boolean agentMap = model instanceof GeoAgentModel<?> gm && gm.onMap();
+		if (agentMap) {
+			wanted = shapeScale(w, h);
+		}
 		/*
 		 * The scale is not reduced for the same grid (e.g., a step without shapes):
 		 * else the image gets another size and its window is replaced (a new tab
 		 * flashes), the shapes are drawn in some steps only
 		 */
-		if (w == shownW && h == shownH && shownScale > wanted) {
+		if (!agentMap && w == shownW && h == shownH && shownScale > wanted) {
 			wanted = shownScale;
 		}
 		/* Ovals: at least 7 pixels per cell (an oval of 5 pixels and a border) */
@@ -231,6 +240,11 @@ final class GridDisplay {
 			g.dispose();
 			bi.getRGB(0, 0, iw, ih, pixels, 0, iw);
 		}
+		/* The attribution of the map (required by the licenses of web maps) in the lower right corner */
+		Background shownMap = alphaMode ? background : null;
+		if (shownMap != null && shownMap.attribution() != null && !shownMap.attribution().isBlank()) {
+			paintAttribution(pixels, iw, ih, shownMap.attribution());
+		}
 		final ij.gui.Overlay overlay = overlaid.isEmpty() ? null : Overlay.imageJ(overlaid, scale);
 		Simulation.ui(() -> {
 			try {
@@ -247,6 +261,10 @@ final class GridDisplay {
 					}
 					image.setOverlay(overlay);
 					image.show();
+					/* A georeferenced map: the whole image in its panel (the panel gets its size after the layout) */
+					if (model instanceof GeoGridModel || model instanceof GeoAgentModel<?> am && am.onMap()) {
+						fitLater(image);
+					}
 				} else {
 					image.setProcessor(new ColorProcessor(iw, ih, pixels));
 					/* The overlay of the model (only if it has one: else an overlay of the user stays) */
@@ -254,6 +272,11 @@ final class GridDisplay {
 						image.setOverlay(overlay);
 					}
 					image.updateAndDraw();
+				}
+				if (model instanceof GeoGridModel geo) {
+					georeference(image, geo.geoTransform(), geo.crs, scale);
+				} else if (model instanceof GeoAgentModel<?> agentsMap && agentsMap.width > 0) {
+					georeference(image, agentsMap.geoTransform(), agentsMap.crs, scale);
 				}
 				listen(image);
 			} finally {
@@ -275,6 +298,111 @@ final class GridDisplay {
 				}
 			}
 		});
+	}
+
+	/*
+	 * The image of a georeferenced grid gets the geotransform (a pixel is 1/scale
+	 * of a cell) and the coordinate system: the Geo panel shows the coordinates,
+	 * the grid and the scale bar, its tools work on the image (set again only if
+	 * it changes, e.g., another scale)
+	 */
+	private static final String GEOREFERENCED = "com.eco.bio7.simulation.georeferenced";
+
+	private static void georeference(ImagePlus imp, double[] g, String wkt, int scale) {
+		if (g[1] == 0 || g[5] == 0) {
+			return;
+		}
+		double[] gt = { g[0], g[1] / scale, 0, g[3], 0, g[5] / scale };
+		String crs = wkt == null || wkt.isBlank() ? null : wkt;
+		String key = java.util.Arrays.toString(gt) + crs;
+		if (key.equals(imp.getProperty(GEOREFERENCED))) {
+			return;
+		}
+		try {
+			com.eco.bio7.geo.GdalImageJ.georeference(imp, gt, crs, null);
+			imp.setProperty(GEOREFERENCED, key);
+		} catch (RuntimeException | LinkageError e) {
+			/* The image stays without the georeference */
+		}
+	}
+
+	/*
+	 * A small text on a light box in the lower right corner: wrapped at the words
+	 * into the right 70 % of the image (the scale bar is on the left), at most three
+	 * lines, the last one shortened if needed.
+	 */
+	private static void paintAttribution(int[] pixels, int iw, int ih, String text) {
+		java.awt.image.BufferedImage bi = new java.awt.image.BufferedImage(iw, ih, java.awt.image.BufferedImage.TYPE_INT_RGB);
+		bi.setRGB(0, 0, iw, ih, pixels, 0, iw);
+		java.awt.Graphics2D g = bi.createGraphics();
+		g.setRenderingHint(java.awt.RenderingHints.KEY_TEXT_ANTIALIASING, java.awt.RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
+		g.setFont(new java.awt.Font(java.awt.Font.SANS_SERIF, java.awt.Font.PLAIN, Math.max(11, Math.min(iw, ih) / 45)));
+		java.awt.FontMetrics fm = g.getFontMetrics();
+		int maxW = Math.max(40, iw * 7 / 10 - 12);
+		java.util.List<String> lines = new java.util.ArrayList<>();
+		String line = "";
+		for (String word : text.trim().split("\\s+")) {
+			String next = line.isEmpty() ? word : line + " " + word;
+			if (!line.isEmpty() && fm.stringWidth(next) > maxW) {
+				lines.add(line);
+				line = word;
+			} else {
+				line = next;
+			}
+		}
+		lines.add(line);
+		if (lines.size() > 3) {
+			String rest = String.join(" ", lines.subList(2, lines.size()));
+			lines = new java.util.ArrayList<>(lines.subList(0, 2));
+			lines.add(rest);
+		}
+		for (int k = 0; k < lines.size(); k++) {
+			String t = lines.get(k);
+			if (fm.stringWidth(t) > maxW) {
+				while (t.length() > 4 && fm.stringWidth(t + "…") > maxW) {
+					t = t.substring(0, t.length() - 1);
+				}
+				lines.set(k, t + "…");
+			}
+		}
+		int tw = 0, th = fm.getHeight();
+		for (String t : lines) {
+			tw = Math.max(tw, fm.stringWidth(t));
+		}
+		int boxH = th * lines.size() + 2;
+		g.setColor(new java.awt.Color(255, 255, 255, 190));
+		g.fillRect(iw - tw - 8, ih - boxH, tw + 8, boxH);
+		g.setColor(new java.awt.Color(40, 40, 40));
+		for (int k = 0; k < lines.size(); k++) {
+			String t = lines.get(k);
+			g.drawString(t, iw - fm.stringWidth(t) - 4, ih - boxH + 1 + th * k + fm.getAscent());
+		}
+		g.dispose();
+		bi.getRGB(0, 0, iw, ih, pixels, 0, iw);
+	}
+
+	/* Shows the whole image in its panel (now and after the layout of the panels) */
+	private static void fitLater(ImagePlus imp) {
+		org.eclipse.swt.widgets.Display d = org.eclipse.swt.widgets.Display.getCurrent();
+		if (d == null) {
+			return;
+		}
+		Runnable fit = () -> {
+			ij.gui.ImageCanvas ic = imp.getCanvas();
+			if (ic != null && imp.getWindow() != null && !imp.getWindow().isClosed()) {
+				ic.fitToWindow();
+				ic.repaint();
+			}
+		};
+		d.asyncExec(fit);
+		d.timerExec(400, fit);
+		/* A new perspective (the first run) gets its layout later */
+		d.timerExec(1500, fit);
+	}
+
+	/* The pixels of a cell of an image with shapes (at least about 800 pixels for the larger side) */
+	static int shapeScale(int w, int h) {
+		return Math.max(1, Math.min(24, (int) Math.ceil(800.0 / Math.max(1, Math.max(w, h)))));
 	}
 
 	/** The RGB colors of a ramp (e.g., "#000000", "#ffffff"; an alpha of #rrggbbaa is ignored in ImageJ). */

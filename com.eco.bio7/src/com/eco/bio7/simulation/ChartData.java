@@ -17,13 +17,16 @@ import java.util.Map;
 
 /**
  * A chart of a model: a line chart of values over the steps (chart), an XY
- * chart (chartXY, e.g., a phase plot) or a bar chart (chartBars, replaced in
- * each call). Shown in the Charts view of Bio7 and in the HTML page.
+ * chart (chartXY, e.g., a phase plot), a bar chart (chartBars, replaced in
+ * each call), a pie chart (chartPie, replaced), stacked areas over the steps
+ * (chartStacked), a histogram (chartHistogram, replaced) or points (chartPoints,
+ * a scatter plot, each series replaced). Shown in the Charts view of Bio7 and in
+ * the HTML page.
  */
 public final class ChartData {
 
 	/** The kinds of the charts. */
-	public static final String LINE = "line", XY = "xy", BARS = "bars";
+	public static final String LINE = "line", XY = "xy", BARS = "bars", PIE = "pie", STACKED = "stacked", HISTOGRAM = "histogram", POINTS = "points";
 
 	/** The title of the chart ("" for the first chart of chart(name, value)). */
 	public final String title;
@@ -37,6 +40,9 @@ public final class ChartData {
 	/** The labels and the values of a bar chart. */
 	public String[] labels = new String[0];
 	public double[] values = new double[0];
+
+	/** The range of the values of a histogram (the values are the counts of equal bins). */
+	public double lo, hi;
 
 	/** The own colors of the series or of the bars (empty: the palette of the chart). */
 	public String[] colors = new String[0];
@@ -59,6 +65,8 @@ public final class ChartData {
 		c.labels = labels.clone();
 		c.values = values.clone();
 		c.colors = colors.clone();
+		c.lo = lo;
+		c.hi = hi;
 		return c;
 	}
 }

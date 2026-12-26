@@ -172,6 +172,8 @@ public class SpatialStructure implements KeyListener, MouseListener {
 	private Runnable modelListener;
 	/* The clipping of the volume and the iso surface! */
 	private final Clipping clipping = new Clipping();
+	/* A point cloud (LAS file, see the Point Cloud tab) */
+	private final PointCloudLayer pointCloud = new PointCloudLayer();
 	private boolean clippingDrag = false;
 	/* The measurements of the iso surface and the volume */
 	private final Measurement3d measurement;
@@ -1160,7 +1162,10 @@ public class SpatialStructure implements KeyListener, MouseListener {
 			if (dataSize != null) {
 				clipping.setDataSize(dataSize[0], dataSize[1], dataSize[2]);
 			}
-			clipping.setView(gl, bounds, HeightMaps.isFlipVertically());
+			/* Without a stack the clipping box and the plane cut the point cloud */
+			double[] clipBounds = bounds != null ? bounds
+					: pointCloud.isDisplayed() ? pointCloud.getSceneBounds(SpatialStructure.this, cartesian) : null;
+			clipping.setView(gl, clipBounds, HeightMaps.isFlipVertically());
 			if (clipping.isSlice() && bounds != null) {
 				volume.renderSlice(gl, cartesian, clipping.planePolygon(bounds));
 			}
@@ -1169,7 +1174,9 @@ public class SpatialStructure implements KeyListener, MouseListener {
 			if (cutMesh) {
 				isoSurface.render(gl, cartesian);
 			}
-			clipping.begin(gl, bounds);
+			clipping.begin(gl, clipBounds);
+			pointCloud.render(gl, SpatialStructure.this, cartesian,
+					glWindow.getSurfaceWidth() / (float) Math.max(1, glWindow.getWidth()));
 			if (!cutMesh) {
 				isoSurface.render(gl, cartesian);
 			}
@@ -1177,8 +1184,8 @@ public class SpatialStructure implements KeyListener, MouseListener {
 			/* A detail of a pyramid (instead of the displayed surface in the clipping box) */
 			measurement.renderDetail(gl, bounds, HeightMaps.isFlipVertically());
 			clipping.end(gl);
-			if (bounds != null && clipping.isPlaneEnabled()) {
-				clipping.drawOutline(gl, bounds);
+			if (clipBounds != null && clipping.isPlaneEnabled()) {
+				clipping.drawOutline(gl, clipBounds);
 			}
 			measurement.render(gl, bounds, HeightMaps.isFlipVertically(), cartesian,
 					glWindow.getSurfaceWidth() / (float) Math.max(1, glWindow.getWidth()));
@@ -2036,6 +2043,15 @@ public class SpatialStructure implements KeyListener, MouseListener {
 			return new float[] { isoSurface.getWidth(), isoSurface.getHeight(), isoSurface.getDepth() };
 		}
 		return null;
+	}
+
+	/**
+	 * Returns the point cloud (a LAS file, see the Point Cloud tab).
+	 * 
+	 * @return the point cloud layer
+	 */
+	public PointCloudLayer getPointCloud() {
+		return pointCloud;
 	}
 
 	/**

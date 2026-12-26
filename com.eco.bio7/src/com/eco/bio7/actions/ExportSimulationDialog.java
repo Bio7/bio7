@@ -51,8 +51,8 @@ public class ExportSimulationDialog extends TitleAreaDialog {
 	private final String modelName;
 	private final boolean scene3d;
 	private final boolean geo;
-	private static final String[] BASEMAPS = { "topo", "osm" };
-	private static final String[] BASEMAP_LABELS = { "OpenTopoMap (terrain, CC-BY-SA)", "OpenStreetMap (needs a web server, blocked for a local file)" };
+	private static final String[] BASEMAPS = { "topo", "satellite", "osm" };
+	private static final String[] BASEMAP_LABELS = { "OpenTopoMap (terrain, CC-BY-SA)", "Satellite (Sentinel-2 cloudless of EOX, CC BY 4.0)", "OpenStreetMap (needs a web server, blocked for a local file)" };
 	private static int lastBasemap;
 	private int basemap = lastBasemap;
 	private org.eclipse.swt.widgets.Combo basemapCombo;
@@ -337,7 +337,7 @@ public class ExportSimulationDialog extends TitleAreaDialog {
 		o.rotate = rotate;
 	}
 
-	/** The base map of a geospatial model ("topo" or "osm"). */
+	/** The base map of a geospatial model ("topo", "satellite" or "osm"). */
 	public String getBasemap() {
 		return BASEMAPS[basemap];
 	}

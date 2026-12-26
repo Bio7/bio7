@@ -347,9 +347,10 @@ public class RTable extends ViewPart {
 				if (grid != null) {
 					Point[] sel = grid.getCellSelection();
 					int index = sel.length == 0 ? grid.getColumnCount() : sel[0].x;
+					java.util.Set<GridColumn> titled = Bio7Grid.titledColumns(grid);
 					GridHistory.of(grid).recordGrid("Add Column", () -> {
 						new GridColumn(grid, SWT.NONE, index).setWidth(50);
-						renameColumnsSorted(grid);
+						Bio7Grid.letterColumns(grid, titled);
 					});
 				}
 			}
@@ -400,13 +401,6 @@ public class RTable extends ViewPart {
 		fitColumnsAction.setToolTipText("Fit the column widths to the content (the complete numbers and texts); press again: the widths before");
 		fitColumnsAction.setImageDescriptor(Bio7Plugin.getImageDescriptor("/icons/views/fitcolumnaction.svg"));
 
-	}
-
-	private void renameColumnsSorted(Grid grid) {
-		for (int i = 0; i < grid.getColumnCount(); i++) {
-			GridColumn c = grid.getColumn(i);
-			c.setText(Bio7Grid.columnName(i));
-		}
 	}
 
 	/**

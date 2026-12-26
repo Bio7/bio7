@@ -23,12 +23,15 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipOutputStream;
 
 import com.eco.bio7.gdal.FieldType;
 import com.eco.bio7.gdal.Gdal;
 import com.eco.bio7.gdal.GdalBand;
 import com.eco.bio7.gdal.GdalDataType;
 import com.eco.bio7.gdal.GdalDataset;
+import com.eco.bio7.gdal.GdalDriver;
 import com.eco.bio7.gdal.GdalException;
 import com.eco.bio7.gdal.GeometryType;
 import com.eco.bio7.gdal.SpatialReference;
@@ -51,14 +54,18 @@ import ij.process.ImageProcessor;
  * points, lines and polygons if a group has several kinds), the image overlays
  * of the ROI Manager ({@link ImageRoi}) and optionally the image as raster
  * layers. A GeoPackage contains all layers; Shapefiles (a folder) and GeoJSON (a
- * file for each layer) get the raster layers as GeoTIFF files.
+ * file for each layer) get the raster layers as GeoTIFF files. KML/KMZ (Google
+ * Earth, Google My Maps) has all vector layers in one document in longitude and
+ * latitude, with the colours of the ROIs; its raster layers are KMZ files (image
+ * tiles as shown).
  */
 public final class GdalExport {
 
 	/** The vector formats. */
 	public enum Format {
 		GEOPACKAGE("GeoPackage (*.gpkg, all layers in one file)", "GPKG", ".gpkg"), SHAPEFILE("Shapefiles (a folder, a file for each layer)", "ESRI Shapefile", ""),
-		GEOJSON("GeoJSON (a file for each layer)", "GeoJSON", ".geojson");
+		GEOJSON("GeoJSON (a file for each layer)", "GeoJSON", ".geojson"),
+		KML("KML/KMZ for Google Earth and Google My Maps (all layers in one file)", "LIBKML", ".kmz");
 
 		public final String label, driver, extension;
 
@@ -83,6 +90,9 @@ public final class GdalExport {
 			return s.toString();
 		}
 	}
+
+	/* The icon of points in KML (Google Earth colours it with the ROI colour) */
+	private static final String KML_ICON = "http://maps.google.com/mapfiles/kml/shapes/placemark_circle.png";
 
 	/* The kinds of geometries (a layer has one kind) */
 	private static final String POINTS = "points", LINES = "lines", POLYGONS = "polygons";
@@ -142,6 +152,16 @@ public final class GdalExport {
 	 * @param overlays    the image overlays of the ROIs as raster layers
 	 */
 	public static Result export(ImagePlus imp, Roi[] rois, Path target, Format format, boolean groupLayers, boolean withImage, boolean overlays) throws IOException {
+		return export(imp, rois, target, format, groupLayers, withImage, overlays, false);
+	}
+
+	/**
+	 * Like {@link #export(ImagePlus, Roi[], Path, Format, boolean, boolean, boolean)},
+	 * ids: with the field {@value #ROI_ID} (the id of each ROI, see
+	 * {@link GeoAttributes#id(Roi)}: the layers of R and Python update the ROIs
+	 * they came from).
+	 */
+	static Result export(ImagePlus imp, Roi[] rois, Path target, Format format, boolean groupLayers, boolean withImage, boolean overlays, boolean ids) throws IOException {
 		double[] gt = geoTransform(imp);
 		if (gt == null) {
 			throw new GdalException("The image is not georeferenced (open the raster with GDAL, or calibrate the image in map units)");
@@ -171,7 +191,7 @@ public final class GdalExport {
 					if (!layers.isEmpty()) {
 						try (GdalDataset ds = Gdal.createVector(file.toString(), format.driver)) {
 							for (Map.Entry<String, List<Item>> e : layers.entrySet()) {
-								written.put(e.getKey(), writeLayer(ds, e.getKey(), e.getValue(), srs));
+								written.put(e.getKey(), writeLayer(ds, e.getKey(), e.getValue(), srs, false, 0, ids));
 							}
 						}
 					}
@@ -199,7 +219,7 @@ public final class GdalExport {
 						}
 						try (GdalDataset ds = Gdal.createVector(folder.toString(), format.driver)) {
 							for (Map.Entry<String, List<Item>> e : layers.entrySet()) {
-								written.put(e.getKey(), writeLayer(ds, e.getKey(), e.getValue(), srs));
+								written.put(e.getKey(), writeLayer(ds, e.getKey(), e.getValue(), srs, false, 10, ids));
 								files.add(folder.resolve(e.getKey() + ".shp"));
 							}
 						}
@@ -213,11 +233,25 @@ public final class GdalExport {
 						Path file = dir.resolve(layers.size() == 1 ? base + ".geojson" : base + "_" + e.getKey() + ".geojson");
 						Files.deleteIfExists(file);
 						try (GdalDataset ds = Gdal.createVector(file.toString(), format.driver)) {
-							written.put(e.getKey(), writeLayer(ds, e.getKey(), e.getValue(), srs));
+							written.put(e.getKey(), writeLayer(ds, e.getKey(), e.getValue(), srs, false, 0, ids));
 						}
 						files.add(file);
 					}
 					rasterFiles(imp, gt, wkt, images, withImage, dir, base + "_", files, rasters, warnings);
+				}
+				case KML -> {
+					if (srs == null) {
+						throw new GdalException("KML needs the coordinate system of the image (it is written in longitude/latitude)");
+					}
+					boolean kmz = !target.getFileName().toString().toLowerCase(Locale.ROOT).endsWith(".kml");
+					Path file = kmz ? withExtension(target, ".kmz") : target;
+					Path dir = file.toAbsolutePath().getParent();
+					Files.deleteIfExists(file);
+					if (!layers.isEmpty()) {
+						writeKml(layers, srs, file, kmz, written);
+						files.add(file);
+					}
+					kmzFiles(imp, gt, wkt, images, withImage, dir, baseName(file) + "_", files, rasters);
 				}
 			}
 		} finally {
@@ -226,6 +260,85 @@ public final class GdalExport {
 			}
 		}
 		return new Result(files, written, rasters, warnings);
+	}
+
+	/*
+	 * The layers as one KML document (the LIBKML driver, else KML: they reproject
+	 * to WGS84); a KMZ is the zipped document (doc.kml). The LIBKML driver writes
+	 * the layers of a KMZ into separate files (network links), which Google My
+	 * Maps doesn't import.
+	 */
+	private static void writeKml(Map<String, List<Item>> layers, SpatialReference srs, Path file, boolean kmz, Map<String, Integer> written) throws IOException {
+		Path tmp = kmz ? Files.createTempDirectory("geo-kml") : null;
+		Path kml = kmz ? tmp.resolve("doc.kml") : file;
+		try {
+			try (GdalDataset ds = Gdal.createVector(kml.toString(), kmlDriver())) {
+				for (Map.Entry<String, List<Item>> e : layers.entrySet()) {
+					written.put(e.getKey(), writeLayer(ds, e.getKey(), e.getValue(), srs, true, 0, false));
+				}
+			}
+			if (kmz) {
+				try (ZipOutputStream z = new ZipOutputStream(Files.newOutputStream(file))) {
+					z.putNextEntry(new ZipEntry("doc.kml"));
+					Files.copy(kml, z);
+					z.closeEntry();
+				}
+			}
+		} finally {
+			if (tmp != null) {
+				Files.deleteIfExists(kml);
+				Files.deleteIfExists(tmp);
+			}
+		}
+	}
+
+	private static String kmlDriver() {
+		for (GdalDriver d : Gdal.drivers()) {
+			if (d.vector() && d.create() && "LIBKML".equals(d.shortName())) {
+				return "LIBKML";
+			}
+		}
+		return "KML";
+	}
+
+	/* The raster layers as KMZ files (image tiles as shown, warped to WGS84) */
+	private static void kmzFiles(ImagePlus imp, double[] gt, String wkt, List<ImageRoi> images, boolean withImage, Path dir, String prefix, List<Path> files,
+			List<String> rasters) throws IOException {
+		Set<String> names = new LinkedHashSet<String>();
+		if (withImage) {
+			String name = unique(names, layerName(imp.getShortTitle()));
+			Path f = dir.resolve(prefix + name + ".kmz");
+			Files.deleteIfExists(f);
+			ImagePlus shown = imp.flatten();
+			try (GdalDataset mem = GdalImageJ.write(shown, 0, gt, wkt, null, "", "MEM")) {
+				kmz(mem, f);
+			}
+			files.add(f);
+			rasters.add(name);
+		}
+		for (ImageRoi ir : images) {
+			String name = unique(names, layerName(ir.getName() != null ? ir.getName() : "overlay"));
+			Path f = dir.resolve(prefix + name + ".kmz");
+			Files.deleteIfExists(f);
+			Path tif = Files.createTempFile("geo-overlay", ".tif");
+			try {
+				Files.deleteIfExists(tif);
+				writeOverlay(ir, gt, wkt, tif, "GTiff", true, name);
+				try (GdalDataset ds = Gdal.open(tif.toString())) {
+					kmz(ds, f);
+				}
+			} finally {
+				Files.deleteIfExists(tif);
+			}
+			files.add(f);
+			rasters.add(name);
+		}
+	}
+
+	private static void kmz(GdalDataset source, Path f) {
+		try (GdalDataset out = Gdal.translate(source, f.toString(), "-of", "KMLSUPEROVERLAY", "-co", "FORMAT=AUTO")) {
+			out.flush();
+		}
 	}
 
 	/* The raster layers as GeoTIFF files (Shapefiles, GeoJSON) */
@@ -260,7 +373,7 @@ public final class GdalExport {
 	 * The features of the layers: a layer for each group (group 0: "rois"), divided
 	 * into points, lines and polygons if the group has several kinds
 	 */
-	private static Map<String, List<Item>> layers(Roi[] rois, double[] gt, boolean groupLayers) {
+	static Map<String, List<Item>> layers(Roi[] rois, double[] gt, boolean groupLayers) {
 		Map<String, List<Item>> byGroup = new LinkedHashMap<String, List<Item>>();
 		for (Roi r : rois) {
 			if (r == null || r instanceof ImageRoi) {
@@ -307,7 +420,17 @@ public final class GdalExport {
 		return name != null && !name.isBlank() ? name : "group_" + group;
 	}
 
-	private static int writeLayer(GdalDataset ds, String name, List<Item> items, SpatialReference srs) {
+	/* The fields of every layer (written from the ROI, not from its properties) */
+	/** The field of the ids of the ROIs (the layers for R and Python) */
+	static final String ROI_ID = "roi_id";
+	private static final List<String> FIXED = List.of("name", "group", "group_name", "type", "c", "z", "t", "stroke", "fill", "text", ROI_ID);
+
+	/*
+	 * styles: the colours of the ROIs as OGR style strings (KML); maxName: the
+	 * length of the field names (Shapefiles: 10), 0 without limit; ids: the field
+	 * of the ids of the ROIs
+	 */
+	private static int writeLayer(GdalDataset ds, String name, List<Item> items, SpatialReference srs, boolean styles, int maxName, boolean ids) {
 		String kind = items.get(0).kind;
 		GeometryType type = kind.equals(POINTS) ? GeometryType.MULTIPOINT : kind.equals(LINES) ? GeometryType.MULTILINESTRING : GeometryType.MULTIPOLYGON;
 		VectorLayer layer = ds.createLayer(name, srs, type);
@@ -321,6 +444,34 @@ public final class GdalExport {
 		layer.createField("stroke", FieldType.STRING);
 		layer.createField("fill", FieldType.STRING);
 		layer.createField("text", FieldType.STRING);
+		if (ids) {
+			layer.createField(ROI_ID, FieldType.STRING);
+		}
+		/* The properties of the ROIs as fields (the attributes of imported layers, of the table, of R and Python) */
+		List<Map<String, String>> props = new ArrayList<Map<String, String>>();
+		Map<String, String> fields = new LinkedHashMap<String, String>();
+		Set<String> used = new LinkedHashSet<String>();
+		for (String f : FIXED) {
+			used.add(f.toLowerCase(Locale.ROOT));
+		}
+		for (Item i : items) {
+			Map<String, String> p = attributes(i.roi);
+			props.add(p);
+			for (String k : p.keySet()) {
+				if (!fields.containsKey(k)) {
+					fields.put(k, fieldName(k, used, maxName));
+				}
+			}
+		}
+		Map<String, FieldType> types = new LinkedHashMap<String, FieldType>();
+		for (Map.Entry<String, String> f : fields.entrySet()) {
+			List<String> values = new ArrayList<String>();
+			for (Map<String, String> p : props) {
+				values.add(p.get(f.getKey()));
+			}
+			types.put(f.getKey(), fieldType(values));
+			layer.createField(f.getValue(), types.get(f.getKey()));
+		}
 		int n = 0;
 		for (Item i : items) {
 			Roi r = i.roi;
@@ -335,11 +486,120 @@ public final class GdalExport {
 			a.put("stroke", color(r.getStrokeColor()));
 			a.put("fill", color(r.getFillColor()));
 			a.put("text", r instanceof TextRoi t ? t.getText() : null);
-			layer.addFeature(a, i.wkt);
+			if (ids) {
+				a.put(ROI_ID, GeoAttributes.id(r));
+			}
+			Map<String, String> p = props.get(n);
+			for (Map.Entry<String, String> f : fields.entrySet()) {
+				String v = p.get(f.getKey());
+				FieldType t = types.get(f.getKey());
+				a.put(f.getValue(), v == null || v.isEmpty() ? null : t == FieldType.INTEGER64 ? (Object) Long.valueOf(v.trim()) : t == FieldType.REAL ? (Object) Double.valueOf(v.trim()) : v);
+			}
+			layer.addFeature(a, i.wkt, styles ? style(r, i.kind) : null);
 			n++;
 		}
 		layer.sync();
 		return n;
+	}
+
+	/**
+	 * The properties of a ROI (key: value lines of {@link Roi#getProperties()})
+	 * without the grid tags (geo_*) and without the fixed fields (written from the
+	 * ROI itself; an imported layer has them as properties too).
+	 */
+	static Map<String, String> attributes(Roi r) {
+		Map<String, String> m = new LinkedHashMap<String, String>();
+		String s = r.getPropertyCount() > 0 ? r.getProperties() : null;
+		if (s == null) {
+			return m;
+		}
+		for (String line : s.split("\n")) {
+			int i = line.indexOf(": ");
+			if (i <= 0) {
+				continue;
+			}
+			String k = line.substring(0, i);
+			if (k.startsWith("geo_") || FIXED.contains(k.toLowerCase(Locale.ROOT))) {
+				continue;
+			}
+			/* The value itself (getProperties() joins key and value) */
+			String v = r.getProperty(k);
+			if (v != null) {
+				m.put(k, v);
+			}
+		}
+		return m;
+	}
+
+	/*
+	 * The type of a field: integers (no leading zeros: codes like 007 stay text),
+	 * real numbers, else strings; empty values don't count
+	 */
+	static FieldType fieldType(List<String> values) {
+		boolean integer = true, real = true, any = false;
+		for (String v : values) {
+			if (v == null || v.trim().isEmpty()) {
+				continue;
+			}
+			any = true;
+			String t = v.trim();
+			boolean leadingZero = t.matches("-?0\\d.*");
+			if (leadingZero || !t.matches("-?\\d+")) {
+				integer = false;
+			} else {
+				try {
+					Long.parseLong(t);
+				} catch (NumberFormatException e) {
+					integer = false;
+				}
+			}
+			if (leadingZero || !t.matches("[-+]?(\\d+\\.?\\d*|\\.\\d+)([eE][-+]?\\d+)?")) {
+				real = false;
+			}
+			if (!integer && !real) {
+				return FieldType.STRING;
+			}
+		}
+		return !any ? FieldType.STRING : integer ? FieldType.INTEGER64 : FieldType.REAL;
+	}
+
+	/* A field name: unique (case ignored), not reserved (fid, geom), at most maxName characters (0: any) */
+	private static String fieldName(String key, Set<String> used, int maxName) {
+		String n = key.trim().replaceAll("\\s+", "_");
+		String lower = n.toLowerCase(Locale.ROOT);
+		if (n.isEmpty() || lower.equals("fid") || lower.equals("geom") || lower.equals("geometry") || lower.equals("ogc_fid")) {
+			n = "attr_" + n;
+		}
+		String base = maxName > 0 && n.length() > maxName ? n.substring(0, maxName) : n;
+		String name = base;
+		for (int k = 2; used.contains(name.toLowerCase(Locale.ROOT)); k++) {
+			String suffix = "_" + k;
+			name = (maxName > 0 && base.length() + suffix.length() > maxName ? base.substring(0, maxName - suffix.length()) : base) + suffix;
+		}
+		used.add(name.toLowerCase(Locale.ROOT));
+		return name;
+	}
+
+	/*
+	 * The OGR style of a ROI: points an icon (a SYMBOL needs an id, the LIBKML
+	 * driver crashes without), lines a pen, polygons a pen and a brush
+	 * (transparent without fill colour)
+	 */
+	static String style(Roi r, String kind) {
+		java.awt.Color stroke = r.getStrokeColor() != null ? r.getStrokeColor() : Roi.getColor();
+		if (kind.equals(POINTS)) {
+			return "SYMBOL(id:\"" + KML_ICON + "\",c:" + rgba(stroke) + ")";
+		}
+		String pen = "PEN(c:" + rgba(stroke) + ",w:" + Math.max(2, Math.round(r.getStrokeWidth())) + "px)";
+		if (kind.equals(LINES)) {
+			return pen;
+		}
+		java.awt.Color fill = r.getFillColor();
+		return pen + ";BRUSH(fc:" + (fill == null ? "#00000000" : rgba(fill)) + ")";
+	}
+
+	private static String rgba(java.awt.Color c) {
+		return String.format(Locale.ROOT, "#%02X%02X%02X%02X", c.getRed(), c.getGreen(), c.getBlue(), c.getAlpha());
 	}
 
 	private static String color(java.awt.Color c) {
@@ -387,10 +647,20 @@ public final class GdalExport {
 				rings.add(p);
 			}
 		}
-		if (rings.isEmpty()) {
+		/* Simple rings which touch only at vertices (valid polygons) */
+		List<FloatPolygon> simple = new ArrayList<FloatPolygon>();
+		if (r instanceof ShapeRoi) {
+			simple = cleanRings(rings);
+		} else {
+			for (FloatPolygon p : rings) {
+				simple.addAll(simpleRings(p));
+			}
+		}
+		if (simple.isEmpty()) {
 			return null;
 		}
-		return new Item(r, POLYGONS, multiPolygon(rings, gt));
+		/* Repaired with GEOS if still not valid (a hole touching its outer ring at several vertices) */
+		return new Item(r, POLYGONS, Gdal.makeValidPolygon(multiPolygon(simple, gt)));
 	}
 
 	/*
@@ -406,10 +676,10 @@ public final class GdalExport {
 		}
 		for (int i = 0; i < n; i++) {
 			parent[i] = -1;
-			FloatPolygon ri = rings.get(i);
-			double px = ri.xpoints[0], py = ri.ypoints[0];
+			/* A point inside the ring (a vertex can lie on the boundary of another ring) */
+			double[] in = insidePoint(rings.get(i));
 			for (int j = 0; j < n; j++) {
-				if (i != j && area[j] > area[i] && contains(rings.get(j), px, py)) {
+				if (i != j && area[j] > area[i] && contains(rings.get(j), in[0], in[1])) {
 					depth[i]++;
 					if (parent[i] < 0 || area[j] < area[parent[i]]) {
 						parent[i] = j;
@@ -433,6 +703,229 @@ public final class GdalExport {
 			first = false;
 		}
 		return s.append(')').toString();
+	}
+
+	/*
+	 * The rings of a composite selection (java.awt.geom.Area) rebuilt from their
+	 * edges: the subpaths of an Area can share edges (pieces of one area) and
+	 * touch themselves. Shared edges in opposite directions cancel, the rest is
+	 * traced (the interior on the left) and split into simple rings which touch
+	 * only at vertices.
+	 */
+	static List<FloatPolygon> cleanRings(List<FloatPolygon> input) {
+		List<FloatPolygon> rings = new ArrayList<FloatPolygon>();
+		for (FloatPolygon p : input) {
+			rings.addAll(simpleRings(p));
+		}
+		int n = rings.size();
+		if (n == 0) {
+			return rings;
+		}
+		/*
+		 * The orientation of the subpaths is not reliable (a pixel touching at a
+		 * corner): the nesting depth decides, outer rings get a positive area.
+		 */
+		boolean[] reverse = new boolean[n];
+		for (int i = 0; i < n; i++) {
+			double[] in = insidePoint(rings.get(i));
+			double ai = Math.abs(signedArea(rings.get(i)));
+			int depth = 0;
+			for (int j = 0; j < n; j++) {
+				if (i != j && Math.abs(signedArea(rings.get(j))) > ai && contains(rings.get(j), in[0], in[1])) {
+					depth++;
+				}
+			}
+			reverse[i] = (signedArea(rings.get(i)) > 0) != (depth % 2 == 0);
+		}
+		/* The directed edges (outer rings with a positive area), split at the vertices on them */
+		java.util.Map<Float, java.util.TreeSet<Float>> onX = new java.util.HashMap<Float, java.util.TreeSet<Float>>();
+		java.util.Map<Float, java.util.TreeSet<Float>> onY = new java.util.HashMap<Float, java.util.TreeSet<Float>>();
+		for (FloatPolygon p : rings) {
+			for (int i = 0; i < p.npoints; i++) {
+				onX.computeIfAbsent(p.xpoints[i], k -> new java.util.TreeSet<Float>()).add(p.ypoints[i]);
+				onY.computeIfAbsent(p.ypoints[i], k -> new java.util.TreeSet<Float>()).add(p.xpoints[i]);
+			}
+		}
+		java.util.Map<Long, java.util.Map<Long, Integer>> out = new java.util.HashMap<Long, java.util.Map<Long, Integer>>();
+		for (int r = 0; r < n; r++) {
+			FloatPolygon p = rings.get(r);
+			int m = p.npoints;
+			boolean forward = !reverse[r];
+			for (int k = 0; k < m; k++) {
+				int i = forward ? k : m - 1 - k, j = forward ? (k + 1) % m : (2 * m - 2 - k) % m;
+				float x0 = p.xpoints[i], y0 = p.ypoints[i], x1 = p.xpoints[j], y1 = p.ypoints[j];
+				List<float[]> pts = new ArrayList<float[]>();
+				pts.add(new float[] { x0, y0 });
+				if (x0 == x1) {
+					java.util.NavigableSet<Float> ys = onX.get(x0).subSet(Math.min(y0, y1), false, Math.max(y0, y1), false);
+					for (float y : y0 < y1 ? ys : ys.descendingSet()) {
+						pts.add(new float[] { x0, y });
+					}
+				} else if (y0 == y1) {
+					java.util.NavigableSet<Float> xs = onY.get(y0).subSet(Math.min(x0, x1), false, Math.max(x0, x1), false);
+					for (float x : x0 < x1 ? xs : xs.descendingSet()) {
+						pts.add(new float[] { x, y0 });
+					}
+				}
+				pts.add(new float[] { x1, y1 });
+				for (int t = 0; t + 1 < pts.size(); t++) {
+					long a = key(pts.get(t)[0], pts.get(t)[1]), b = key(pts.get(t + 1)[0], pts.get(t + 1)[1]);
+					java.util.Map<Long, Integer> back = out.get(b);
+					Integer c = back == null ? null : back.get(a);
+					if (c != null) {
+						/* The same edge in the opposite direction: inside the area */
+						if (c == 1) {
+							back.remove(a);
+						} else {
+							back.put(a, c - 1);
+						}
+					} else {
+						out.computeIfAbsent(a, v -> new java.util.HashMap<Long, Integer>()).merge(b, 1, Integer::sum);
+					}
+				}
+			}
+		}
+		/* The rings: the leftmost turn at each vertex (rings touch only at vertices) */
+		List<FloatPolygon> result = new ArrayList<FloatPolygon>();
+		while (true) {
+			long start = 0, next = 0;
+			boolean found = false;
+			for (java.util.Map.Entry<Long, java.util.Map<Long, Integer>> e : out.entrySet()) {
+				if (!e.getValue().isEmpty()) {
+					start = e.getKey();
+					next = e.getValue().keySet().iterator().next();
+					found = true;
+					break;
+				}
+			}
+			if (!found) {
+				break;
+			}
+			List<float[]> ring = new ArrayList<float[]>();
+			long prev = start, cur = start;
+			ring.add(point(start));
+			take(out, start, next);
+			prev = start;
+			cur = next;
+			int guard = 0;
+			while (cur != start && guard++ < 10000000) {
+				ring.add(point(cur));
+				java.util.Map<Long, Integer> targets = out.get(cur);
+				if (targets == null || targets.isEmpty()) {
+					break;
+				}
+				float[] a = point(prev), b = point(cur);
+				double dx = b[0] - a[0], dy = b[1] - a[1], best = -10;
+				long choice = 0;
+				for (long t : targets.keySet()) {
+					float[] c = point(t);
+					double ex = c[0] - b[0], ey = c[1] - b[1];
+					double turn = Math.atan2(dx * ey - dy * ex, dx * ex + dy * ey);
+					if (turn >= Math.PI - 1e-12) {
+						turn = -2 * Math.PI;
+					}
+					if (turn > best) {
+						best = turn;
+						choice = t;
+					}
+				}
+				take(out, cur, choice);
+				prev = cur;
+				cur = choice;
+			}
+			/* Without the vertices inside straight edges */
+			FloatPolygon f = new FloatPolygon();
+			int m = ring.size();
+			for (int i = 0; i < m; i++) {
+				float[] a = ring.get((i + m - 1) % m), b = ring.get(i), c = ring.get((i + 1) % m);
+				double cross = (double) (b[0] - a[0]) * (c[1] - b[1]) - (double) (b[1] - a[1]) * (c[0] - b[0]);
+				double dot = (double) (b[0] - a[0]) * (c[0] - b[0]) + (double) (b[1] - a[1]) * (c[1] - b[1]);
+				if (cross != 0 || dot <= 0) {
+					f.addPoint(b[0], b[1]);
+				}
+			}
+			result.addAll(simpleRings(f));
+		}
+		return result;
+	}
+
+	private static long key(float x, float y) {
+		return ((long) Float.floatToIntBits(x) << 32) | (Float.floatToIntBits(y) & 0xffffffffL);
+	}
+
+	private static float[] point(long key) {
+		return new float[] { Float.intBitsToFloat((int) (key >>> 32)), Float.intBitsToFloat((int) key) };
+	}
+
+	private static void take(java.util.Map<Long, java.util.Map<Long, Integer>> out, long a, long b) {
+		java.util.Map<Long, Integer> t = out.get(a);
+		int c = t.get(b);
+		if (c == 1) {
+			t.remove(b);
+		} else {
+			t.put(b, c - 1);
+		}
+	}
+
+	/*
+	 * Splits a ring at its repeated vertices into simple rings: a ring which
+	 * touches itself is not valid (OGC), two rings touching at a vertex are.
+	 */
+	static List<FloatPolygon> simpleRings(FloatPolygon p) {
+		int n = p.npoints;
+		if (n > 1 && p.xpoints[0] == p.xpoints[n - 1] && p.ypoints[0] == p.ypoints[n - 1]) {
+			n--;
+		}
+		List<FloatPolygon> out = new ArrayList<FloatPolygon>();
+		List<float[]> path = new ArrayList<float[]>();
+		java.util.Map<Long, Integer> index = new java.util.HashMap<Long, Integer>();
+		for (int i = 0; i < n; i++) {
+			float x = p.xpoints[i], y = p.ypoints[i];
+			if (!path.isEmpty()) {
+				float[] last = path.get(path.size() - 1);
+				if (last[0] == x && last[1] == y) {
+					continue;
+				}
+			}
+			long key = key(x, y);
+			Integer k = index.get(key);
+			if (k != null) {
+				/* A loop from the first visit of the vertex to here */
+				List<float[]> loop = new ArrayList<float[]>(path.subList(k, path.size()));
+				for (int j = k + 1; j < path.size(); j++) {
+					float[] q = path.get(j);
+					index.remove(key(q[0], q[1]));
+				}
+				path.subList(k + 1, path.size()).clear();
+				addRing(out, loop);
+			} else {
+				index.put(key, path.size());
+				path.add(new float[] { x, y });
+			}
+		}
+		addRing(out, path);
+		return out;
+	}
+
+	private static void addRing(List<FloatPolygon> out, List<float[]> pts) {
+		if (pts.size() < 3) {
+			return;
+		}
+		FloatPolygon f = new FloatPolygon();
+		for (float[] q : pts) {
+			f.addPoint(q[0], q[1]);
+		}
+		if (signedArea(f) != 0) {
+			out.add(f);
+		}
+	}
+
+	/* A point inside a ring: beside the middle of its first edge (on the inner side) */
+	static double[] insidePoint(FloatPolygon p) {
+		double x0 = p.xpoints[0], y0 = p.ypoints[0], x1 = p.xpoints[1 % p.npoints], y1 = p.ypoints[1 % p.npoints];
+		double mx = (x0 + x1) / 2, my = (y0 + y1) / 2, len = Math.max(1e-9, Math.hypot(x1 - x0, y1 - y0));
+		double nx = -(y1 - y0) / len * 0.01, ny = (x1 - x0) / len * 0.01;
+		return contains(p, mx + nx, my + ny) ? new double[] { mx + nx, my + ny } : new double[] { mx - nx, my - ny };
 	}
 
 	static double signedArea(FloatPolygon p) {

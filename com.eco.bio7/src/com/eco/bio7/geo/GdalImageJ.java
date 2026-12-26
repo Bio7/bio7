@@ -227,6 +227,8 @@ public final class GdalImageJ {
 		if (g == null || g.length != 6) {
 			throw new IllegalArgumentException("A geotransform with 6 values is expected");
 		}
+		/* Images made from this image with ImageJ get the georeference */
+		GeoTransfer.install();
 		imp.setProperty(GEOTRANSFORM, join(g));
 		if (wkt != null && !wkt.isBlank()) {
 			imp.setProperty(PROJECTION, wkt);
@@ -268,27 +270,45 @@ public final class GdalImageJ {
 	 * units) is written.
 	 */
 	public static void exportGeoTiff(ImagePlus imp, Path file) {
+		try (GdalDataset ds = write(imp, 0, GdalExport.geoTransform(imp), GdalExport.projection(imp), null, file.toString(), "GTiff", "COMPRESS=DEFLATE",
+				"BIGTIFF=IF_SAFER")) {
+			ds.flush();
+		}
+	}
+
+	/**
+	 * Writes the pixels of an image into a new raster dataset (close it): 8 bit as
+	 * Byte, 16 bit as UInt16, 32 bit as Float32 (NaN as no data), RGB as 3 bands;
+	 * the slices of a stack as bands.
+	 *
+	 * @param slice  the slice (1-based), 0: all slices
+	 * @param gt     the geotransform (may be null)
+	 * @param wkt    the coordinate system (may be null)
+	 * @param noData the no data value of 8 and 16 bit bands (may be null)
+	 * @param driver a driver which can create datasets (e.g., "GTiff", "MEM")
+	 */
+	static GdalDataset write(ImagePlus imp, int slice, double[] gt, String wkt, Double noData, String path, String driver, String... options) {
 		int w = imp.getWidth(), h = imp.getHeight();
 		ImageStack stack = imp.getStack();
+		int from = slice > 0 ? slice : 1, to = slice > 0 ? slice : stack.getSize();
 		boolean rgb = imp.getType() == ImagePlus.COLOR_RGB;
-		int bands = rgb ? 3 * stack.getSize() : stack.getSize();
+		int bands = (rgb ? 3 : 1) * (to - from + 1);
 		GdalDataType type = switch (imp.getBitDepth()) {
 		case 8, 24 -> GdalDataType.BYTE;
 		case 16 -> GdalDataType.UINT16;
 		default -> GdalDataType.FLOAT32;
 		};
-		try (GdalDataset ds = Gdal.create(file.toString(), "GTiff", w, h, bands, type, "COMPRESS=DEFLATE", "BIGTIFF=IF_SAFER")) {
+		GdalDataset ds = Gdal.create(path, driver, w, h, bands, type, options);
+		try {
 			/* The current georeferencing (the calibration follows a crop or a scaling) */
-			double[] gt = GdalExport.geoTransform(imp);
 			if (gt != null) {
 				ds.setGeoTransform(gt);
 			}
-			Object wkt = imp.getProperty(PROJECTION);
-			if (wkt instanceof String s && !s.isBlank()) {
-				ds.setProjection(s);
+			if (wkt != null && !wkt.isBlank()) {
+				ds.setProjection(wkt);
 			}
 			int band = 1;
-			for (int i = 1; i <= stack.getSize(); i++) {
+			for (int i = from; i <= to; i++) {
 				ImageProcessor ip = stack.getProcessor(i);
 				if (rgb) {
 					int[] px = (int[]) ip.getPixels();
@@ -301,16 +321,26 @@ public final class GdalImageJ {
 					for (byte[] ch : c) {
 						ds.band(band++).write(ch);
 					}
-				} else if (type == GdalDataType.BYTE) {
-					ds.band(band++).write((byte[]) ip.getPixels());
-				} else if (type == GdalDataType.UINT16) {
-					ds.band(band++).write((short[]) ip.getPixels());
+				} else if (type == GdalDataType.BYTE || type == GdalDataType.UINT16) {
+					GdalBand b = ds.band(band++);
+					if (type == GdalDataType.BYTE) {
+						b.write((byte[]) ip.getPixels());
+					} else {
+						b.write((short[]) ip.getPixels());
+					}
+					if (noData != null && !noData.isNaN()) {
+						b.setNoData(noData);
+					}
 				} else {
 					GdalBand b = ds.band(band++);
 					b.write((float[]) ip.convertToFloat().getPixels());
 					b.setNoData(Double.NaN);
 				}
 			}
+			return ds;
+		} catch (RuntimeException e) {
+			ds.close();
+			throw e;
 		}
 	}
 
@@ -326,6 +356,14 @@ public final class GdalImageJ {
 	 * @return the number of ROIs
 	 */
 	public static int addVectorRois(Path file, ImagePlus imp, RoiManager manager) {
+		return addVectorRois(file, imp, manager, null);
+	}
+
+	/*
+	 * layers: gets the layer (file and layer name) of each added ROI, in the
+	 * order of the ROI Manager (null: not needed)
+	 */
+	static int addVectorRois(Path file, ImagePlus imp, RoiManager manager, List<String> layers) {
 		double[] gt = GdalExport.geoTransform(imp);
 		if (gt == null) {
 			throw new GdalException("The image is not georeferenced (open the raster with GDAL first)");
@@ -377,6 +415,14 @@ public final class GdalImageJ {
 						}
 						String name = at.get("name") instanceof String n && !n.isBlank() ? n : layer.name() + " " + f.fid() + label(f);
 						roi.setName(name);
+						/* The attributes as properties of the ROI (e.g., the values of points for an interpolation) */
+						for (Map.Entry<String, Object> e : at.entrySet()) {
+							if (e.getValue() != null && !e.getKey().isBlank()) {
+								roi.setProperty(e.getKey().replace(' ', '_'), attributeText(e.getValue()));
+							}
+						}
+						/* The grid of the image (to convert the ROI when it is used with another raster) */
+						RoiGrid.tag(roi, imp);
 						java.awt.Color stroke = color(at.get("stroke")), fill = color(at.get("fill"));
 						if (stroke != null) {
 							roi.setStrokeColor(stroke);
@@ -389,6 +435,9 @@ public final class GdalImageJ {
 							roi.setPosition(c, z, t);
 						}
 						manager.addRoi(roi);
+						if (layers != null) {
+							layers.add(file + "\n" + layer.name());
+						}
 						count++;
 					}
 				} finally {
@@ -411,7 +460,7 @@ public final class GdalImageJ {
 	 * The group of a layer: the group with the name of the layer, else a free
 	 * group (not used by ROIs and without name) named after the layer
 	 */
-	private static int layerGroup(String layer, java.util.Set<Integer> used) {
+	static int layerGroup(String layer, java.util.Set<Integer> used) {
 		String name = layer == null || layer.isBlank() ? "layer" : layer;
 		for (int g = 1; g <= 1024; g++) {
 			if (name.equals(groupName(g))) {
@@ -589,4 +638,13 @@ public final class GdalImageJ {
 		}
 		return v;
 	}
+
+	/* The text of an attribute: numbers without exponent and without ".0" (e.g., 12127 instead of 12127.0, 9247400 instead of 9.2474E6) */
+	static String attributeText(Object v) {
+		if ((v instanceof Double || v instanceof Float) && Double.isFinite(((Number) v).doubleValue())) {
+			return new java.math.BigDecimal(v.toString()).stripTrailingZeros().toPlainString();
+		}
+		return String.valueOf(v);
+	}
+
 }

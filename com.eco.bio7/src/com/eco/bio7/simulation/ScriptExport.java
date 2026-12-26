@@ -99,6 +99,8 @@ public final class ScriptExport {
 			      last.length = n; bio7Show.geo = last;
 			    }
 			    sim.cells = null; sim.geoAgents = g; sim.mapBounds = [[s.area[0], s.area[1]], [s.area[2], s.area[3]]];
+			    /* The values on the map of load() (over the base map of the page) */
+			    if (s.shown && typeof GEO !== 'undefined') { sim.width = GEO.width; sim.height = GEO.height; sim.cells = s.shown; sim.palette = null; sim.min = s.min; sim.max = s.max; sim.ramp = s.ramp; sim.mapBounds = [[GEO.south, GEO.west], [GEO.north, GEO.east]]; }
 			  }
 			  const names = [].concat(s.chart_names || []), values = [].concat(Array.from(s.chart_values || []));
 			  for (let i = 0; i < Math.min(names.length, values.length); i++) sim.chart(names[i], values[i]);
@@ -107,7 +109,9 @@ public final class ScriptExport {
 			  if (s.more_charts) {
 			    const arr = function (v) { return Array.isArray(v) ? v : [v]; };
 			    for (const c of JSON.parse(bio7One(s.more_charts) || '[]')) {
-			      if (c.k === 'line') sim.chartLine(c.t, c.n, c.x, c.y); else if (c.k === 'xy') sim.chartXY(c.t, c.n, c.x, c.y); else if (c.k === 'bars') sim.chartBars(c.t, arr(c.l), arr(c.v)) else if (c.k === 'colors') sim.chartColors(c.t, arr(c.c));
+			      if (c.k === 'line') sim.chartLine(c.t, c.n, c.x, c.y); else if (c.k === 'xy') sim.chartXY(c.t, c.n, c.x, c.y); else if (c.k === 'bars') sim.chartBars(c.t, arr(c.l), arr(c.v));
+			      else if (c.k === 'pie') sim.chartPie(c.t, arr(c.l), arr(c.v)); else if (c.k === 'stacked') sim.chartStacked(c.t, c.n, c.x, c.y);
+			      else if (c.k === 'hist') sim.chartHistogram(c.t, arr(c.v), c.lo, c.hi); else if (c.k === 'points') sim.chartPoints(c.t, c.n, arr(c.x), arr(c.y)); else if (c.k === 'colors') sim.chartColors(c.t, arr(c.c));
 			    }
 			  }
 			}
@@ -269,6 +273,10 @@ public final class ScriptExport {
 				return result;
 			}
 			options.geo = data;
+		}
+		/* Geospatial agents with a map (load() of the script): the map and the layers */
+		if (model instanceof GeoAgentModel<?> agentsMap && options.geo == null) {
+			options.geo = agentsMap.exportData();
 		}
 		boolean python = ScriptSimulation.PYTHON.equals(spec.language);
 		StringBuilder js = new StringBuilder();

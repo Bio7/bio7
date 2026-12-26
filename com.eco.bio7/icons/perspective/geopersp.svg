@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Bio7 icon: the Geo perspective (a globe in the rounded square of the perspective icons) -->
+<svg xmlns="http://www.w3.org/2000/svg" version="1.1" width="16" height="16" viewBox="0 0 16 16">
+  <rect x="0.5" y="0.5" width="15" height="15" rx="3" ry="3" fill="#638d43"/>
+  <g fill="none" stroke="#ffffff" stroke-width="0.9" stroke-linecap="round">
+    <circle cx="8" cy="8" r="5.4"/>
+    <ellipse cx="8" cy="8" rx="2.3" ry="5.4"/>
+    <path d="M2.6 8 H13.4 M3.5 5.1 H12.5 M3.5 10.9 H12.5"/>
+  </g>
+</svg>

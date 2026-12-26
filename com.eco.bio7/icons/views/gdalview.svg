@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Bio7 icon: the GDAL view (stacked map layers in the circle of the Geo view icon) -->
+<svg xmlns="http://www.w3.org/2000/svg" version="1.1" width="16" height="16" viewBox="0 0 16 16">
+  <circle cx="8" cy="8" r="7.5" fill="#638d43"/>
+  <g fill="none" stroke="#ffffff" stroke-width="0.9" stroke-linejoin="round">
+    <path d="M8 3.6 L12.6 6 L8 8.4 L3.4 6 Z"/>
+    <path d="M3.4 8.1 L8 10.5 L12.6 8.1"/>
+    <path d="M3.4 10.2 L8 12.6 L12.6 10.2"/>
+  </g>
+</svg>

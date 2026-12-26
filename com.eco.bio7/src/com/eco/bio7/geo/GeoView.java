@@ -14,6 +14,7 @@ package com.eco.bio7.geo;
 
 import java.util.prefs.Preferences;
 
+import org.eclipse.jface.dialogs.MessageDialog;
 import org.eclipse.jface.window.Window;
 import org.eclipse.swt.SWT;
 import org.eclipse.swt.custom.ScrolledComposite;
@@ -21,6 +22,8 @@ import org.eclipse.swt.custom.StyledText;
 import org.eclipse.swt.dnd.Clipboard;
 import org.eclipse.swt.dnd.TextTransfer;
 import org.eclipse.swt.dnd.Transfer;
+import org.eclipse.swt.graphics.Font;
+import org.eclipse.swt.graphics.FontData;
 import org.eclipse.swt.layout.GridData;
 import org.eclipse.swt.layout.GridLayout;
 import org.eclipse.swt.widgets.Button;
@@ -29,6 +32,7 @@ import org.eclipse.swt.widgets.Composite;
 import org.eclipse.swt.widgets.Display;
 import org.eclipse.swt.widgets.Group;
 import org.eclipse.swt.widgets.Label;
+import org.eclipse.swt.widgets.Shell;
 import org.eclipse.ui.IWorkbenchPage;
 import org.eclipse.ui.IWorkbenchWindow;
 import org.eclipse.ui.PartInitException;
@@ -57,17 +61,32 @@ public class GeoView extends ViewPart {
 
 	private Label image, crs, pixel, map, lonLat, dms, value;
 	private StyledText selection;
-	private Button copyText, copyWktMap, copyWktLonLat, area, copyPosition;
+	private Button copyText, copyWktMap, copyWktLonLat, area, roisToImage, copyPosition;
 	private Combo grid;
 	private Button scaleBar, northArrow, autoOpen, wheelZoom, zoomSelection, fullExtent, goTo;
 	private Combo scale;
 	private double shownScale = Double.NaN;
+	/* The user types a scale (the field keeps the focus after a choice, buttons take no focus on macOS) */
+	private boolean scaleTyped;
 
 	/* The scales of the list (denominators) */
 	private static final int[] SCALES = { 500, 1000, 2500, 5000, 10000, 25000, 50000, 100000, 250000, 500000, 1000000, 2500000, 5000000, 10000000, 25000000,
 			50000000 };
 
 	private ImagePlus current, active;
+	/* The georeference of an image changed (e.g., passed to a new image): show it again */
+	private static volatile boolean changed;
+	/* The ROIs of the ROI Manager seen (new ROIs without a grid get the grid of the active image) */
+	private final java.util.Set<Roi> seenRois = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
+	private RoiManager seenManager;
+	private int seenCount = -1;
+	private boolean roisStarted;
+	/* The last cursor position (the value follows slice changes and edits) */
+	private ImagePlus cursorImp;
+	private double cursorX, cursorY;
+	private Font bold;
+	private Runnable relayout = () -> {
+	};
 	private GeoMeasure.Result result;
 	private String position;
 	private boolean selectionPending;
@@ -112,6 +131,11 @@ public class GeoView extends ViewPart {
 		show(false);
 	}
 
+	/** The georeference of an image changed: the panel shows it again. */
+	static void georeferenceChanged() {
+		changed = true;
+	}
+
 	/** Opens the panel. */
 	public static void show(boolean activate) {
 		Display.getDefault().asyncExec(() -> {
@@ -130,16 +154,24 @@ public class GeoView extends ViewPart {
 
 	@Override
 	public void createPartControl(Composite parent) {
-		ScrolledComposite sc = new ScrolledComposite(parent, SWT.V_SCROLL | SWT.H_SCROLL);
+		ScrolledComposite sc = new ScrolledComposite(parent, SWT.V_SCROLL);
 		Composite c = new Composite(sc, SWT.NONE);
-		c.setLayout(new GridLayout(1, false));
+		GridLayout cl = new GridLayout(1, false);
+		cl.marginWidth = 6;
+		cl.marginHeight = 6;
+		cl.verticalSpacing = 6;
+		c.setLayout(cl);
 
-		image = new Label(c, SWT.NONE);
-		image.setLayoutData(fill());
+		image = new Label(c, SWT.WRAP);
+		FontData[] fd = image.getFont().getFontData();
+		for (FontData f : fd) {
+			f.setStyle(SWT.BOLD);
+		}
+		bold = new Font(image.getDisplay(), fd);
+		image.setFont(bold);
+		image.setLayoutData(wrap());
 		crs = new Label(c, SWT.WRAP);
-		GridData cd = fill();
-		cd.widthHint = 300;
-		crs.setLayoutData(cd);
+		crs.setLayoutData(wrap());
 
 		Group cur = group(c, "Cursor", 2);
 		pixel = row(cur, "Pixel:");
@@ -148,18 +180,17 @@ public class GeoView extends ViewPart {
 		dms = row(cur, "");
 		value = row(cur, "Value:");
 		copyPosition = button(cur, "Copy Position", () -> copy(position));
-		copyPosition.setLayoutData(new GridData(SWT.LEFT, SWT.CENTER, false, false, 2, 1));
+		copyPosition.setLayoutData(new GridData(SWT.FILL, SWT.CENTER, true, false, 2, 1));
 
 		Group sel = group(c, "Selection", 1);
 		sel.setLayoutData(new GridData(SWT.FILL, SWT.FILL, true, true));
 		selection = new StyledText(sel, SWT.MULTI | SWT.READ_ONLY | SWT.WRAP | SWT.V_SCROLL);
 		com.eco.bio7.util.Util.setReadableTextColors(selection);
 		GridData sd = new GridData(SWT.FILL, SWT.FILL, true, true);
-		sd.heightHint = 200;
-		sd.widthHint = 300;
+		sd.heightHint = 110;
+		sd.widthHint = 80;
 		selection.setLayoutData(sd);
-		Composite buttons = new Composite(sel, SWT.NONE);
-		buttons.setLayout(new GridLayout(3, false));
+		Composite buttons = equalRow(sel, 3);
 		copyText = button(buttons, "Copy", () -> copy(result == null ? null : result.text()));
 		copyText.setToolTipText("Copies the description of the selection");
 		copyWktMap = button(buttons, "WKT (Map)", () -> copy(result == null ? null : result.wktMap()));
@@ -167,7 +198,11 @@ public class GeoView extends ViewPart {
 		copyWktLonLat = button(buttons, "WKT (Lon/Lat)", () -> copy(result == null ? null : result.wktLonLat()));
 		copyWktLonLat.setToolTipText("Copies the selection as WKT in longitude/latitude (WGS84)");
 		area = button(sel, "Area from Coordinates...", this::areaFromCoordinates);
+		area.setLayoutData(fill());
 		area.setToolTipText("Creates a selection from west, east, south and north (longitude/latitude or other coordinates)");
+		roisToImage = button(sel, "ROIs to This Image", this::roisToImage);
+		roisToImage.setLayoutData(fill());
+		roisToImage.setToolTipText("Moves the ROIs of the ROI Manager (the selected, else all) loaded or made on another georeferenced image to the grid of this image (\"Show All\" shows them in place)");
 
 		Group disp = group(c, "Map Display", 2);
 		new Label(disp, SWT.NONE).setText("Grid:");
@@ -184,45 +219,70 @@ public class GeoView extends ViewPart {
 		});
 		GeoCanvas.scaleBar = PREFS.getBoolean("scaleBar", false);
 		GeoCanvas.northArrow = PREFS.getBoolean("northArrow", false);
-		scaleBar = check(disp, "Scale bar", GeoCanvas.scaleBar, b -> {
+		Composite checks = equalRow(disp, 2);
+		((GridData) checks.getLayoutData()).horizontalSpan = 2;
+		scaleBar = check(checks, "Scale bar", GeoCanvas.scaleBar, b -> {
 			GeoCanvas.scaleBar = b;
 			PREFS.putBoolean("scaleBar", b);
 		});
-		northArrow = check(disp, "North arrow", GeoCanvas.northArrow, b -> {
+		scaleBar.setLayoutData(fill());
+		northArrow = check(checks, "North arrow", GeoCanvas.northArrow, b -> {
 			GeoCanvas.northArrow = b;
 			PREFS.putBoolean("northArrow", b);
 		});
-		Group view = group(c, "Map View", 3);
+		northArrow.setLayoutData(fill());
+		grid.setLayoutData(fill());
+		Group view = group(c, "Map View", 2);
 		new Label(view, SWT.NONE).setText("Scale  1 :");
 		scale = new Combo(view, SWT.DROP_DOWN);
 		for (int sc2 : SCALES) {
 			scale.add(scaleText(sc2));
 		}
-		scale.setLayoutData(new GridData(SWT.FILL, SWT.CENTER, true, false, 2, 1));
+		GridData scd = fill();
+		scd.widthHint = 60;
+		scale.setLayoutData(scd);
 		scale.setToolTipText("The map scale in the center of the view (a screen pixel of 0.28 mm as in WMS); enter or choose a scale to zoom");
 		scale.addListener(SWT.DefaultSelection, e -> applyScale());
 		scale.addListener(SWT.Selection, e -> applyScale());
-		zoomSelection = button(view, "Zoom to Selection", () -> canvas(GeoZoom::zoomToSelection));
-		fullExtent = button(view, "Full Extent", () -> canvas(GeoZoom::fullExtent));
-		goTo = button(view, "Go to...", this::goTo);
+		scale.addListener(SWT.KeyDown, e -> scaleTyped = true);
+		scale.addListener(SWT.FocusOut, e -> scaleTyped = false);
+		Composite zoom = equalRow(view, 3);
+		((GridData) zoom.getLayoutData()).horizontalSpan = 2;
+		zoomSelection = button(zoom, "Selection", () -> canvas(GeoZoom::zoomToSelection));
+		zoomSelection.setToolTipText("Zooms to the selection");
+		fullExtent = button(zoom, "Full Extent", () -> canvas(GeoZoom::fullExtent));
+		fullExtent.setToolTipText("Shows the whole image");
+		goTo = button(zoom, "Go to...", this::goTo);
+		goTo.setToolTipText("Centers the view on a position (longitude/latitude or map coordinates)");
 		GeoZoom.wheelZoom = PREFS.getBoolean("wheelZoom", false);
-		wheelZoom = check(view, "Zoom with the mouse wheel around the cursor", GeoZoom.wheelZoom, b -> {
+		wheelZoom = check(view, "Zoom with the mouse wheel at the cursor", GeoZoom.wheelZoom, b -> {
 			GeoZoom.wheelZoom = b;
 			PREFS.putBoolean("wheelZoom", b);
 		});
 		GeoZoom.installWheel(parent.getDisplay(), true);
-		autoOpen = check(c, "Open this panel when a raster is opened with GDAL", PREFS.getBoolean("autoOpen", true), b -> PREFS.putBoolean("autoOpen", b));
+		autoOpen = check(c, "Open this panel when a georeferenced raster is opened", PREFS.getBoolean("autoOpen", true), b -> PREFS.putBoolean("autoOpen", b));
+		Button pass = check(c, "Georeference new images made with ImageJ", GeoTransfer.isAutomatic(),
+				GeoTransfer::setAutomatic);
+		pass.setToolTipText("Duplicate, crop, scale, filter, calculator, mask: a new image (not opened from a file) of the size of a georeferenced image, of its selection (crop) or of its extent (scaled) gets its georeference");
 
 		sc.setContent(c);
 		sc.setExpandHorizontal(true);
 		sc.setExpandVertical(true);
-		sc.addListener(SWT.Resize, e -> sc.setMinSize(c.computeSize(SWT.DEFAULT, SWT.DEFAULT)));
+		/* As wide as the view: the texts wrap (no horizontal scrolling) */
+		relayout = () -> {
+			if (!sc.isDisposed()) {
+				c.layout(true, true);
+				sc.setMinSize(c.computeSize(Math.max(160, sc.getClientArea().width), SWT.DEFAULT));
+			}
+		};
+		sc.addListener(SWT.Resize, e -> relayout.run());
 
 		/* The canvas of SWTImageJ */
 		GeoCanvas.active = true;
 		GeoCanvas.cursor = this::cursorMoved;
 		GeoCanvas.attachAll();
 		ImagePlus.addImageListener(imageListener);
+		GeoTransfer.install();
 		Roi.addRoiListener(roiListener);
 		GeoCanvas.repaintAll();
 
@@ -237,6 +297,14 @@ public class GeoView extends ViewPart {
 				GeoCanvas.attach(imp);
 			}
 			updateScale();
+			tagNewRois(imp);
+			refreshValue();
+			/* The row of the selected ROI in a sheet of the attributes */
+			GeoAttributes.follow(imp != null ? imp.getRoi() : null);
+			if (changed) {
+				changed = false;
+				updateImage();
+			}
 			/* A new active image (the mouse can show another image meanwhile) */
 			if (imp != active) {
 				active = imp;
@@ -257,6 +325,9 @@ public class GeoView extends ViewPart {
 		GeoCanvas.active = false;
 		GeoCanvas.cursor = null;
 		GeoZoom.installWheel(getSite().getShell().getDisplay(), false);
+		if (bold != null) {
+			bold.dispose();
+		}
 		ImagePlus.removeImageListener(imageListener);
 		Roi.removeRoiListener(roiListener);
 		GeoCanvas.repaintAll();
@@ -277,7 +348,7 @@ public class GeoView extends ViewPart {
 		GeoReference g = GeoReference.of(current);
 		if (current == null) {
 			image.setText("No image");
-			crs.setText("Open a georeferenced raster with File > GDAL > Open Raster in ImageJ.");
+			crs.setText("Open a georeferenced raster in the GDAL view (Open > Raster in ImageJ...) or a point cloud as raster.");
 		} else {
 			image.setText(current.getTitle());
 			if (g == null) {
@@ -296,9 +367,10 @@ public class GeoView extends ViewPart {
 		value.setText("");
 		position = null;
 		area.setEnabled(g != null);
+		roisToImage.setEnabled(g != null);
 		copyPosition.setEnabled(false);
 		updateSelection();
-		image.getParent().layout(true, true);
+		relayout.run();
 	}
 
 	private void scheduleSelection() {
@@ -355,8 +427,27 @@ public class GeoView extends ViewPart {
 		lonLat.setText(l == null ? (g.hasLonLat() ? "outside of the coordinate system" : "no coordinate system") : GeoMeasure.deg(l[0]) + ", " + GeoMeasure.deg(l[1]));
 		dms.setText(l == null ? "" : GeoMeasure.dms(l[0], "E", "W") + ", " + GeoMeasure.dms(l[1], "N", "S"));
 		value.setText(value(imp, x, y));
+		cursorImp = imp;
+		cursorX = x;
+		cursorY = y;
 		position = "Pixel: " + pixel.getText() + "\nMap: " + map.getText() + (l == null ? "" : "\nLon/Lat: " + lonLat.getText() + "\n" + dms.getText());
 		copyPosition.setEnabled(true);
+	}
+
+	/* The value at the last cursor position: another slice (or edited pixels) */
+	private void refreshValue() {
+		ImagePlus imp = cursorImp;
+		if (imp == null || value.isDisposed()) {
+			return;
+		}
+		if (imp != current || imp.getWindow() == null && imp.getCanvas() == null) {
+			cursorImp = null;
+			return;
+		}
+		String v = value(imp, cursorX, cursorY);
+		if (!v.equals(value.getText())) {
+			value.setText(v);
+		}
 	}
 
 	private static String value(ImagePlus imp, double x, double y) {
@@ -369,10 +460,12 @@ public class GeoView extends ViewPart {
 			return "RGB " + v[0] + ", " + v[1] + ", " + v[2];
 		}
 		float v = imp.getProcessor().getPixelValue(ix, iy);
+		/* Of which slice (stacks) */
+		String slice = imp.getStackSize() > 1 ? " (slice " + imp.getCurrentSlice() + " of " + imp.getStackSize() + ")" : "";
 		if (Float.isNaN(v)) {
-			return "no data";
+			return "no data" + slice;
 		}
-		return v == Math.rint(v) && Math.abs(v) < 1e9 ? String.valueOf((long) v) : String.format(java.util.Locale.ROOT, "%.6g", v);
+		return (v == Math.rint(v) && Math.abs(v) < 1e9 ? String.valueOf((long) v) : String.format(java.util.Locale.ROOT, "%.6g", v)) + slice;
 	}
 
 	/* ---------------------------------------------------------------- actions */
@@ -413,6 +506,24 @@ public class GeoView extends ViewPart {
 		return new GridData(SWT.FILL, SWT.CENTER, true, false);
 	}
 
+	/* A wrapping label (the width of the view) */
+	private static GridData wrap() {
+		GridData d = fill();
+		d.widthHint = 80;
+		return d;
+	}
+
+	/* A row of controls with equal widths */
+	private static Composite equalRow(Composite parent, int columns) {
+		Composite r = new Composite(parent, SWT.NONE);
+		GridLayout l = new GridLayout(columns, true);
+		l.marginWidth = 0;
+		l.marginHeight = 0;
+		r.setLayout(l);
+		r.setLayoutData(new GridData(SWT.FILL, SWT.CENTER, true, false));
+		return r;
+	}
+
 	/* ---------------------------------------------------------------- map view */
 
 	private static String scaleText(double denominator) {
@@ -431,7 +542,7 @@ public class GeoView extends ViewPart {
 		zoomSelection.setEnabled(g != null);
 		fullExtent.setEnabled(g != null);
 		goTo.setEnabled(g != null);
-		if (scale.isFocusControl()) {
+		if (scaleTyped && scale.isFocusControl()) {
 			return;
 		}
 		if (!ok) {
@@ -451,6 +562,7 @@ public class GeoView extends ViewPart {
 	}
 
 	private void applyScale() {
+		scaleTyped = false;
 		String t = scale.getText();
 		int colon = t.lastIndexOf(':');
 		String digits = (colon >= 0 ? t.substring(colon + 1) : t).replaceAll("[^0-9]", "");
@@ -546,14 +658,82 @@ public class GeoView extends ViewPart {
 
 	private static Label row(Composite c, String title) {
 		new Label(c, SWT.NONE).setText(title);
-		Label l = new Label(c, SWT.NONE);
-		l.setLayoutData(fill());
+		Label l = new Label(c, SWT.WRAP);
+		l.setLayoutData(wrap());
 		return l;
+	}
+
+	/*
+	 * ROIs added to the ROI Manager without a grid (drawn by hand): the grid of the
+	 * active georeferenced image. ROIs which were there when the panel was opened
+	 * are not tagged.
+	 */
+	private void tagNewRois(ImagePlus imp) {
+		RoiManager rm = RoiManager.getInstance();
+		if (!roisStarted) {
+			/* The ROIs when the panel is opened: as they are */
+			roisStarted = true;
+			seenManager = rm;
+			if (rm != null) {
+				RoiGrid.tagNew(rm, null, seenRois);
+				seenCount = rm.getCount();
+			}
+			return;
+		}
+		if (rm == null) {
+			seenManager = null;
+			seenRois.clear();
+			seenCount = -1;
+			return;
+		}
+		int count = rm.getCount();
+		if (rm != seenManager) {
+			/* A new ROI Manager (e.g., opened by adding a ROI): all its ROIs are new */
+			seenManager = rm;
+			seenRois.clear();
+			seenCount = -1;
+		}
+		if (count == seenCount) {
+			return;
+		}
+		seenCount = count;
+		ImagePlus target = imp != null && imp.getProperty(ij.gui.Plot.PROPERTY_KEY) == null && GdalExport.geoTransform(imp) != null ? imp : null;
+		try {
+			RoiGrid.tagNew(rm, target, seenRois);
+		} catch (RuntimeException e) {
+			/* The ROI Manager changed meanwhile: again at the next tick */
+			seenCount = -1;
+		}
+	}
+
+	/* The ROIs of the ROI Manager on the grid of the current image */
+	private void roisToImage() {
+		ImagePlus imp = current;
+		RoiManager rm = RoiManager.getInstance();
+		Shell shell = getSite().getShell();
+		if (imp == null || GeoReference.of(imp) == null) {
+			MessageDialog.openInformation(shell, "ROIs to This Image", "Please select a georeferenced image.");
+			return;
+		}
+		if (rm == null || rm.getCount() == 0) {
+			MessageDialog.openInformation(shell, "ROIs to This Image", "The ROI Manager has no ROIs.");
+			return;
+		}
+		int[] n = RoiGrid.moveToImage(rm, imp);
+		String text = n[0] + (n[0] == 1 ? " ROI" : " ROIs") + " moved to the grid of " + imp.getTitle()
+				+ (n[2] > 0 ? ", " + n[2] + " already on it" : "")
+				+ (n[1] > 0 ? ", " + n[1] + " without a georeference (made by hand or loaded before; not moved)" : "");
+		System.out.println("Geo: " + text);
+		if (n[0] == 0) {
+			MessageDialog.openInformation(shell, "ROIs to This Image", text + ".");
+		}
+		imp.updateAndDraw();
 	}
 
 	private static Button button(Composite c, String text, Runnable action) {
 		Button b = new Button(c, SWT.PUSH);
 		b.setText(text);
+		b.setLayoutData(fill());
 		b.addListener(SWT.Selection, e -> action.run());
 		return b;
 	}

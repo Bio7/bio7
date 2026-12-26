@@ -277,6 +277,21 @@ public class Spread {
 			selectColumns(col, e.stateMask);
 		});
 
+		/*
+		 * A double-click on a column header renames the column (the second MouseDown:
+		 * the Grid doesn't pass a double-click of the header on; not on the edge of a
+		 * column which fits the width)
+		 */
+		grid.addListener(SWT.MouseDown, e -> {
+			if (e.count == 2 && e.button == 1 && grid.getHeaderVisible() && e.y >= 0 && e.y < grid.getHeaderHeight()) {
+				GridColumn c = grid.getColumn(new Point(e.x, e.y));
+				if (c != null && c == grid.getColumn(new Point(e.x - 4, e.y)) && c == grid.getColumn(new Point(e.x + 4, e.y))) {
+					int index = grid.indexOf(c);
+					grid.getDisplay().asyncExec(() -> Bio7Grid.renameColumn(grid, index));
+				}
+			}
+		});
+
 		final GridEditor editor = new GridEditor(grid);
 
 		grid.addListener(SWT.MouseDoubleClick, new Listener() {

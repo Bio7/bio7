@@ -140,6 +140,19 @@ public final class VectorLayer implements AutoCloseable {
 	 * @return the id of the new feature
 	 */
 	public long addFeature(java.util.Map<String, ?> attributes, String wkt) {
+		return addFeature(attributes, wkt, null);
+	}
+
+	/**
+	 * Adds a feature with an OGR style string, e.g.
+	 * {@code PEN(c:#FF0000FF,w:2px);BRUSH(fc:#00FF0080)} (KML and other formats
+	 * with styles; null: without style). A SYMBOL needs an id (the LIBKML driver
+	 * of GDAL 3.13 crashes without).
+	 *
+	 * @return the id of the new feature
+	 * @see #addFeature(java.util.Map, String)
+	 */
+	public long addFeature(java.util.Map<String, ?> attributes, String wkt, String style) {
 		GdalNative g = Gdal.native_();
 		try (Arena a = Arena.ofConfined()) {
 			MemorySegment defn = (MemorySegment) g.OGR_L_GetLayerDefn.invokeExact(h());
@@ -166,6 +179,9 @@ public final class VectorLayer implements AutoCloseable {
 							g.OGR_F_SetFieldString.invokeExact(f, i, GdalNative.cstring(a, String.valueOf(v)));
 						}
 					}
+				}
+				if (style != null && !style.isBlank() && g.OGR_F_SetStyleString != null) {
+					g.OGR_F_SetStyleString.invokeExact(f, GdalNative.cstring(a, style));
 				}
 				if (wkt != null) {
 					MemorySegment text = a.allocate(ADDRESS);

@@ -122,8 +122,21 @@ final class ChartDisplay {
 		int cols = list.size() > 1 && size.x > 520 ? 2 : 1, rows = (list.size() + cols - 1) / cols;
 		int cw = size.x / cols, ch = size.y / rows;
 		for (int i = 0; i < list.size(); i++) {
+			/* Each chart in its cell (a long legend does not reach into the next chart) */
+			gc.setClipping((i % cols) * cw, (i / cols) * ch, cw, ch);
 			chart(gc, list.get(i), (i % cols) * cw, (i / cols) * ch, cw, ch, fg);
 		}
+		gc.setClipping((org.eclipse.swt.graphics.Rectangle) null);
+	}
+
+	/* The height of a row of a legend: 18 pixels, less (at least 14) if the legend is higher than the chart and its margin */
+	private static int row(int top, int bottom, int n) {
+		return Math.max(14, Math.min(18, (bottom + 20 - top) / Math.max(1, n)));
+	}
+
+	/* An entry of a legend only if it fits completely in the cell of the chart (bottom: 22 pixels above the end of the cell) */
+	private static boolean legendFits(int top, int bottom, int k, int n) {
+		return top + k * row(top, bottom, n) + 14 <= bottom + 22;
 	}
 
 	private static void chart(GC gc, ChartData c, int x0, int y0, int w, int h, Color fg) {
@@ -142,6 +155,8 @@ final class ChartDisplay {
 			} else {
 				right = x0 + w - 24;
 			}
+		} else if (ChartData.HISTOGRAM.equals(c.kind)) {
+			right = x0 + w - 24;
 		}
 		if (right - left < 40 || bottom - top < 30) {
 			return;
@@ -149,10 +164,28 @@ final class ChartDisplay {
 		gc.setForeground(fg);
 		String title = c.title.isEmpty() ? String.join(", ", c.series.keySet()) : c.title;
 		gc.drawText(title, x0 + 10, y0 + 4, true);
+		if (ChartData.PIE.equals(c.kind)) {
+			pie(gc, c, x0 + 10, top, right, bottom, fg);
+			muted.dispose();
+			grid.dispose();
+			return;
+		}
 		gc.setForeground(grid);
 		gc.drawRectangle(left, top, right - left, bottom - top);
 		if (ChartData.BARS.equals(c.kind)) {
 			bars(gc, c, left, top, right, bottom, fg, muted, grid, legend);
+			return;
+		}
+		if (ChartData.HISTOGRAM.equals(c.kind)) {
+			histogram(gc, c, left, top, right, bottom, muted, grid);
+			muted.dispose();
+			grid.dispose();
+			return;
+		}
+		if (ChartData.STACKED.equals(c.kind)) {
+			stacked(gc, c, left, top, right, bottom, fg, muted, grid);
+			muted.dispose();
+			grid.dispose();
 			return;
 		}
 		double xmin = Double.MAX_VALUE, xmax = -Double.MAX_VALUE, ymin = Double.MAX_VALUE, ymax = -Double.MAX_VALUE;
@@ -178,12 +211,32 @@ final class ChartDisplay {
 		ymin -= pad;
 		ymax += pad;
 		axes(gc, left, top, right, bottom, xmin, xmax, ymin, ymax, muted, grid);
+		boolean points = ChartData.POINTS.equals(c.kind);
 		int k = 0;
 		for (Map.Entry<String, List<double[]>> e : c.series.entrySet()) {
 			Color col = new Color(color(c, k));
 			gc.setForeground(col);
 			gc.setLineWidth(2);
 			List<double[]> s = e.getValue();
+			if (points) {
+				/* A scatter plot: dots with a ring of the background (overlapping points stay visible) */
+				gc.setBackground(col);
+				gc.setForeground(canvas.getBackground());
+				gc.setLineWidth(1);
+				for (double[] q : s) {
+					int px = (int) (left + (q[0] - xmin) / (xmax - xmin) * (right - left)), py = (int) (bottom - (q[1] - ymin) / (ymax - ymin) * (bottom - top));
+					gc.fillOval(px - 4, py - 4, 9, 9);
+					gc.drawOval(px - 4, py - 4, 9, 9);
+				}
+				if (legendFits(top, bottom, k, c.series.size())) {
+					gc.fillRectangle(right + 10, top + k * row(top, bottom, c.series.size()) + 2, 11, 9);
+					gc.setForeground(fg);
+					gc.drawText(e.getKey() + " (" + s.size() + ")", right + 25, top + k * row(top, bottom, c.series.size()) - 2, true);
+				}
+				col.dispose();
+				k++;
+				continue;
+			}
 			int step = Math.max(1, s.size() / 1500);
 			int[] pts = new int[(s.size() + step - 1) / step * 2];
 			int n = 0;
@@ -200,10 +253,12 @@ final class ChartDisplay {
 			}
 			gc.setLineWidth(1);
 			gc.setBackground(col);
-			gc.fillRectangle(right + 10, top + k * 18 + 2, 11, 9);
-			gc.setForeground(fg);
-			double lastValue = s.isEmpty() ? 0 : s.get(s.size() - 1)[1];
-			gc.drawText(e.getKey() + ": " + SimulationSettings.format(lastValue, Math.abs(lastValue) >= 100 ? 1 : 0.001, false), right + 25, top + k * 18 - 2, true);
+			if (legendFits(top, bottom, k, c.series.size())) {
+				gc.fillRectangle(right + 10, top + k * row(top, bottom, c.series.size()) + 2, 11, 9);
+				gc.setForeground(fg);
+				double lastValue = s.isEmpty() ? 0 : s.get(s.size() - 1)[1];
+				gc.drawText(e.getKey() + ": " + SimulationSettings.format(lastValue, Math.abs(lastValue) >= 100 ? 1 : 0.001, false), right + 25, top + k * row(top, bottom, c.series.size()) - 2, true);
+			}
 			col.dispose();
 			k++;
 		}
@@ -263,9 +318,11 @@ final class ChartDisplay {
 					gc.drawText(number, (int) (left + i * bw + bw / 2 - e.x / 2), bottom + 3, true);
 				}
 				int row = Math.max(12, Math.min(18, (bottom - top + 18) / n)), ly = top + i * row;
-				gc.fillRectangle(right + 10, ly + 2, 11, 9);
-				gc.setForeground(fg);
-				gc.drawText(number + " " + c.labels[i] + ": " + SimulationSettings.format(c.values[i], Math.abs(c.values[i]) >= 100 ? 1 : 0.1, false), right + 25, ly - 2, true);
+				if (ly + 14 <= bottom + 22) {
+					gc.fillRectangle(right + 10, ly + 2, 11, 9);
+					gc.setForeground(fg);
+					gc.drawText(number + " " + c.labels[i] + ": " + SimulationSettings.format(c.values[i], Math.abs(c.values[i]) >= 100 ? 1 : 0.1, false), right + 25, ly - 2, true);
+				}
 				continue;
 			}
 			Point e = gc.textExtent(c.labels[i]);
@@ -274,6 +331,191 @@ final class ChartDisplay {
 			}
 		}
 		col.dispose();
+	}
+
+	/* The slices of a pie chart: more than six the five largest and "Other" */
+	static String[] pieLabels(ChartData c, double[][] values) {
+		int n = Math.min(c.labels.length, c.values.length);
+		Integer[] order = new Integer[n];
+		for (int i = 0; i < n; i++) {
+			order[i] = i;
+		}
+		if (n <= 6) {
+			double[] v = new double[n];
+			for (int i = 0; i < n; i++) {
+				v[i] = Math.max(0, c.values[i]);
+			}
+			values[0] = v;
+			return java.util.Arrays.copyOf(c.labels, n);
+		}
+		java.util.Arrays.sort(order, (a, b) -> Double.compare(c.values[b], c.values[a]));
+		String[] labels = new String[6];
+		double[] v = new double[6];
+		for (int i = 0; i < n; i++) {
+			if (i < 5) {
+				labels[i] = c.labels[order[i]];
+				v[i] = Math.max(0, c.values[order[i]]);
+			} else {
+				v[5] += Math.max(0, c.values[order[i]]);
+			}
+		}
+		labels[5] = "Other";
+		values[0] = v;
+		return labels;
+	}
+
+	/* A donut: the slices clockwise from the top, a gap of the background between them, the legend with the shares on the right */
+	private static void pie(GC gc, ChartData c, int left, int top, int right, int bottom, Color fg) {
+		double[][] holder = new double[1][];
+		String[] labels = pieLabels(c, holder);
+		double[] v = holder[0];
+		double total = 0;
+		for (double d : v) {
+			total += d;
+		}
+		int n = labels.length;
+		if (n == 0 || total <= 0) {
+			return;
+		}
+		int legendWidth = 0;
+		for (int i = 0; i < n; i++) {
+			legendWidth = Math.max(legendWidth, gc.textExtent(labels[i] + ": 100.0 %").x);
+		}
+		int lx = Math.max(left + 60, right + 130 - legendWidth - 30);
+		int d = Math.min(lx - left - 20, bottom - top), cx = left + 10 + d / 2, cy = top + (bottom - top) / 2;
+		if (d < 30) {
+			return;
+		}
+		Color bg = canvas.getBackground();
+		double start = 90;
+		boolean other = labels[n - 1].equals("Other") && c.labels.length > 6;
+		for (int i = 0; i < n; i++) {
+			double arc = v[i] / total * 360;
+			Color col = other && i == n - 1 ? new Color(127, 127, 127) : new Color(color(c, i));
+			gc.setBackground(col);
+			gc.fillArc(cx - d / 2, cy - d / 2, d, d, (int) Math.round(start), -(int) Math.round(arc));
+			int ly = top + i * row(top, bottom, n);
+			if (legendFits(top, bottom, i, n)) {
+				gc.fillRectangle(lx, ly + 2, 11, 9);
+				gc.setForeground(fg);
+				gc.drawText(labels[i] + ": " + SimulationSettings.format(100 * v[i] / total, 0.1, false) + " %", lx + 15, ly - 2, true);
+			}
+			col.dispose();
+			start -= arc;
+		}
+		/* The gaps between the slices and the hole */
+		gc.setForeground(bg);
+		gc.setLineWidth(2);
+		start = 90;
+		for (int i = 0; i < n && n > 1; i++) {
+			double a = Math.toRadians(start);
+			gc.drawLine(cx, cy, cx + (int) Math.round(Math.cos(a) * d / 2), cy - (int) Math.round(Math.sin(a) * d / 2));
+			start -= v[i] / total * 360;
+		}
+		gc.setLineWidth(1);
+		gc.setBackground(bg);
+		int hole = (int) (d * 0.55);
+		gc.fillOval(cx - hole / 2, cy - hole / 2, hole, hole);
+	}
+
+	/* The bins of a histogram: touching bars (a gap of a pixel), the values on the x axis */
+	private static void histogram(GC gc, ChartData c, int left, int top, int right, int bottom, Color muted, Color grid) {
+		int n = c.values.length;
+		if (n == 0) {
+			return;
+		}
+		double ymax = 0;
+		for (double v : c.values) {
+			ymax = Math.max(ymax, v);
+		}
+		if (ymax == 0) {
+			ymax = 1;
+		}
+		axes(gc, left, top, right, bottom, c.lo, c.hi, 0, ymax * 1.05, muted, grid);
+		Color col = new Color(color(c, 0));
+		gc.setBackground(col);
+		double bw = (right - left) / (double) n;
+		for (int i = 0; i < n; i++) {
+			int y = (int) (bottom - c.values[i] / (ymax * 1.05) * (bottom - top));
+			int x = (int) Math.round(left + i * bw);
+			gc.fillRectangle(x + 1, y, Math.max(1, (int) Math.round(left + (i + 1) * bw) - x - 1), bottom - y);
+		}
+		col.dispose();
+	}
+
+	/* Stacked areas: the series added in their order (the top line is the total), the legend with the last values */
+	private static void stacked(GC gc, ChartData c, int left, int top, int right, int bottom, Color fg, Color muted, Color grid) {
+		List<List<double[]>> list = new java.util.ArrayList<>(c.series.values());
+		List<String> names = new java.util.ArrayList<>(c.series.keySet());
+		int steps = 0;
+		for (List<double[]> s : list) {
+			steps = Math.max(steps, s.size());
+		}
+		if (steps == 0) {
+			return;
+		}
+		/* The steps of the longest series: x and the cumulated values (a series without a value in a step: 0) */
+		double[] xs = new double[steps];
+		double[][] cum = new double[list.size()][steps];
+		for (int k = 0; k < list.size(); k++) {
+			List<double[]> s = list.get(k);
+			int offset = steps - s.size();
+			for (int i = 0; i < steps; i++) {
+				double v = i >= offset ? s.get(i - offset)[1] : 0;
+				if (i >= offset) {
+					xs[i] = s.get(i - offset)[0];
+				}
+				cum[k][i] = (k > 0 ? cum[k - 1][i] : 0) + (Double.isNaN(v) ? 0 : Math.max(0, v));
+			}
+		}
+		double ymax = 0, xmin = xs[0], xmax = xs[steps - 1];
+		for (int i = 0; i < steps; i++) {
+			ymax = Math.max(ymax, cum[list.size() - 1][i]);
+		}
+		if (ymax == 0) {
+			ymax = 1;
+		}
+		if (xmax == xmin) {
+			xmax = xmin + 1;
+		}
+		axes(gc, left, top, right, bottom, xmin, xmax, 0, ymax * 1.05, muted, grid);
+		int every = Math.max(1, steps / 1500);
+		for (int k = 0; k < list.size(); k++) {
+			List<Integer> idx = new java.util.ArrayList<>();
+			for (int i = 0; i < steps; i += every) {
+				idx.add(i);
+			}
+			if (idx.get(idx.size() - 1) != steps - 1) {
+				idx.add(steps - 1);
+			}
+			int[] poly = new int[idx.size() * 4];
+			int m = 0;
+			for (int i : idx) {
+				poly[m++] = (int) (left + (xs[i] - xmin) / (xmax - xmin) * (right - left));
+				poly[m++] = (int) (bottom - cum[k][i] / (ymax * 1.05) * (bottom - top));
+			}
+			for (int j = idx.size() - 1; j >= 0; j--) {
+				int i = idx.get(j);
+				poly[m++] = (int) (left + (xs[i] - xmin) / (xmax - xmin) * (right - left));
+				poly[m++] = (int) (bottom - (k > 0 ? cum[k - 1][i] : 0) / (ymax * 1.05) * (bottom - top));
+			}
+			Color col = new Color(color(c, k));
+			gc.setBackground(col);
+			gc.fillPolygon(poly);
+			/* A line of the background on the top of each area (the areas stay apart) */
+			gc.setForeground(canvas.getBackground());
+			gc.setLineWidth(2);
+			gc.drawPolyline(java.util.Arrays.copyOf(poly, idx.size() * 2));
+			gc.setLineWidth(1);
+			if (legendFits(top, bottom, k, names.size())) {
+				gc.fillRectangle(right + 10, top + k * row(top, bottom, names.size()) + 2, 11, 9);
+				gc.setForeground(fg);
+				List<double[]> s = list.get(k);
+				double lastValue = s.isEmpty() ? 0 : s.get(s.size() - 1)[1];
+				gc.drawText(names.get(k) + ": " + SimulationSettings.format(lastValue, Math.abs(lastValue) >= 100 ? 1 : 0.001, false), right + 25, top + k * row(top, bottom, names.size()) - 2, true);
+			}
+			col.dispose();
+		}
 	}
 
 	private static void axes(GC gc, int left, int top, int right, int bottom, double xmin, double xmax, double ymin, double ymax, Color muted, Color grid) {

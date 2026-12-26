@@ -1391,6 +1391,10 @@ public class ApplicationWorkbenchWindowAdvisor extends WorkbenchWindowAdvisor {
 		/* macOS: the window to the front when Bio7 is activated from the Dock */
 		Shell mainShell = getWindowConfigurer().getWindow().getShell();
 		MacActivation.install(mainShell.getDisplay(), mainShell);
+		/* macOS: no crash in objc_release when Bio7 quits after a change of the perspective (menu, Cmd+Q, Dock, logout) */
+		if (org.eclipse.jface.util.Util.isMac()) {
+			MacQuit.install(mainShell.getDisplay());
+		}
 		/* macOS: sharp views while a fullscreen shell is on a monitor with a lower resolution */
 		com.eco.bio7.util.FullscreenMonitors.keepHighestZoom(mainShell.getDisplay());
 		/* A click into an editor or view activates it, also when the embedded browser had the focus */

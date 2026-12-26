@@ -23,6 +23,7 @@ import org.eclipse.swt.widgets.Composite;
 import org.eclipse.swt.graphics.Image;
 import org.eclipse.swt.graphics.ImageData;
 import org.eclipse.swt.graphics.PaletteData;
+import org.eclipse.swt.graphics.Path;
 import org.eclipse.swt.graphics.Point;
 import org.eclipse.swt.graphics.Rectangle;
 import org.eclipse.swt.graphics.Transform;
@@ -96,6 +97,8 @@ final class GeoCanvas {
 		};
 		c.addMouseMoveListener(move);
 		c.addPaintListener(paint);
+		/* The canvas can be painted already (attached later by the timer of the Geo view) */
+		c.redraw();
 		/* The part of the compass outside of the canvas: on the window behind the canvas */
 		Composite parent = c.getParent();
 		if (parent != null && !parent.isDisposed() && parent.getData(KEY) == null) {
@@ -186,6 +189,17 @@ final class GeoCanvas {
 		double offScreenXD(int sx);
 
 		double offScreenYD(int sy);
+
+		/* The screen position with fractions (screenXD truncates): smooth curved lines */
+		default double screenX(double x) {
+			double x0 = offScreenXD(0);
+			return (x - x0) / (offScreenXD(1) - x0);
+		}
+
+		default double screenY(double y) {
+			double y0 = offScreenYD(0);
+			return (y - y0) / (offScreenYD(1) - y0);
+		}
 
 		java.awt.Rectangle getSrcRect();
 
@@ -361,7 +375,7 @@ final class GeoCanvas {
 		if (!g.fromLonLat(lon, lat)) {
 			return;
 		}
-		int[] pts = new int[lon.length * 2];
+		float[] pts = new float[lon.length * 2];
 		int k = 0;
 		Point best = null;
 		double bestScore = 0;
@@ -370,9 +384,10 @@ final class GeoCanvas {
 				continue;
 			}
 			double[] p = g.pixel(lon[i], lat[i]);
-			int sx = c.screenXD(p[0]), sy = c.screenYD(p[1]);
-			pts[k++] = sx;
-			pts[k++] = sy;
+			double fx = c.screenX(p[0]), fy = c.screenY(p[1]);
+			int sx = (int) Math.floor(fx), sy = (int) Math.floor(fy);
+			pts[k++] = (float) fx;
+			pts[k++] = (float) fy;
 			if (view.contains(sx, sy)) {
 				/* The point next to a border of the view (meridians preferably at the top, parallels at the left) */
 				double score = Math.min(Math.min(sx - view.x, view.x + view.width - sx), Math.min(sy - view.y, view.y + view.height - sy))
@@ -386,8 +401,17 @@ final class GeoCanvas {
 		if (k < 4) {
 			return;
 		}
-		int[] poly = java.util.Arrays.copyOf(pts, k);
-		stroke(gc, poly);
+		/* A path with the fractions of the positions (integer points give steps of a pixel in a slightly tilted line) */
+		Path path = new Path(gc.getDevice());
+		try {
+			path.moveTo(pts[0], pts[1]);
+			for (int i = 2; i < k; i += 2) {
+				path.lineTo(pts[i], pts[i + 1]);
+			}
+			stroke(gc, path);
+		} finally {
+			path.dispose();
+		}
 		if (best != null) {
 			/* At the border next to the point */
 			Point e = gc.textExtent(label);
@@ -632,6 +656,19 @@ final class GeoCanvas {
 	}
 
 	/* A line with a dark outline (visible on bright and dark images) */
+	private static void stroke(GC gc, Path path) {
+		Color black = gc.getDevice().getSystemColor(SWT.COLOR_BLACK), white = gc.getDevice().getSystemColor(SWT.COLOR_WHITE);
+		gc.setAlpha(90);
+		gc.setForeground(black);
+		gc.setLineWidth(3);
+		gc.drawPath(path);
+		gc.setAlpha(200);
+		gc.setForeground(white);
+		gc.setLineWidth(1);
+		gc.drawPath(path);
+		gc.setAlpha(255);
+	}
+
 	private static void stroke(GC gc, int[] poly) {
 		Color black = gc.getDevice().getSystemColor(SWT.COLOR_BLACK), white = gc.getDevice().getSystemColor(SWT.COLOR_WHITE);
 		gc.setAlpha(90);

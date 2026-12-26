@@ -461,7 +461,7 @@ public abstract class Simulation extends Model {
 		Map<String, Double> m = new LinkedHashMap<>();
 		synchronized (charts) {
 			for (ChartData c : charts.values()) {
-				if (!ChartData.LINE.equals(c.kind)) {
+				if (!ChartData.LINE.equals(c.kind) && !ChartData.STACKED.equals(c.kind)) {
 					continue;
 				}
 				for (Map.Entry<String, List<double[]>> e : c.series.entrySet()) {
@@ -1107,6 +1107,280 @@ public abstract class Simulation extends Model {
 		return weights.length - 1;
 	}
 
+	/* ===================== Fields (continuous processes on grids) ===================== */
+
+	/**
+	 * The model time of a step (default 1, e.g., 0.5 days): used by diffuse(field,
+	 * D) and decay(field, rate); time() is t * dt.
+	 */
+	public double dt = 1;
+
+	/** The model time: the number of the steps times dt. */
+	public double time() {
+		return t * dt;
+	}
+
+	/* The grid of the fields (GridModel, ValueGridModel, GeoGridModel, the map of a GeoAgentModel) */
+	int fieldWidth() {
+		throw noGrid();
+	}
+
+	int fieldHeight() {
+		throw noGrid();
+	}
+
+	static IllegalStateException noGrid() {
+		return new IllegalStateException("The field functions need a grid: a GridModel, ValueGridModel, GeoGridModel or the map of a GeoAgentModel");
+	}
+
+	/* The distance of the cells (1 cell; meters on geospatial grids) */
+	double fieldSpacing() {
+		return 1;
+	}
+
+	/* The borders are connected (a torus) */
+	boolean fieldWrap() {
+		return false;
+	}
+
+	private void checkField(double[] f, String name) {
+		int n = fieldWidth() * fieldHeight();
+		if (f == null || f.length != n) {
+			throw new IllegalArgumentException(name + ": the field needs width * height = " + n + " values, not " + (f == null ? 0 : f.length));
+		}
+	}
+
+	/* The value of the neighbor (x + dx, y + dy) for the cell value c: c outside of the grid (without wrap) or in no data (no flux) */
+	private double neighbor(double[] f, int w, int h, int x, int y, int dx, int dy, double c, boolean wrap) {
+		int nx = x + dx, ny = y + dy;
+		if (nx < 0 || ny < 0 || nx >= w || ny >= h) {
+			if (!wrap) {
+				return c;
+			}
+			nx = (nx + w) % w;
+			ny = (ny + h) % h;
+		}
+		double v = f[ny * w + nx];
+		return Double.isNaN(v) ? c : v;
+	}
+
+	/**
+	 * Diffuses a field (index y * width + x) in this step with the diffusion
+	 * coefficient D (cells² per time unit, on geospatial grids m² per time unit)
+	 * over the time dt of the model. Stable sub-steps; no flux over the borders
+	 * (without wrap) and into cells with NaN (no data); the sum is kept.
+	 */
+	public void diffuse(double[] f, double D) {
+		diffuse(f, D, dt);
+	}
+
+	/** Diffuses a field over the time dt (see {@link #diffuse(double[], double)}). */
+	public void diffuse(double[] f, double D, double dt) {
+		checkField(f, "diffuse");
+		int w = fieldWidth(), h = fieldHeight();
+		double dx = fieldSpacing(), r = D * dt / (dx * dx);
+		if (!(r > 0)) {
+			return;
+		}
+		/* The explicit scheme is stable for r <= 0.25: sub-steps of at most 0.2 */
+		int steps = Math.max(1, (int) Math.ceil(r / 0.2));
+		double rs = r / steps;
+		boolean wrap = fieldWrap();
+		double[] next = new double[f.length];
+		for (int s = 0; s < steps; s++) {
+			for (int y = 0; y < h; y++) {
+				for (int x = 0; x < w; x++) {
+					int i = y * w + x;
+					double c = f[i];
+					if (Double.isNaN(c)) {
+						next[i] = c;
+						continue;
+					}
+					double sum = (neighbor(f, w, h, x, y, -1, 0, c, wrap) - c) + (neighbor(f, w, h, x, y, 1, 0, c, wrap) - c) + (neighbor(f, w, h, x, y, 0, -1, c, wrap) - c)
+							+ (neighbor(f, w, h, x, y, 0, 1, c, wrap) - c);
+					next[i] = c + rs * sum;
+				}
+			}
+			System.arraycopy(next, 0, f, 0, f.length);
+		}
+	}
+
+	/**
+	 * The Laplacian of a field (a new field: the sum of the differences to the four
+	 * neighbors / spacing²; no flux at the borders and beside no data).
+	 */
+	public double[] laplacian(double[] f) {
+		checkField(f, "laplacian");
+		int w = fieldWidth(), h = fieldHeight();
+		double dx = fieldSpacing();
+		boolean wrap = fieldWrap();
+		double[] out = new double[f.length];
+		for (int y = 0; y < h; y++) {
+			for (int x = 0; x < w; x++) {
+				double c = f[y * w + x];
+				out[y * w + x] = Double.isNaN(c) ? Double.NaN
+						: ((neighbor(f, w, h, x, y, -1, 0, c, wrap) - c) + (neighbor(f, w, h, x, y, 1, 0, c, wrap) - c) + (neighbor(f, w, h, x, y, 0, -1, c, wrap) - c)
+								+ (neighbor(f, w, h, x, y, 0, 1, c, wrap) - c)) / (dx * dx);
+			}
+		}
+		return out;
+	}
+
+	/** The gradient of a field in the direction of x (a new field: the rise per cell or per meter; one-sided at the borders and beside no data). */
+	public double[] gradientX(double[] f) {
+		return gradient(f, 1, 0, "gradientX");
+	}
+
+	/** The gradient of a field in the direction of y (down, on maps to the south; a new field). */
+	public double[] gradientY(double[] f) {
+		return gradient(f, 0, 1, "gradientY");
+	}
+
+	private double[] gradient(double[] f, int ax, int ay, String name) {
+		checkField(f, name);
+		int w = fieldWidth(), h = fieldHeight();
+		double dx = fieldSpacing();
+		boolean wrap = fieldWrap();
+		double[] out = new double[f.length];
+		for (int y = 0; y < h; y++) {
+			for (int x = 0; x < w; x++) {
+				double c = f[y * w + x];
+				if (Double.isNaN(c)) {
+					out[y * w + x] = Double.NaN;
+					continue;
+				}
+				double a = valueAt(f, w, h, x - ax, y - ay, wrap), b = valueAt(f, w, h, x + ax, y + ay, wrap);
+				boolean ha = !Double.isNaN(a), hb = !Double.isNaN(b);
+				out[y * w + x] = ha && hb ? (b - a) / (2 * dx) : hb ? (b - c) / dx : ha ? (c - a) / dx : 0;
+			}
+		}
+		return out;
+	}
+
+	/* The value of a cell, NaN outside (without wrap) */
+	private static double valueAt(double[] f, int w, int h, int x, int y, boolean wrap) {
+		if (x < 0 || y < 0 || x >= w || y >= h) {
+			if (!wrap) {
+				return Double.NaN;
+			}
+			x = (x + w) % w;
+			y = (y + h) % h;
+		}
+		return f[y * w + x];
+	}
+
+	/**
+	 * Moves a share of the amounts of a field (e.g., water or sediment) to the
+	 * lowest of the eight neighbors (the steepest descent of the elevation, D8):
+	 * rate 0.3 moves 30 % of the amount of each cell with a lower neighbor. The sum
+	 * is kept (nothing flows out of the grid; cells with NaN elevation are left).
+	 */
+	public void flowDown(double[] f, double[] elevation, double rate) {
+		checkField(f, "flowDown");
+		checkField(elevation, "flowDown (elevation)");
+		int w = fieldWidth(), h = fieldHeight();
+		boolean wrap = fieldWrap();
+		double share = Math.max(0, Math.min(1, rate));
+		double[] next = f.clone();
+		for (int y = 0; y < h; y++) {
+			for (int x = 0; x < w; x++) {
+				int i = y * w + x;
+				double e = elevation[i];
+				if (Double.isNaN(e) || Double.isNaN(f[i]) || f[i] <= 0) {
+					continue;
+				}
+				int best = -1;
+				double steepest = 0;
+				for (int dy = -1; dy <= 1; dy++) {
+					for (int dx = -1; dx <= 1; dx++) {
+						if (dx == 0 && dy == 0) {
+							continue;
+						}
+						int nx = x + dx, ny = y + dy;
+						if (nx < 0 || ny < 0 || nx >= w || ny >= h) {
+							if (!wrap) {
+								continue;
+							}
+							nx = (nx + w) % w;
+							ny = (ny + h) % h;
+						}
+						int j = ny * w + nx;
+						double drop = (e - elevation[j]) / (dx != 0 && dy != 0 ? 1.4142135623730951 : 1);
+						if (!Double.isNaN(drop) && !Double.isNaN(f[j]) && drop > steepest) {
+							steepest = drop;
+							best = j;
+						}
+					}
+				}
+				if (best >= 0) {
+					double m = f[i] * share;
+					next[i] -= m;
+					next[best] += m;
+				}
+			}
+		}
+		System.arraycopy(next, 0, f, 0, f.length);
+	}
+
+	/** Exponential decay of a field over the time dt of the model: f = f * exp(-rate * dt). */
+	public void decay(double[] f, double rate) {
+		double k = Math.exp(-rate * dt);
+		for (int i = 0; i < f.length; i++) {
+			f[i] *= k;
+		}
+	}
+
+	/**
+	 * The hillshade of elevations (a new field, 0: in the shadow, 1: facing the
+	 * light): the light from the north west (azimuth 315 degrees) at 45 degrees
+	 * above the horizon, the slopes with the spacing of the grid (meters on
+	 * geospatial grids). NaN stays NaN. E.g., a map under a model:
+	 * backgroundValues("Relief", hillshade(elevation), 0, 1, "#000000", "#ffffff").
+	 */
+	public double[] hillshade(double[] elevation) {
+		return hillshade(elevation, 315, 45);
+	}
+
+	/**
+	 * The hillshade with the direction of the light (azimuth: degrees clockwise
+	 * from the north) and its height above the horizon (degrees).
+	 */
+	public double[] hillshade(double[] elevation, double azimuth, double altitude) {
+		checkField(elevation, "hillshade");
+		int w = fieldWidth(), h = fieldHeight();
+		double dx = fieldSpacing();
+		double az = Math.toRadians(azimuth), alt = Math.toRadians(altitude);
+		double lx = Math.sin(az) * Math.cos(alt), ly = Math.cos(az) * Math.cos(alt), lz = Math.sin(alt);
+		double[] out = new double[elevation.length];
+		for (int y = 0; y < h; y++) {
+			for (int x = 0; x < w; x++) {
+				double c = elevation[y * w + x];
+				if (Double.isNaN(c)) {
+					out[y * w + x] = Double.NaN;
+					continue;
+				}
+				/* Horn: the differences of the eight neighbors (outside and NaN: the cell itself) */
+				double a = shadeAt(elevation, w, h, x - 1, y - 1, c), b = shadeAt(elevation, w, h, x, y - 1, c), cc = shadeAt(elevation, w, h, x + 1, y - 1, c);
+				double d = shadeAt(elevation, w, h, x - 1, y, c), f = shadeAt(elevation, w, h, x + 1, y, c);
+				double g = shadeAt(elevation, w, h, x - 1, y + 1, c), hh = shadeAt(elevation, w, h, x, y + 1, c), i = shadeAt(elevation, w, h, x + 1, y + 1, c);
+				double east = ((cc + 2 * f + i) - (a + 2 * d + g)) / (8 * dx);
+				/* The rows go down (to the south): the rise to the north */
+				double north = ((a + 2 * b + cc) - (g + 2 * hh + i)) / (8 * dx);
+				double shade = (-east * lx - north * ly + lz) / Math.sqrt(east * east + north * north + 1);
+				out[y * w + x] = Math.max(0, shade);
+			}
+		}
+		return out;
+	}
+
+	private static double shadeAt(double[] f, int w, int h, int x, int y, double c) {
+		if (x < 0 || y < 0 || x >= w || y >= h) {
+			return c;
+		}
+		double v = f[y * w + x];
+		return Double.isNaN(v) ? c : v;
+	}
+
 	/* ===================== Charts ===================== */
 
 	/** A value of a series of the first chart (one value per step; the Charts view of Bio7 and the HTML page). */
@@ -1157,6 +1431,91 @@ public abstract class Simulation extends Model {
 		}
 	}
 
+	/**
+	 * A pie chart (a donut) with a title: the labels and the values (replaced in
+	 * each call, e.g., the shares of the land cover classes). More than six slices:
+	 * the five largest and "Other".
+	 */
+	public void chartPie(String chart, String[] labels, double[] values) {
+		synchronized (charts) {
+			ChartData c = charts.computeIfAbsent(chart, k -> new ChartData(chart, ChartData.PIE));
+			c.labels = labels.clone();
+			c.values = values.clone();
+		}
+	}
+
+	/**
+	 * A value of a series of stacked areas with a title (one value per step; the
+	 * series in the order of their first values, e.g., the numbers of the age
+	 * classes: the top line is the total).
+	 */
+	public void chartStacked(String chart, String name, double value) {
+		synchronized (charts) {
+			charts.computeIfAbsent(chart, k -> new ChartData(chart, ChartData.STACKED)).add(name, t, value);
+		}
+	}
+
+	/**
+	 * A histogram of values with a title: equal bins between the smallest and the
+	 * largest value (NaN values are left out; replaced in each call, e.g., the
+	 * sizes of the agents).
+	 *
+	 * @param chart the title of the chart
+	 * @param data  the values
+	 * @param bins  the number of the bins
+	 */
+	public void chartHistogram(String chart, double[] data, int bins) {
+		int n = Math.max(1, bins);
+		double lo = Double.POSITIVE_INFINITY, hi = Double.NEGATIVE_INFINITY;
+		for (double v : data) {
+			if (!Double.isNaN(v)) {
+				lo = Math.min(lo, v);
+				hi = Math.max(hi, v);
+			}
+		}
+		double[] counts = new double[n];
+		if (lo > hi) {
+			lo = 0;
+			hi = 1;
+		} else {
+			if (hi == lo) {
+				hi = lo + 1;
+			}
+			for (double v : data) {
+				if (!Double.isNaN(v)) {
+					counts[Math.min(n - 1, (int) Math.floor((v - lo) / (hi - lo) * n))]++;
+				}
+			}
+		}
+		histogram(chart, counts, lo, hi);
+	}
+
+	/* A histogram of counts of equal bins between lo and hi (also of the scripts) */
+	void histogram(String chart, double[] counts, double lo, double hi) {
+		synchronized (charts) {
+			ChartData c = charts.computeIfAbsent(chart, k -> new ChartData(chart, ChartData.HISTOGRAM));
+			c.values = counts.clone();
+			c.labels = new String[0];
+			c.lo = lo;
+			c.hi = hi;
+		}
+	}
+
+	/**
+	 * The points (x, y) of a series of a scatter plot with a title (the series is
+	 * replaced in each call, e.g., the size and the age of all agents).
+	 */
+	public void chartPoints(String chart, String name, double[] xs, double[] ys) {
+		synchronized (charts) {
+			ChartData c = charts.computeIfAbsent(chart, k -> new ChartData(chart, ChartData.POINTS));
+			List<double[]> points = new ArrayList<>();
+			for (int i = 0; i < Math.min(xs.length, ys.length); i++) {
+				points.add(new double[] { xs[i], ys[i] });
+			}
+			c.series.put(name, points);
+		}
+	}
+
 	private Boolean usesCharts;
 
 	/**
@@ -1172,7 +1531,7 @@ public abstract class Simulation extends Model {
 
 	/* The class (or a nested class) calls a chart method: the names in its class files, else in its source */
 	private static boolean callsCharts(Class<?> c) {
-		java.util.function.Predicate<String> charts = t -> t.contains("chart") && java.util.regex.Pattern.compile("\\bchart(XY|Bars)?\\b").matcher(t).find();
+		java.util.function.Predicate<String> charts = t -> t.contains("chart") && java.util.regex.Pattern.compile("\\bchart(XY|Bars|Pie|Stacked|Histogram|Points)?\\b").matcher(t).find();
 		try {
 			ClassLoader loader = c.getClassLoader();
 			java.util.List<Class<?>> classes = new ArrayList<>(java.util.List.of(c));
@@ -1494,28 +1853,73 @@ public abstract class Simulation extends Model {
 		if (f.isAbsolute()) {
 			return f.getPath();
 		}
-		if (hasDisplay()) {
-			try {
-				String suffix = "/" + getClass().getName().replace('.', '/') + ".java";
-				List<org.eclipse.core.resources.IResource> found = new ArrayList<>();
-				org.eclipse.core.resources.ResourcesPlugin.getWorkspace().getRoot().accept(r -> {
-					if (r.getType() == org.eclipse.core.resources.IResource.FILE && r.getFullPath().toString().endsWith(suffix)) {
-						found.add(r);
-					}
-					return r.getType() != org.eclipse.core.resources.IResource.FILE && (r.getType() != org.eclipse.core.resources.IResource.PROJECT || r.getProject().isOpen());
-				});
-				for (org.eclipse.core.resources.IResource r : found) {
-					java.io.File candidate = new java.io.File(r.getProject().getLocation().toFile(), file);
-					if (candidate.exists()) {
-						return candidate.getPath();
-					}
-				}
-			} catch (Exception e) {
-				/* The workspace is not available: the working folder */
+		for (java.io.File project : projectFolders()) {
+			java.io.File candidate = new java.io.File(project, file);
+			if (candidate.exists()) {
+				return candidate.getPath();
 			}
 		}
 		String base = System.getProperty("bio7.sim.data");
 		return base != null ? new java.io.File(base, file).getPath() : f.getAbsolutePath();
+	}
+
+	/* A path of a file the model writes: relative to the project of the model (else the working folder) */
+	String resolveOutput(String file) {
+		java.io.File f = new java.io.File(file);
+		if (f.isAbsolute()) {
+			return f.getPath();
+		}
+		List<java.io.File> projects = projectFolders();
+		if (!projects.isEmpty()) {
+			return new java.io.File(projects.get(0), file).getPath();
+		}
+		String base = System.getProperty("bio7.sim.data");
+		return base != null ? new java.io.File(base, file).getPath() : f.getAbsolutePath();
+	}
+
+	/* The folders of the projects with the source of the model (in Bio7, empty without the workspace) */
+	List<java.io.File> projectFolders() {
+		List<java.io.File> folders = new ArrayList<>();
+		if (!hasDisplay()) {
+			return folders;
+		}
+		try {
+			String suffix = "/" + getClass().getName().replace('.', '/') + ".java";
+			org.eclipse.core.resources.ResourcesPlugin.getWorkspace().getRoot().accept(r -> {
+				if (r.getType() == org.eclipse.core.resources.IResource.FILE && r.getFullPath().toString().endsWith(suffix)) {
+					folders.add(r.getProject().getLocation().toFile());
+				}
+				return r.getType() != org.eclipse.core.resources.IResource.FILE && (r.getType() != org.eclipse.core.resources.IResource.PROJECT || r.getProject().isOpen());
+			});
+		} catch (Exception e) {
+			/* The workspace is not available: the working folder */
+		}
+		return folders;
+	}
+
+	/* Shows a written file in the Project Explorer (its folder refreshed, if it is in the workspace) */
+	static void refreshFolder(java.io.File file) {
+		if (!hasDisplay()) {
+			return;
+		}
+		try {
+			/* The nearest folder known to the workspace (a new folder of the file below it) */
+			java.io.File parent = file.getAbsoluteFile().getParentFile();
+			for (java.io.File dir = parent; dir != null; dir = dir.getParentFile()) {
+				boolean known = false;
+				for (org.eclipse.core.resources.IContainer c : org.eclipse.core.resources.ResourcesPlugin.getWorkspace().getRoot().findContainersForLocationURI(dir.toURI())) {
+					if (c.exists() && c.getType() != org.eclipse.core.resources.IResource.ROOT) {
+						c.refreshLocal(dir.equals(parent) ? org.eclipse.core.resources.IResource.DEPTH_ONE : org.eclipse.core.resources.IResource.DEPTH_INFINITE, null);
+						known = true;
+					}
+				}
+				if (known) {
+					return;
+				}
+			}
+		} catch (Exception e) {
+			/* Not in the workspace */
+		}
 	}
 
 	/** Parses a color like #1f77b4 (RGB as an int). */

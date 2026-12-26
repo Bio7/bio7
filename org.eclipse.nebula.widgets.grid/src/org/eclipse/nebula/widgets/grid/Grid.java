@@ -8294,13 +8294,14 @@ public class Grid extends Canvas {
 		} else {
 			column.index = index;
 			columns.add(index, column);
-			for (int i = index + 1; i < size; i++) {
+			/* All columns right of it (also the last one: the list has one column more than size) */
+			for (int i = index + 1; i < columns.size(); i++) {
 				columns.get(i).index = i;
 			}
 			displayOrderedColumns.add(index, column);
 
 			dataVisualizer.addColumn(index);
-			for (int i = 0; i < size; i++) {
+			for (int i = 0; i < columns.size(); i++) {
 				columns.get(i).setColumnIndex(i);
 			}
 		}

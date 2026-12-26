@@ -31,6 +31,7 @@ import org.eclipse.swt.graphics.Font;
 import org.eclipse.swt.graphics.Image;
 import org.eclipse.swt.graphics.Point;
 import org.eclipse.swt.widgets.Display;
+import org.eclipse.swt.widgets.Event;
 
 /**
  * The undo/redo history of a grid (a sheet of the Table view). Each grid has
@@ -54,6 +55,14 @@ public final class GridHistory {
 	private static final long MAX_CELLS = 2_000_000L;
 
 	private static final List<Runnable> LISTENERS = new CopyOnWriteArrayList<Runnable>();
+
+	/**
+	 * The type of the event of a sheet after its cells changed (an edit, a paste,
+	 * an undo or redo): {@code grid.addListener(GridHistory.CELLS_CHANGED, l)}.
+	 * The data of the event is the list of the changed cells (Points: x = column,
+	 * y = row), null if the structure changed (rows or columns).
+	 */
+	public static final int CELLS_CHANGED = 0x42370001;
 
 	private final Grid grid;
 	private final Deque<Change> undo = new ArrayDeque<Change>();
@@ -153,6 +162,7 @@ public final class GridHistory {
 		change.apply(grid, true);
 		redo.push(change);
 		changed();
+		cellsChanged(change);
 	}
 
 	public void redo() {
@@ -163,6 +173,7 @@ public final class GridHistory {
 		change.apply(grid, false);
 		undo.push(change);
 		changed();
+		cellsChanged(change);
 	}
 
 	/**
@@ -180,6 +191,7 @@ public final class GridHistory {
 		CellsChange change = new CellsChange(label, positions, before, after);
 		if (!change.isEmpty()) {
 			add(change);
+			cellsChanged(change);
 		}
 	}
 
@@ -192,8 +204,20 @@ public final class GridHistory {
 		}
 		GridState after = new GridState(grid);
 		if (!before.equals(after)) {
-			add(new GridChange(label, before, after));
+			GridChange change = new GridChange(label, before, after);
+			add(change);
+			cellsChanged(change);
 		}
+	}
+
+	/* Notifies the listeners of the sheet (the cells of a cell change, else null) */
+	private void cellsChanged(Change change) {
+		if (grid.isDisposed()) {
+			return;
+		}
+		Event e = new Event();
+		e.data = change instanceof CellsChange c ? new ArrayList<Point>(c.positions) : null;
+		grid.notifyListeners(CELLS_CHANGED, e);
 	}
 
 	private void run(Runnable operation) {

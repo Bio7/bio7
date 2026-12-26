@@ -134,7 +134,7 @@ public class SimulationExport {
 			  }
 			};
 			class Simulation {
-			  constructor() { this.t = 0; this._random = new SimRandom(42); this._sim = null; }
+			  constructor() { this.t = 0; this.dt = 1; this._random = new SimRandom(42); this._sim = null; }
 			  init() {}
 			  step() {}
 			  seed(s) { this._random = new SimRandom(s); this._seed = s | 0; }
@@ -208,7 +208,100 @@ public class SimulationExport {
 			  }
 			  chart(a, b, c) { if (!this._sim) return; if (c === undefined) this._sim.chart(a, b); else this._sim.chartLine(a, b, this.t, c); }
 			  chartXY(chart, name, x, y) { if (this._sim) this._sim.chartXY(chart, name, x, y); }
+			  /* The fields (continuous processes on grids; the same operations as in Java) */
+			  time() { return this.t * (this.dt === undefined ? 1 : this.dt); }
+			  _fieldW() { throw new Error('The field functions need a grid: a GridModel, ValueGridModel, GeoGridModel or the map of a GeoAgentModel'); }
+			  _fieldH() { return this.height; }
+			  _fieldDx() { return 1; }
+			  _fieldWrap() { return false; }
+			  _checkField(f, name) { const n = this._fieldW() * this._fieldH(); if (!f || f.length !== n) throw new Error(name + ': the field needs width * height = ' + n + ' values, not ' + (f ? f.length : 0)); }
+			  _nb(f, w, h, x, y, dx, dy, c, wrap) {
+			    let nx = x + dx, ny = y + dy;
+			    if (nx < 0 || ny < 0 || nx >= w || ny >= h) { if (!wrap) return c; nx = (nx + w) % w; ny = (ny + h) % h; }
+			    const v = f[ny * w + nx]; return v !== v ? c : v;
+			  }
+			  diffuse(f, D, dt) {
+			    if (dt === undefined) dt = this.dt === undefined ? 1 : this.dt;
+			    this._checkField(f, 'diffuse');
+			    const w = this._fieldW(), h = this._fieldH(), dx = this._fieldDx(), r = D * dt / (dx * dx);
+			    if (!(r > 0)) return;
+			    const steps = Math.max(1, Math.ceil(r / 0.2)), rs = r / steps, wrap = this._fieldWrap(), next = new Float64Array(f.length);
+			    for (let s = 0; s < steps; s++) {
+			      for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+			        const i = y * w + x, c = f[i];
+			        if (c !== c) { next[i] = c; continue; }
+			        const sum = (this._nb(f, w, h, x, y, -1, 0, c, wrap) - c) + (this._nb(f, w, h, x, y, 1, 0, c, wrap) - c) + (this._nb(f, w, h, x, y, 0, -1, c, wrap) - c) + (this._nb(f, w, h, x, y, 0, 1, c, wrap) - c);
+			        next[i] = c + rs * sum;
+			      }
+			      for (let i = 0; i < f.length; i++) f[i] = next[i];
+			    }
+			  }
+			  laplacian(f) {
+			    this._checkField(f, 'laplacian');
+			    const w = this._fieldW(), h = this._fieldH(), dx = this._fieldDx(), wrap = this._fieldWrap(), out = new Float64Array(f.length);
+			    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+			      const c = f[y * w + x];
+			      out[y * w + x] = c !== c ? NaN : ((this._nb(f, w, h, x, y, -1, 0, c, wrap) - c) + (this._nb(f, w, h, x, y, 1, 0, c, wrap) - c) + (this._nb(f, w, h, x, y, 0, -1, c, wrap) - c) + (this._nb(f, w, h, x, y, 0, 1, c, wrap) - c)) / (dx * dx);
+			    }
+			    return out;
+			  }
+			  gradientX(f) { return this._gradient(f, 1, 0, 'gradientX'); }
+			  gradientY(f) { return this._gradient(f, 0, 1, 'gradientY'); }
+			  _gradient(f, ax, ay, name) {
+			    this._checkField(f, name);
+			    const w = this._fieldW(), h = this._fieldH(), dx = this._fieldDx(), wrap = this._fieldWrap(), out = new Float64Array(f.length);
+			    const at = function (x, y) { if (x < 0 || y < 0 || x >= w || y >= h) { if (!wrap) return NaN; x = (x + w) % w; y = (y + h) % h; } return f[y * w + x]; };
+			    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+			      const c = f[y * w + x]; if (c !== c) { out[y * w + x] = NaN; continue; }
+			      const a = at(x - ax, y - ay), b = at(x + ax, y + ay), ha = a === a, hb = b === b;
+			      out[y * w + x] = ha && hb ? (b - a) / (2 * dx) : hb ? (b - c) / dx : ha ? (c - a) / dx : 0;
+			    }
+			    return out;
+			  }
+			  flowDown(f, elevation, rate) {
+			    this._checkField(f, 'flowDown'); this._checkField(elevation, 'flowDown (elevation)');
+			    const w = this._fieldW(), h = this._fieldH(), wrap = this._fieldWrap(), share = Math.max(0, Math.min(1, rate)), next = Float64Array.from(f);
+			    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+			      const i = y * w + x, e = elevation[i];
+			      if (e !== e || f[i] !== f[i] || f[i] <= 0) continue;
+			      let best = -1, steepest = 0;
+			      for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+			        if (dx === 0 && dy === 0) continue;
+			        let nx = x + dx, ny = y + dy;
+			        if (nx < 0 || ny < 0 || nx >= w || ny >= h) { if (!wrap) continue; nx = (nx + w) % w; ny = (ny + h) % h; }
+			        const j = ny * w + nx, drop = (e - elevation[j]) / (dx !== 0 && dy !== 0 ? 1.4142135623730951 : 1);
+			        if (drop === drop && f[j] === f[j] && drop > steepest) { steepest = drop; best = j; }
+			      }
+			      if (best >= 0) { const m = f[i] * share; next[i] -= m; next[best] += m; }
+			    }
+			    for (let i = 0; i < f.length; i++) f[i] = next[i];
+			  }
+			  decay(f, rate) { const k = Math.exp(-rate * (this.dt === undefined ? 1 : this.dt)); for (let i = 0; i < f.length; i++) f[i] *= k; }
+			  hillshade(f, azimuth, altitude) {
+			    this._checkField(f, 'hillshade');
+			    if (azimuth === undefined) azimuth = 315;
+			    if (altitude === undefined) altitude = 45;
+			    const w = this._fieldW(), h = this._fieldH(), dx = this._fieldDx(), az = azimuth * Math.PI / 180, alt = altitude * Math.PI / 180;
+			    const lx = Math.sin(az) * Math.cos(alt), ly = Math.cos(az) * Math.cos(alt), lz = Math.sin(alt), out = new Float64Array(f.length);
+			    const at = function (x, y, c) { if (x < 0 || y < 0 || x >= w || y >= h) return c; const v = f[y * w + x]; return v !== v ? c : v; };
+			    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+			      const c = f[y * w + x]; if (c !== c) { out[y * w + x] = NaN; continue; }
+			      const a = at(x - 1, y - 1, c), b = at(x, y - 1, c), cc = at(x + 1, y - 1, c), d = at(x - 1, y, c), ff = at(x + 1, y, c), g = at(x - 1, y + 1, c), hh = at(x, y + 1, c), i = at(x + 1, y + 1, c);
+			      const east = ((cc + 2 * ff + i) - (a + 2 * d + g)) / (8 * dx), north = ((a + 2 * b + cc) - (g + 2 * hh + i)) / (8 * dx);
+			      out[y * w + x] = Math.max(0, (-east * lx - north * ly + lz) / Math.sqrt(east * east + north * north + 1));
+			    }
+			    return out;
+			  }
 			  chartBars(chart, labels, values) { if (this._sim) this._sim.chartBars(chart, Array.from(labels), Array.from(values)); }
+			  chartPie(chart, labels, values) { if (this._sim) this._sim.chartPie(chart, Array.from(labels), Array.from(values)); }
+			  chartStacked(chart, name, value) { if (this._sim) this._sim.chartStacked(chart, name, this.t, value); }
+			  chartHistogram(chart, data, bins) {
+			    const n = Math.max(1, bins | 0), counts = new Array(n).fill(0); let lo = Infinity, hi = -Infinity;
+			    for (const v of data) if (v === v) { lo = Math.min(lo, v); hi = Math.max(hi, v); }
+			    if (lo > hi) { lo = 0; hi = 1; } else { if (hi === lo) hi = lo + 1; for (const v of data) if (v === v) counts[Math.min(n - 1, Math.floor((v - lo) / (hi - lo) * n))]++; }
+			    if (this._sim) this._sim.chartHistogram(chart, counts, lo, hi);
+			  }
+			  chartPoints(chart, name, xs, ys) { if (this._sim) this._sim.chartPoints(chart, name, Array.from(xs), Array.from(ys)); }
 			  chartColors(chart, ...colors) { if (this._sim) this._sim.chartColors(chart, colors.length === 1 && Array.isArray(colors[0]) ? Array.from(colors[0]) : colors); }
 			  stop() { this._stopped = true; }
 			  isStopped() { return !!this._stopped; }
@@ -363,6 +456,8 @@ public class SimulationExport {
 			  constructor() { super(); this.width = 0; this.height = 0; this.cells = new Int32Array(0); this.next = new Int32Array(0); this.wrap = true; this._palette = ['#ffffff', '#000000']; this.agents = []; this._gridAgents = true; }
 			  _prepare() { this.agents = []; }
 			  size(w, h) { this.width = w; this.height = h; this.cells = new Int32Array(w * h); this.next = new Int32Array(w * h); }
+			  _fieldW() { return this.width; }
+			  _fieldWrap() { return this.wrap; }
 			  palette(...colors) { this._palette = colors; }
 			  get(x, y) {
 			    const w = this.width, h = this.height;
@@ -398,7 +493,9 @@ public class SimulationExport {
 			  setNext(x, y, value) { this.next[y * this.width + x] = value; }
 			  swap() { const t = this.values; this.values = this.next; this.next = t; }
 			  sum4(x, y) { return this.get(x - 1, y) + this.get(x + 1, y) + this.get(x, y - 1) + this.get(x, y + 1); }
-			  laplacian(x, y) { return this.sum4(x, y) - 4 * this.get(x, y); }
+			  laplacian(x, y) { if (typeof x !== 'number') return super.laplacian(x); return this.sum4(x, y) - 4 * this.get(x, y); }
+			  _fieldW() { return this.width; }
+			  _fieldWrap() { return this.wrap; }
 			  sum8(x, y) { return this.sum4(x, y) + this.get(x - 1, y - 1) + this.get(x + 1, y - 1) + this.get(x - 1, y + 1) + this.get(x + 1, y + 1); }
 			  mean() { let s = 0; for (let i = 0; i < this.values.length; i++) s += this.values[i]; return this.values.length === 0 ? 0 : s / this.values.length; }
 			  _show(sim) { sim.width = this.width; sim.height = this.height; sim.cells = this.values; sim.palette = null; sim.min = this._min; sim.max = this._max; sim.ramp = this._ramp; }
@@ -408,6 +505,8 @@ public class SimulationExport {
 			Object.assign(GridModel.prototype, Bio7GridAgents.methods);
 			Object.assign(ValueGridModel.prototype, Bio7GridAgents.methods);
 			class GeoGridModel extends GridModel {
+			  _fieldDx() { return this.cellSizeMeters; }
+			  _fieldWrap() { return false; }
 			  constructor() { super(); this.originX = 0; this.originY = 0; this.cellWidth = 1; this.cellHeight = -1; this.cellSizeMeters = 1; this.south = 0; this.west = 0; this.north = 0; this.east = 0; this.crs = ''; this._work = {}; this._shown = null; }
 			  _prepare() {
 			    this.agents = [];
@@ -423,6 +522,8 @@ public class SimulationExport {
 			  showStates() { this._shown = null; }
 			  showBackground(name) { }
 			  cellShape(shape) { }
+			  saveGeoTiff(file, values) { }
+			  geoTransform() { return [this.originX, this.cellWidth, 0, this.originY, 0, this.cellHeight]; }
 			  backgroundNames() { return []; }
 			  _inside(v, n) { return v >= 0 && v < n ? v : -1; }
 			  colAt(lon, lat) {
@@ -467,7 +568,44 @@ public class SimulationExport {
 			  constructor(lon = 0, lat = 0) { this.lon = lon; this.lat = lat; this.color = null; this.size = 0; this.label = null; this.altitude = 0; this.heading = NaN; this.image = null; this.model = null; this.animation = null; }
 			}
 			class GeoAgentModel extends Simulation {
-			  constructor() { super(); this.agents = []; this.south = -60; this.west = -180; this.north = 75; this.east = 180; this.agentSize = 4; this.agentColor = '#d62728'; this.agentShape = 'point'; this.agentSizeMeters = 300; this.viewPitch = 0; }
+			  constructor() { super(); this.agents = []; this.south = -60; this.west = -180; this.north = 75; this.east = 180; this.agentSize = 4; this.agentColor = '#d62728'; this.agentShape = 'point'; this.agentSizeMeters = 300; this.viewPitch = 0; this.width = 0; this.height = 0; this.originX = 0; this.originY = 0; this.cellWidth = 1; this.cellHeight = -1; this.cellSizeMeters = 1; this.crs = ''; this._work = {}; this._shown = null; }
+			  /* The map (the loaded layers of Bio7 in Web Mercator) */
+			  layer(name) { return this._work[name] || null; }
+			  showValues(values, min, max, ...colors) { this._shown = { values: values, min: min, max: max, colors: colors.length >= 2 ? colors : ValueGridModel.VIRIDIS }; }
+			  hideValues() { this._shown = null; }
+			  showBackground(name) { }
+			  backgroundNames() { return []; }
+			  saveGeoTiff(file, values) { }
+			  geoTransform() { return [this.originX, this.cellWidth, 0, this.originY, 0, this.cellHeight]; }
+			  _fieldW() { if (!(this.width > 0)) return super._fieldW(); return this.width; }
+			  _fieldDx() { return this.cellSizeMeters; }
+			  mapX(lon) { return (lon * 20037508.342789244 / 180 - this.originX) / this.cellWidth; }
+			  mapY(lat) { return (Math.log(Math.tan((90 + lat) * Math.PI / 360)) / (Math.PI / 180) * 20037508.342789244 / 180 - this.originY) / this.cellHeight; }
+			  colAt(lon, lat) { const x = this.mapX(lon); return this.width > 0 && x >= 0 && x < this.width ? Math.floor(x) : -1; }
+			  rowAt(lon, lat) { const y = this.mapY(lat); return this.height > 0 && y >= 0 && y < this.height ? Math.floor(y) : -1; }
+			  lon(x) { return (this.originX + (x + 0.5) * this.cellWidth) / 20037508.342789244 * 180; }
+			  lat(y) { return 180 / Math.PI * (2 * Math.atan(Math.exp((this.originY + (y + 0.5) * this.cellHeight) / 20037508.342789244 * Math.PI)) - Math.PI / 2); }
+			  insideMap(lon, lat) { return this.colAt(lon, lat) >= 0 && this.rowAt(lon, lat) >= 0; }
+			  valueAt(layer, lon, lat) { return this._sample(layer, this.mapX(lon), this.mapY(lat)); }
+			  _sample(layer, x, y) {
+			    const w = this.width, h = this.height;
+			    if (!layer || w <= 0 || !(x >= 0 && x < w && y >= 0 && y < h)) return NaN;
+			    const fx = Math.max(0, Math.min(w - 1, x - 0.5)), fy = Math.max(0, Math.min(h - 1, y - 0.5));
+			    const x0 = Math.floor(fx), y0 = Math.floor(fy), x1 = Math.min(w - 1, x0 + 1), y1 = Math.min(h - 1, y0 + 1), tx = fx - x0, ty = fy - y0;
+			    const a = layer[y0 * w + x0], b = layer[y0 * w + x1], c = layer[y1 * w + x0], d = layer[y1 * w + x1];
+			    if (a !== a || b !== b || c !== c || d !== d) return layer[Math.min(h - 1, Math.floor(y)) * w + Math.min(w - 1, Math.floor(x))];
+			    return (a * (1 - tx) + b * tx) * (1 - ty) + (c * (1 - tx) + d * tx) * ty;
+			  }
+			  slopeAt(elevation, lon, lat) {
+			    const x = this.mapX(lon), y = this.mapY(lat), w = this.width, h = this.height;
+			    if (!(x >= 0 && x < w && y >= 0 && y < h)) return NaN;
+			    const ground = Math.abs(this.cellWidth) * GeoAgentModel.cosLat(lat);
+			    const xl = Math.max(0, x - 1), xr = Math.min(w - 1e-9, x + 1), yu = Math.max(0, y - 1), yd = Math.min(h - 1e-9, y + 1);
+			    const dzdx = (this._sample(elevation, xr, y) - this._sample(elevation, xl, y)) / ((xr - xl) * ground);
+			    const dzdy = (this._sample(elevation, x, yd) - this._sample(elevation, x, yu)) / ((yd - yu) * ground);
+			    return Math.atan(Math.sqrt(dzdx * dzdx + dzdy * dzdy)) * 180 / Math.PI;
+			  }
+			  agentCounts() { const n = new Float64Array(this.width * this.height); for (const a of this.agents) { const x = this.colAt(a.lon, a.lat), y = this.rowAt(a.lon, a.lat); if (x >= 0 && y >= 0) n[y * this.width + x]++; } return n; }
 			  static cosDeg(deg) {
 			    let d = deg % 360;
 			    if (d > 180) d -= 360; else if (d < -180) d += 360;
@@ -506,7 +644,14 @@ public class SimulationExport {
 			    return false;
 			  }
 			  neighborsKm(agent, km) { const found = []; for (const o of this.agents) if (o !== agent && this.distanceKm(agent, o) <= km) found.push(o); return found; }
-			  _prepare() { this.agents = []; }
+			  _prepare() {
+			    this.agents = []; this._work = {}; this._shown = null;
+			    if (typeof GEO !== 'undefined') {
+			      ['width', 'height', 'originX', 'originY', 'cellWidth', 'cellHeight', 'cellSizeMeters', 'south', 'west', 'north', 'east'].forEach(k => { this[k] = GEO[k]; });
+			      for (const k in GEO.layers) this._work[k] = Float64Array.from(GEO.layers[k]);
+			      this._mapBounds = [[GEO.south, GEO.west], [GEO.north, GEO.east]];
+			    }
+			  }
 			  _show(sim) {
 			    const n = this.agents.length, g = { lon: new Array(n), lat: new Array(n), colors: new Array(n), sizes: new Array(n), labels: new Array(n) };
 			    for (let i = 0; i < n; i++) {
@@ -517,6 +662,8 @@ public class SimulationExport {
 			      a._plon = a.lon; a._plat = a.lat;
 			    }
 			    sim.cells = null; sim.geoAgents = g; sim.mapBounds = [[this.south, this.west], [this.north, this.east]];
+			    /* The values on the map (over the base map of the page) */
+			    if (this._shown && this.width > 0) { sim.width = this.width; sim.height = this.height; sim.cells = this._shown.values; sim.palette = null; sim.min = this._shown.min; sim.max = this._shown.max; sim.ramp = this._shown.colors; sim.mapBounds = this._mapBounds; }
 			  }
 			}
 			GeoAgentModel.EARTH_RADIUS = 6371.0088;
@@ -735,6 +882,11 @@ public class SimulationExport {
 		String name = translator.getModelName();
 		if ("GeoGridModel".equals(translator.getKind()) && options.geo == null) {
 			result.errors.add("The data of the geospatial model is missing: compile and run the model in Bio7 first (load() reads the layers with GDAL, the page gets the loaded data)");
+			return result;
+		}
+		/* Geospatial agents with a map: the layers of load() */
+		if ("GeoAgentModel".equals(translator.getKind()) && options.geo == null && java.util.regex.Pattern.compile("\\bvoid\\s+load\\s*\\(\\s*\\)").matcher(source).find()) {
+			result.errors.add("The data of the map is missing: compile and run the model in Bio7 first (load() reads the map and the layers with GDAL, the page gets the loaded data)");
 			return result;
 		}
 		List<JavaToJs.ParamInfo> params = translator.getParams();

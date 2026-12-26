@@ -381,6 +381,89 @@ public final class GdalBand {
 		}
 	}
 
+	/* ---------------- Distance, sieve, fill gaps (gdal_alg.h) ---------------- */
+
+	/**
+	 * The distance of each pixel to the nearest target pixel (gdal_proximity) into
+	 * the target band. Options of GDALComputeProximity, e.g. "VALUES=1,2",
+	 * "DISTUNITS=GEO" (map units, else pixels), "MAXDIST=500", "NODATA=-1",
+	 * "FIXED_BUF_VAL=1".
+	 */
+	public void proximity(GdalBand target, String... options) {
+		GdalNative g = Gdal.native_();
+		if (g.GDALComputeProximity == null) {
+			throw new GdalException("The distance (GDALComputeProximity) is missing in this GDAL");
+		}
+		try (Arena a = Arena.ofConfined()) {
+			g.CPLErrorReset.invokeExact();
+			int err = (int) g.GDALComputeProximity.invokeExact(h(), target.h(), GdalNative.stringList(a, java.util.Arrays.asList(options)),
+					MemorySegment.NULL, MemorySegment.NULL);
+			if (err != 0) {
+				throw Gdal.error("The distance could not be computed");
+			}
+		} catch (GdalException e) {
+			throw e;
+		} catch (Throwable t) {
+			throw Gdal.wrap(t);
+		}
+	}
+
+	/**
+	 * Removes the areas of equal values smaller than the threshold (pixels)
+	 * (gdal_sieve): they get the value of their largest neighbour. The pixels of
+	 * the mask with 0 are not changed (mask may be null); target may be this band.
+	 *
+	 * @param eight true for areas connected diagonally (8 neighbours), else 4
+	 */
+	public void sieve(GdalBand mask, GdalBand target, int threshold, boolean eight) {
+		GdalNative g = Gdal.native_();
+		if (g.GDALSieveFilter == null) {
+			throw new GdalException("The sieve filter (GDALSieveFilter) is missing in this GDAL");
+		}
+		try {
+			MemorySegment m = mask == null ? MemorySegment.NULL : mask.h();
+			g.CPLErrorReset.invokeExact();
+			int err = (int) g.GDALSieveFilter.invokeExact(h(), m, target.h(), threshold, eight ? 8 : 4, MemorySegment.NULL, MemorySegment.NULL,
+					MemorySegment.NULL);
+			if (err != 0) {
+				throw Gdal.error("The sieve filter failed");
+			}
+		} catch (GdalException e) {
+			throw e;
+		} catch (Throwable t) {
+			throw Gdal.wrap(t);
+		}
+	}
+
+	/**
+	 * Fills the pixels without data (the no data value of the band, or 0 in the
+	 * mask) by interpolation from the edges of the gaps (gdal_fillnodata), in place.
+	 *
+	 * @param mask            null: the mask of the band (its no data value)
+	 * @param maxDistance     the search distance in pixels
+	 * @param smoothing       the smoothing passes (0: none)
+	 * @param options         e.g. "INTERPOLATION=NEAREST" (GDAL 3.9+)
+	 */
+	public void fillNoData(GdalBand mask, double maxDistance, int smoothing, String... options) {
+		GdalNative g = Gdal.native_();
+		if (g.GDALFillNodata == null) {
+			throw new GdalException("Filling gaps (GDALFillNodata) is missing in this GDAL");
+		}
+		try (Arena a = Arena.ofConfined()) {
+			MemorySegment m = mask == null ? MemorySegment.NULL : mask.h();
+			g.CPLErrorReset.invokeExact();
+			int err = (int) g.GDALFillNodata.invokeExact(h(), m, maxDistance, 0, smoothing, GdalNative.stringList(a, java.util.Arrays.asList(options)),
+					MemorySegment.NULL, MemorySegment.NULL);
+			if (err != 0) {
+				throw Gdal.error("The gaps could not be filled");
+			}
+		} catch (GdalException e) {
+			throw e;
+		} catch (Throwable t) {
+			throw Gdal.wrap(t);
+		}
+	}
+
 	@Override
 	public String toString() {
 		return "GdalBand(" + index + ", " + dataType() + ", " + colorInterpretation() + ")";

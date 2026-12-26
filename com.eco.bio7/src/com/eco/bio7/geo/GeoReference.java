@@ -91,7 +91,8 @@ final class GeoReference {
 
 	/** The georeferencing of the image, null if it is not georeferenced. */
 	static GeoReference of(ImagePlus imp) {
-		if (imp == null) {
+		/* A plot is calibrated in the units of its axes, not in map units */
+		if (imp == null || imp.getProperty(ij.gui.Plot.PROPERTY_KEY) != null) {
 			return null;
 		}
 		double[] gt = GdalExport.geoTransform(imp);

@@ -185,6 +185,22 @@ public abstract class GridModel extends Simulation {
 	}
 
 	/** The number of the agents in the cell (x, y). */
+	/* The grid of the field functions (diffuse, laplacian, gradientX, ...) */
+	@Override
+	int fieldWidth() {
+		return width;
+	}
+
+	@Override
+	int fieldHeight() {
+		return height;
+	}
+
+	@Override
+	boolean fieldWrap() {
+		return wrap;
+	}
+
 	public int countAgentsAt(int x, int y) {
 		return GridAgents.at(agents, x, y).size();
 	}

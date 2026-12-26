@@ -81,9 +81,23 @@ public final class SimulationLayout {
 		}
 		/* The simulation icon (or the icon of the model) */
 		com.eco.bio7.collection.Work.setPerspectiveIcon(PERSPECTIVE, iconUri(model.getPerspectiveIcon()));
-		if (options != null) {
-			com.eco.bio7.collection.Work.moveViewToPanel(new com.eco.bio7.collection.CustomView(), options[0], OPTIONS_PANEL, options[1]);
+		if (options == null) {
+			return;
 		}
+		if (GeoGridModel.GEO_VIEW.equals(options[0])) {
+			/*
+			 * The Geo panel as a view at the place of the options (not its widgets in a
+			 * panel: the view stays open, its listeners follow the images of ImageJ)
+			 */
+			try {
+				window().getActivePage().showView(options[0], null, IWorkbenchPage.VIEW_VISIBLE);
+				com.eco.bio7.collection.Work.moveViewToCustomPanel(options[0], null, OPTIONS_PANEL);
+			} catch (Exception e) {
+				System.err.println("The Geo panel could not be shown: " + e.getMessage());
+			}
+			return;
+		}
+		com.eco.bio7.collection.Work.moveViewToPanel(new com.eco.bio7.collection.CustomView(), options[0], OPTIONS_PANEL, options[1]);
 	}
 
 	/**

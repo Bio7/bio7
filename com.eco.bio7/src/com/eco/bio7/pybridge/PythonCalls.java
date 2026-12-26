@@ -61,6 +61,9 @@ public final class PythonCalls implements PyCallHandler {
 		case "sim_start":
 		case "sim_geo":
 		case "sim_asset":
+		case "sim_geotiff":
+		case "sim_perspective":
+		case "sim_perspective_icon":
 			/* The simulation models of Python and R (the modules bio7sim) */
 			return com.eco.bio7.simulation.ScriptSimulation.call(function, args, value);
 		case "image": {

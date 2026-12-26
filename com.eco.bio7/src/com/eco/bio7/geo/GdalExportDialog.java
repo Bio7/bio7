@@ -58,9 +58,10 @@ final class GdalExportDialog extends Dialog {
 		this.imp = imp;
 		RoiManager rm = RoiManager.getInstance2();
 		if (rm != null && rm.getRoisAsArray().length > 0) {
-			all = rm.getRoisAsArray();
+			/* ROIs of another grid converted to this image */
+			all = RoiGrid.onImage(List.of(rm.getRoisAsArray()), imp).toArray(Roi[]::new);
 			Roi[] sel = rm.getSelectedRoisAsArray();
-			selected = sel != null && sel.length > 0 && sel.length < all.length ? sel : null;
+			selected = sel != null && sel.length > 0 && sel.length < all.length ? RoiGrid.onImage(List.of(sel), imp).toArray(Roi[]::new) : null;
 			fromManager = true;
 		} else {
 			all = rois(imp);
@@ -73,7 +74,7 @@ final class GdalExportDialog extends Dialog {
 	static Roi[] rois(ImagePlus imp) {
 		RoiManager rm = RoiManager.getInstance2();
 		if (rm != null && rm.getRoisAsArray().length > 0) {
-			return rm.getRoisAsArray();
+			return RoiGrid.onImage(List.of(rm.getRoisAsArray()), imp).toArray(Roi[]::new);
 		}
 		List<Roi> l = new ArrayList<Roi>();
 		Overlay o = imp.getOverlay();
@@ -125,6 +126,7 @@ final class GdalExportDialog extends Dialog {
 		}
 		format.select(Math.max(0, Math.min(GdalExport.Format.values().length - 1, PREFS.getInt("format", 0))));
 		format.setLayoutData(new GridData(SWT.FILL, SWT.CENTER, true, false));
+		format.setToolTipText("KML/KMZ: longitude/latitude with the colours of the ROIs; the raster layers are separate KMZ files (Google Earth)");
 
 		groups = check(c, "A layer for each ROI group (else one for each kind: points, lines, polygons)", PREFS.getBoolean("groups", true));
 		overlays = check(c, "The image overlays of the ROIs as raster layers", PREFS.getBoolean("overlays", true));

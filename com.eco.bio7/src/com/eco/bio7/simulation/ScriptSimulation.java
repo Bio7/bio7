@@ -15,6 +15,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -52,6 +53,8 @@ public final class ScriptSimulation {
 	/** The description of a script model (sent by simulation(model) of the script). */
 	public static final class Spec {
 		public String name, kind, language, description = "", source;
+		/* Geospatial agents: the script has an own load() (the map in Bio7) */
+		public boolean load;
 		public final List<JavaToJs.ParamInfo> params = new ArrayList<>();
 		public final List<JavaToJs.ActionInfo> actions = new ArrayList<>();
 	}
@@ -228,6 +231,15 @@ public final class ScriptSimulation {
 
 	private static final ObjectMapper JSON = new ObjectMapper();
 
+	/* The numbers of a JSON value (an array or one number; NaN for null) */
+	private static double[] numbers(JsonNode n) {
+		List<Double> r = new ArrayList<>();
+		for (JsonNode v : list(n)) {
+			r.add(v.isNumber() ? v.asDouble() : Double.NaN);
+		}
+		return r.stream().mapToDouble(Double::doubleValue).toArray();
+	}
+
 	/* The charts and the drawing of the state */
 	static void charts(Simulation model, State s) {
 		String[] names = s.strings("chart_names");
@@ -254,6 +266,16 @@ public final class ScriptSimulation {
 						}
 						model.chartBars(title, labels.toArray(new String[0]), vals.stream().mapToDouble(Double::doubleValue).toArray());
 					}
+					case "pie" -> {
+						List<String> labels = new ArrayList<>();
+						for (JsonNode l : list(c.path("l"))) {
+							labels.add(l.asText());
+						}
+						model.chartPie(title, labels.toArray(new String[0]), numbers(c.path("v")));
+					}
+					case "stacked" -> model.chartStacked(title, c.path("n").asText(), c.path("y").asDouble());
+					case "hist" -> model.histogram(title, numbers(c.path("v")), c.path("lo").asDouble(), c.path("hi").asDouble());
+					case "points" -> model.chartPoints(title, c.path("n").asText(), numbers(c.path("x")), numbers(c.path("y")));
 					case "colors" -> {
 						List<String> colors = new ArrayList<>();
 						for (JsonNode v : list(c.path("c"))) {
@@ -319,6 +341,21 @@ public final class ScriptSimulation {
 		return otherwise.apply(file);
 	}
 
+	/* A path of a written file: relative to the project of the script (the folder with .project above it) */
+	static String resolveScriptOutput(Script script, String file, java.util.function.UnaryOperator<String> otherwise) {
+		File f = new File(file);
+		File source = script == null ? null : script.sourceFile();
+		if (!f.isAbsolute() && source != null) {
+			for (File dir = source.getParentFile(); dir != null; dir = dir.getParentFile()) {
+				if (new File(dir, ".project").exists()) {
+					return new File(dir, file).getPath();
+				}
+			}
+			return new File(source.getParentFile(), file).getPath();
+		}
+		return otherwise.apply(file);
+	}
+
 	/* The script draws charts (chart, chart_xy, chart_bars): the Charts view at the start */
 	static boolean scriptCharts(Script script) {
 		File f = script == null ? null : script.sourceFile();
@@ -326,7 +363,7 @@ public final class ScriptSimulation {
 			return false;
 		}
 		try {
-			return java.util.regex.Pattern.compile("[.$]chart(_xy|_bars)?\\s*\\(").matcher(java.nio.file.Files.readString(f.toPath())).find();
+			return java.util.regex.Pattern.compile("[.$]chart(_xy|_bars|_pie|_stacked|_histogram|_points)?\\s*\\(").matcher(java.nio.file.Files.readString(f.toPath())).find();
 		} catch (IOException e) {
 			return false;
 		}
@@ -689,6 +726,11 @@ public final class ScriptSimulation {
 		}
 
 		@Override
+		String resolveOutput(String file) {
+			return resolveScriptOutput(script, file, super::resolveOutput);
+		}
+
+		@Override
 		public void apply(State s) {
 			int[] c = s.ints("cells");
 			if (c.length == width * height) {
@@ -703,6 +745,10 @@ public final class ScriptSimulation {
 				showValues(s.doubles("shown"), s.number("min", 0), s.number("max", 1), colors.length >= 2 ? colors : VIRIDIS_COLORS);
 			} else {
 				showStates();
+			}
+			String[] bg = s.strings("background");
+			if (bg.length > 0) {
+				showBackground(bg[0].isEmpty() ? null : bg[0]);
 			}
 		}
 
@@ -765,8 +811,94 @@ public final class ScriptSimulation {
 		}
 
 		@Override
+		String resolveOutput(String file) {
+			return resolveScriptOutput(script, file, super::resolveOutput);
+		}
+
+		@Override
+		boolean hasLoad() {
+			return script != null && script.spec.load;
+		}
+
+		@Override
+		protected void load() {
+			loadingAgents = this;
+			try {
+				script.run("load", "");
+			} finally {
+				loadingAgents = null;
+			}
+		}
+
+		@Override
 		protected void prepareDisplay() {
+			/* The script loads in this thread, the display in the thread of the user interface */
+			loadOnce();
 			inUi(super::prepareDisplay);
+		}
+
+		/* The geometry of the map for the script */
+		PyValue geometry() {
+			Map<String, PyValue> g = new LinkedHashMap<>();
+			g.put("width", PyValue.of(width));
+			g.put("height", PyValue.of(height));
+			g.put("originX", PyValue.of(originX));
+			g.put("originY", PyValue.of(originY));
+			g.put("cellWidth", PyValue.of(cellWidth));
+			g.put("cellHeight", PyValue.of(cellHeight));
+			g.put("cellSizeMeters", PyValue.of(cellSizeMeters));
+			g.put("south", PyValue.of(south));
+			g.put("west", PyValue.of(west));
+			g.put("north", PyValue.of(north));
+			g.put("east", PyValue.of(east));
+			g.put("mode", new PyValue.Str(new String[] { "mercator" }));
+			g.put("crs", new PyValue.Str(new String[] { crs == null ? "" : crs }));
+			return new PyValue.PyDict(g);
+		}
+
+		/* The functions of load() of the script */
+		PyValue loadFunction(String[] args, PyValue value) {
+			switch (args[0]) {
+			case "map" -> {
+				map(args[1], Integer.parseInt(args[2].trim()));
+				return geometry();
+			}
+			case "map_area" -> {
+				map(Double.parseDouble(args[1].trim()), Double.parseDouble(args[2].trim()), Double.parseDouble(args[3].trim()), Double.parseDouble(args[4].trim()), Integer.parseInt(args[5].trim()));
+				return geometry();
+			}
+			case "raster" -> {
+				return PyValue.of(raster(args[1], Integer.parseInt(args[2].trim()), args[3]));
+			}
+			case "vector" -> {
+				return PyValue.of(args[2].isEmpty() ? vector(args[1], Double.parseDouble(args[3].trim())) : vector(args[1], args[2]));
+			}
+			case "add_layer" -> {
+				addLayer(args[1], doubles(value));
+				return null;
+			}
+			case "background" -> {
+				background(args[1], args[2]);
+				return null;
+			}
+			case "background_web" -> {
+				backgroundWeb(args[1], args[2], args.length > 3 && !args[3].isEmpty() ? args[3] : null);
+				return null;
+			}
+			case "background_values" -> {
+				backgroundValues(args[1], doubles(value), Double.parseDouble(args[2].trim()), Double.parseDouble(args[3].trim()), Arrays.copyOfRange(args, 4, args.length));
+				return null;
+			}
+			case "attribution" -> {
+				attribution(args[1]);
+				return null;
+			}
+			case "globe" -> {
+				showOnGlobe();
+				return null;
+			}
+			default -> throw new IllegalArgumentException("Unknown function " + args[0]);
+			}
 		}
 
 		@Override
@@ -820,8 +952,22 @@ public final class ScriptSimulation {
 				a.animation = animations[i];
 			}
 			agents = list;
+			/* The map: the shown values and the background */
+			if (s.has("shown")) {
+				String[] c = s.strings("ramp");
+				showValues(s.doubles("shown"), s.number("min", 0), s.number("max", 1), c.length >= 2 ? c : VIRIDIS_COLORS);
+			} else {
+				hideValues();
+			}
+			String[] bg = s.strings("background");
+			if (bg.length > 0) {
+				showBackground(bg[0].isEmpty() ? null : bg[0]);
+			}
 		}
 	}
+
+	/* The geospatial agents whose load() runs */
+	private static volatile GeoAgents loadingAgents;
 
 	/* ===================== The functions for Python and R (bio7.call, .bio7_call) ===================== */
 
@@ -851,6 +997,18 @@ public final class ScriptSimulation {
 			}
 			return null;
 		}
+		if (function.equals("sim_geotiff")) {
+			/* A GeoTIFF of values on the cells ("values") or of the states ("states") */
+			if (current instanceof GeoAgents a) {
+				a.saveGeoTiff(args[0], doubles(value));
+				return null;
+			}
+			if (!(current instanceof GeoGrid g)) {
+				throw new IllegalStateException("save_geotiff needs a running GeoGridModel or a GeoAgentModel with a map");
+			}
+			g.writeGeoTiff(args[0], doubles(value), args.length > 1 && args[1].equals("states"));
+			return null;
+		}
 		if (function.equals("sim_asset")) {
 			Simulation m = current;
 			if (m == null) {
@@ -863,6 +1021,10 @@ public final class ScriptSimulation {
 				m.loadModel(args[1], file);
 			}
 			return null;
+		}
+		GeoAgents agentsMap = loadingAgents;
+		if (agentsMap != null) {
+			return agentsMap.loadFunction(args, value);
 		}
 		GeoGrid g = loading;
 		if (g == null) {
@@ -882,6 +1044,18 @@ public final class ScriptSimulation {
 		}
 		case "add_layer" -> {
 			g.addLayer(args[1], doubles(value));
+			return null;
+		}
+		case "background" -> {
+			g.background(args[1], args[2]);
+			return null;
+		}
+		case "background_web" -> {
+			g.backgroundWeb(args[1], args[2], args.length > 3 && !args[3].isEmpty() ? args[3] : null);
+			return null;
+		}
+		case "background_values" -> {
+			g.backgroundValues(args[1], doubles(value), Double.parseDouble(args[2].trim()), Double.parseDouble(args[3].trim()), Arrays.copyOfRange(args, 4, args.length));
 			return null;
 		}
 		case "attribution" -> {
@@ -946,6 +1120,7 @@ public final class ScriptSimulation {
 		s.kind = n.path("kind").asText();
 		s.language = n.path("language").asText(PYTHON);
 		s.description = n.path("description").asText("");
+		s.load = n.path("load").asBoolean(false);
 		s.source = n.hasNonNull("source") ? n.get("source").asText() : null;
 		for (JsonNode p : n.path("params")) {
 			JavaToJs.ParamInfo i = new JavaToJs.ParamInfo();

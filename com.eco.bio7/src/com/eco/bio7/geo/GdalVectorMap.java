@@ -163,7 +163,7 @@ public final class GdalVectorMap {
 	}
 
 	/* The extent {minX, minY, maxX, maxY} of the layers in a coordinate system (null: unknown, or no features) */
-	private static double[] extent(List<VectorLayer> layers, String wkt) {
+	static double[] extent(List<VectorLayer> layers, String wkt) {
 		double minX = Double.POSITIVE_INFINITY, minY = Double.POSITIVE_INFINITY, maxX = Double.NEGATIVE_INFINITY, maxY = Double.NEGATIVE_INFINITY;
 		for (VectorLayer l : layers) {
 			double[] e = l.extent();
@@ -279,6 +279,8 @@ public final class GdalVectorMap {
 		if (manager != null) {
 			for (Roi r : manager.getRoisAsArray()) {
 				move(r, dx, dy);
+				/* ROIs of this grid: on the new grid */
+				RoiGrid.retag(r, gt, g);
 			}
 		}
 		if (imp.getOverlay() != null) {

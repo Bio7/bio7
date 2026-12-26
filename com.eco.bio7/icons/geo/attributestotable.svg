@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Bio7 icon: the attributes of the ROIs to a table (a polygon, an arrow, a table) -->
+<svg xmlns="http://www.w3.org/2000/svg" version="1.1" width="16" height="16" viewBox="0 0 16 16">
+<path d="M1.5 3.5 L5 1.5 L7.5 4 L5.5 7.5 L2 6.5 Z" fill="#638d43" fill-opacity="0.3" stroke="#638d43" stroke-width="1" stroke-linejoin="round"/><path d="M5 9.5 V12 H7.5" fill="none" stroke="#638d43" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/><path d="M6.3 10.8 L7.5 12 L6.3 13.2" fill="none" stroke="#638d43" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/><rect x="9" y="7.5" width="6" height="7" fill="none" stroke="#638d43" stroke-width="1"/><path d="M9 9.8 H15 M9 12.2 H15 M11.5 7.5 V14.5" fill="none" stroke="#638d43" stroke-width="0.8"/><rect x="9" y="7.5" width="6" height="2.3" fill="#638d43" fill-opacity="0.45"/>
+</svg>

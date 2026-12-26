@@ -48,7 +48,7 @@ import ij.gui.Roi;
 import ij.plugin.frame.RoiManager;
 
 /**
- * The commands of GDAL (menu File > GDAL and the context menu of files): the
+ * The commands of GDAL (the GDAL view of the Geo perspective and the context menu of files): the
  * file of the selection (Project Explorer) or of a file dialog. GDAL is loaded
  * when it is used (activated in the preferences, a new library is tested
  * first).
@@ -63,7 +63,7 @@ public class GdalHandler extends AbstractHandler {
 
 	@Override
 	public Object execute(ExecutionEvent event) {
-		Shell shell = HandlerUtil.getActiveShell(event);
+		Shell shell = shell(event);
 		String id = event.getCommand().getId();
 		if (PREFERENCES.equals(id)) {
 			GdalActivation.openPreferences(shell);
@@ -92,7 +92,12 @@ public class GdalHandler extends AbstractHandler {
 			}
 		}
 		case VECTOR_MAP -> {
-			Path file = file(event, shell, "Open a vector file as map", SWT.OPEN);
+			Path chosen = file(event, shell, "Open a vector file (or a table with coordinates) as map", SWT.OPEN);
+			if (chosen == null) {
+				return null;
+			}
+			/* A table (CSV) with coordinate columns: its points in a temporary GeoPackage */
+			Path file = GeoCsv.isTable(chosen) ? GeoCsv.toPoints(shell, chosen, null) : chosen;
 			if (file == null) {
 				return null;
 			}
@@ -102,11 +107,17 @@ public class GdalHandler extends AbstractHandler {
 				org.eclipse.swt.custom.BusyIndicator.showWhile(shell.getDisplay(), () -> r.add(GdalVectorMap.numericFields(file)));
 				fields = r.get(0);
 			} catch (RuntimeException e) {
+				if (file != chosen) {
+					GeoCsv.delete(file);
+				}
 				MessageDialog.openError(shell, "GDAL", e.getMessage() == null ? e.toString() : e.getMessage());
 				return null;
 			}
 			GdalVectorMapDialog d = new GdalVectorMapDialog(shell, file, fields);
 			if (d.open() != Window.OK) {
+				if (file != chosen) {
+					GeoCsv.delete(file);
+				}
 				return null;
 			}
 			run("Map of " + file.getFileName(), shell, () -> {
@@ -121,9 +132,9 @@ public class GdalHandler extends AbstractHandler {
 					}
 				});
 				GeoView.showFor(imp);
-				System.out.println("GDAL: map of " + file.getFileName() + " (" + imp.getWidth() + " x " + imp.getHeight() + (d.fillField != null ? ", " + d.fillField : "")
+				System.out.println("GDAL: map of " + chosen.getFileName() + " (" + imp.getWidth() + " x " + imp.getHeight() + (d.fillField != null ? ", " + d.fillField : "")
 						+ (d.withRois ? ", " + n[0] + " ROIs" : "") + ")");
-			});
+			}, file == chosen ? null : () -> GeoCsv.delete(file));
 		}
 		case EXPORT_GEOTIFF -> {
 			ImagePlus imp = WindowManager.getCurrentImage();
@@ -131,24 +142,19 @@ public class GdalHandler extends AbstractHandler {
 				MessageDialog.openInformation(shell, "GDAL", "No ImageJ image is open.");
 				return null;
 			}
-			FileDialog fd = new FileDialog(shell, SWT.SAVE);
-			fd.setText("Export as GeoTIFF");
-			fd.setFilterExtensions(new String[] { "*.tif;*.tiff" });
-			fd.setFileName(imp.getTitle().replaceAll("\\.[^.]*$", "") + ".tif");
-			fd.setOverwrite(true);
-			String f = fd.open();
-			if (f != null) {
-				run("Export " + imp.getTitle(), shell, () -> GdalImageJ.exportGeoTiff(imp, Path.of(f)));
-			}
+			/* GeoTIFF and the other raster formats of GDAL */
+			GeoSaveImage.save(shell, imp);
 		}
 		case VECTOR_ROIS -> {
 			ImagePlus imp = georeferencedImage(shell);
 			if (imp == null) {
 				return null;
 			}
-			Path file = file(event, shell, "Vectors as ROIs of " + imp.getTitle(), SWT.OPEN);
+			Path chosen = file(event, shell, "Vectors (or a table with coordinates) as ROIs of " + imp.getTitle(), SWT.OPEN);
+			/* A table (CSV) with coordinate columns: its points in a temporary GeoPackage */
+			Path file = chosen != null && GeoCsv.isTable(chosen) ? GeoCsv.toPoints(shell, chosen, GdalExport.projection(imp)) : chosen;
 			if (file != null) {
-				run("ROIs of " + file.getFileName(), shell, () -> {
+				run("ROIs of " + chosen.getFileName(), shell, () -> {
 					if (!extendIfNeeded(shell, imp, java.util.List.of(file))) {
 						return;
 					}
@@ -157,9 +163,10 @@ public class GdalHandler extends AbstractHandler {
 						RoiManager rm = RoiManager.getInstance2() != null ? RoiManager.getInstance2() : new RoiManager();
 						n[0] = GdalImageJ.addVectorRois(file, imp, rm);
 						rm.runCommand(imp, "Show All");
+						GeoAttributes.refresh(imp);
 					});
-					System.out.println("GDAL: " + n[0] + " ROIs of " + file.getFileName());
-				});
+					System.out.println("GDAL: " + n[0] + " ROIs of " + chosen.getFileName());
+				}, file == chosen ? null : () -> GeoCsv.delete(file));
 			}
 		}
 		case EXPORT_ROI_LAYERS -> {
@@ -184,11 +191,16 @@ public class GdalHandler extends AbstractHandler {
 				target = f == null ? null : Path.of(f);
 			} else {
 				FileDialog fd = new FileDialog(shell, SWT.SAVE);
-				fd.setText("Export ROIs as " + (d.chosenFormat == GdalExport.Format.GEOPACKAGE ? "GeoPackage" : "GeoJSON"));
-				fd.setFilterExtensions(new String[] { "*" + d.chosenFormat.extension });
-				fd.setFileName(base + d.chosenFormat.extension);
+				boolean kml = d.chosenFormat == GdalExport.Format.KML;
+				fd.setText("Export ROIs as " + (d.chosenFormat == GdalExport.Format.GEOPACKAGE ? "GeoPackage" : kml ? "KMZ (or KML)" : "GeoJSON"));
+				fd.setFilterExtensions(kml ? new String[] { "*.kmz", "*.kml" } : new String[] { "*" + d.chosenFormat.extension });
+				/* The macOS panel appends an extension it doesn't know (.gpkg) to the name */
+				fd.setFileName(base + ("cocoa".equals(SWT.getPlatform()) ? "" : d.chosenFormat.extension));
 				fd.setOverwrite(true);
 				String f = fd.open();
+				if (f != null && !f.toLowerCase().endsWith(d.chosenFormat.extension) && !(kml && f.toLowerCase().endsWith(".kml"))) {
+					f += d.chosenFormat.extension;
+				}
 				target = f == null ? null : Path.of(f);
 			}
 			if (target != null) {
@@ -206,6 +218,13 @@ public class GdalHandler extends AbstractHandler {
 			ImagePlus imp = georeferencedImage(shell);
 			if (imp == null) {
 				return null;
+			}
+			/* The ids of the ROIs (before they are converted to the image: the layers of R and Python update the ROIs they came from) */
+			RoiManager ids = RoiManager.getInstance2();
+			if (ids != null) {
+				for (Roi roi : ids.getRoisAsArray()) {
+					GeoAttributes.id(roi);
+				}
 			}
 			Roi[] rois = GdalExportDialog.rois(imp);
 			boolean r = TO_R.equals(id);
@@ -233,7 +252,7 @@ public class GdalHandler extends AbstractHandler {
 			if (d.open() != Window.OK) {
 				return null;
 			}
-			boolean fromR = d.fromR;
+			boolean fromR = d.fromR, update = d.update;
 			String name = d.name;
 			String wkt = GdalExport.projection(imp);
 			run((fromR ? "From R: " : "From Python: ") + name, shell, () -> {
@@ -241,13 +260,21 @@ public class GdalHandler extends AbstractHandler {
 				if (!extendIfNeeded(shell, imp, files)) {
 					return;
 				}
-				int[] n = new int[1];
+				String[] result = new String[1];
 				Display.getDefault().syncExec(() -> {
 					RoiManager rm = RoiManager.getInstance2() != null ? RoiManager.getInstance2() : new RoiManager();
-					n[0] = GdalTransfer.addVectorRois(files, imp, rm);
+					if (update) {
+						GdalTransfer.Update u = GdalTransfer.updateVectorRois(files, imp, rm);
+						result[0] = u.updated() + " ROIs updated, " + u.added() + " added, " + u.removed() + " removed" + (u.measured() > 0 ? ", " + u.measured() + " measured again" : "");
+					} else {
+						int[] a = GdalTransfer.addVectorRois(files, imp, rm);
+						result[0] = a[0] + " ROIs" + (a[1] > 0 ? ", " + a[1] + " measured again" : "");
+					}
 					rm.runCommand(imp, "Show All");
+					/* An open sheet of the attributes shows the new ROIs */
+					GeoAttributes.refresh(imp);
 				});
-				System.out.println("GDAL: " + n[0] + " ROIs of " + name + " (" + files.size() + (files.size() == 1 ? " layer)" : " layers)"));
+				System.out.println("GDAL: " + result[0] + " from " + name + " (" + files.size() + (files.size() == 1 ? " layer)" : " layers)"));
 			});
 		}
 		case TO_WORLDWIND -> {
@@ -301,7 +328,15 @@ public class GdalHandler extends AbstractHandler {
 				run("GDAL Info", shell, () -> {
 					String text;
 					try (var ds = Gdal.open(file.toString())) {
-						text = ds.bandCount() > 0 ? ds.info() : vectorInfo(ds);
+						/* Raster and vector layers (e.g., a GeoPackage with both) */
+						if (ds.bandCount() == 0) {
+							text = vectorInfo(ds, true);
+						} else {
+							text = ds.info();
+							if (ds.layerCount() > 0) {
+								text = text.stripTrailing() + "\n\nVector layers: " + ds.layerCount() + "\n" + vectorInfo(ds, false);
+							}
+						}
 					}
 					String t = text;
 					Display.getDefault().asyncExec(() -> new TextDialog(shell, "GDAL Info: " + file.getFileName(), t).open());
@@ -383,14 +418,15 @@ public class GdalHandler extends AbstractHandler {
 		if (imp == null || GdalExport.geoTransform(imp) == null) {
 			MessageDialog.openInformation(shell, "GDAL",
 					(imp == null ? "No ImageJ image is open." : imp.getTitle() + " is not georeferenced.")
-							+ " Please open a georeferenced raster with GDAL first (File > GDAL > Open Raster in ImageJ) or calibrate the image in map units.");
+							+ " Please open a georeferenced raster with GDAL first (GDAL view: Open > Raster in ImageJ...) or calibrate the image in map units.");
 			return null;
 		}
 		return imp;
 	}
 
-	private static String vectorInfo(com.eco.bio7.gdal.GdalDataset ds) {
-		StringBuilder s = new StringBuilder("Driver: " + ds.driverName() + "\n");
+	/* The vector layers (with the driver if the text has no raster info before) */
+	private static String vectorInfo(com.eco.bio7.gdal.GdalDataset ds, boolean driver) {
+		StringBuilder s = new StringBuilder(driver ? "Driver: " + ds.driverName() + "\n" : "");
 		for (var l : ds.layers()) {
 			s.append("\nLayer: ").append(l.name()).append("\nFeatures: ").append(l.featureCount()).append("\nFields: ").append(l.fieldNames());
 			try (var srs = l.spatialReference()) {
@@ -412,6 +448,11 @@ public class GdalHandler extends AbstractHandler {
 
 	/* In a job: an error is shown in a dialog */
 	static void run(String name, Shell shell, Work work) {
+		run(name, shell, work, null);
+	}
+
+	/* after: always at the end (e.g. deletes a temporary file), may be null */
+	static void run(String name, Shell shell, Work work, Runnable after) {
 		Job job = new Job("GDAL: " + name) {
 			@Override
 			protected IStatus run(IProgressMonitor monitor) {
@@ -422,6 +463,9 @@ public class GdalHandler extends AbstractHandler {
 					String msg = e.getMessage() == null ? e.toString() : e.getMessage();
 					Display.getDefault().asyncExec(() -> MessageDialog.openError(shell, "GDAL", msg));
 				} finally {
+					if (after != null) {
+						after.run();
+					}
 					monitor.done();
 				}
 				return Status.OK_STATUS;
@@ -429,6 +473,16 @@ public class GdalHandler extends AbstractHandler {
 		};
 		job.setUser(true);
 		job.schedule();
+	}
+
+	/* The active shell; the context can still name a dialog closed meanwhile */
+	private static Shell shell(ExecutionEvent event) {
+		Shell shell = HandlerUtil.getActiveShell(event);
+		if (shell == null || shell.isDisposed()) {
+			org.eclipse.ui.IWorkbenchWindow window = HandlerUtil.getActiveWorkbenchWindow(event);
+			shell = window != null ? window.getShell() : Display.getDefault().getActiveShell();
+		}
+		return shell;
 	}
 
 	/* The file of the selection (a file of the workspace) or of a file dialog */

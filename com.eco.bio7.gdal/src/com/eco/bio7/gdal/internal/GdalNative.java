@@ -56,13 +56,16 @@ public final class GdalNative {
 
 	/* Writing vectors, filters and SQL */
 	public final MethodHandle GDALDatasetCreateLayer, OGR_Fld_Create, OGR_Fld_Destroy, OGR_L_CreateField, OGR_F_Create, OGR_F_SetFieldString,
-			OGR_F_SetFieldDouble, OGR_F_SetFieldInteger64, OGR_F_SetFieldNull, OGR_F_SetGeometryDirectly, OGR_L_CreateFeature, OGR_FD_GetFieldIndex,
+			OGR_F_SetFieldDouble, OGR_F_SetFieldInteger64, OGR_F_SetFieldNull, OGR_F_SetStyleString, OGR_F_SetGeometryDirectly, OGR_L_CreateFeature, OGR_FD_GetFieldIndex,
 			OGR_G_CreateFromWkt, OGR_G_DestroyGeometry, OGR_L_SyncToDisk, OGR_L_SetAttributeFilter, OGR_L_SetSpatialFilterRect,
 			OGR_L_SetSpatialFilter, GDALDatasetExecuteSQL, GDALDatasetReleaseResultSet;
 	/* gdaldem, gdalbuildvrt, gdal_rasterize (gdal_utils.h), contours and polygons (gdal_alg.h) */
 	public final MethodHandle GDALDEMProcessingOptionsNew, GDALDEMProcessingOptionsFree, GDALDEMProcessing, GDALBuildVRTOptionsNew,
 			GDALBuildVRTOptionsFree, GDALBuildVRT, GDALRasterizeOptionsNew, GDALRasterizeOptionsFree, GDALRasterize, GDALContourGenerateEx,
-			GDALPolygonize, GDALFPolygonize, GDALGetMaskBand;
+			GDALPolygonize, GDALFPolygonize, GDALGetMaskBand, GDALComputeProximity, GDALSieveFilter, GDALFillNodata, GDALGridOptionsNew,
+			GDALGridOptionsFree, GDALGrid, OGR_G_GeodesicArea, OGR_G_GeodesicLength;
+	/* Valid geometries (GEOS): GDAL 3.0+, 3.4+ (options) */
+	public final MethodHandle OGR_G_IsValid, OGR_G_MakeValid, OGR_G_MakeValidEx, OGR_G_ForceToMultiPolygon, OGR_G_GetGeometryType, OGR_G_Area;
 
 	/* cpl */
 	public final MethodHandle CPLSetConfigOption, CPLGetLastErrorMsg, CPLGetLastErrorNo, CPLErrorReset, CPLSetErrorHandler, VSIFree, CSLDestroy;
@@ -243,6 +246,7 @@ public final class GdalNative {
 		OGR_F_SetFieldDouble = need("OGR_F_SetFieldDouble", FunctionDescriptor.ofVoid(ADDRESS, JAVA_INT, JAVA_DOUBLE));
 		OGR_F_SetFieldInteger64 = need("OGR_F_SetFieldInteger64", FunctionDescriptor.ofVoid(ADDRESS, JAVA_INT, JAVA_LONG));
 		OGR_F_SetFieldNull = optional("OGR_F_SetFieldNull", FunctionDescriptor.ofVoid(ADDRESS, JAVA_INT));
+		OGR_F_SetStyleString = optional("OGR_F_SetStyleString", FunctionDescriptor.ofVoid(ADDRESS, ADDRESS));
 		OGR_F_SetGeometryDirectly = need("OGR_F_SetGeometryDirectly", FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS));
 		OGR_L_CreateFeature = need("OGR_L_CreateFeature", FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS));
 		OGR_FD_GetFieldIndex = need("OGR_FD_GetFieldIndex", FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS));
@@ -270,6 +274,24 @@ public final class GdalNative {
 		GDALPolygonize = need("GDALPolygonize", FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS, ADDRESS, JAVA_INT, ADDRESS, ADDRESS, ADDRESS));
 		GDALFPolygonize = need("GDALFPolygonize", FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS, ADDRESS, JAVA_INT, ADDRESS, ADDRESS, ADDRESS));
 		GDALGetMaskBand = need("GDALGetMaskBand", FunctionDescriptor.of(ADDRESS, ADDRESS));
+		/* Distance, sieve, fill gaps (gdal_alg.h), gdal_grid (gdal_utils.h, GDAL 2.1+) */
+		GDALComputeProximity = optional("GDALComputeProximity", FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS, ADDRESS, ADDRESS, ADDRESS));
+		GDALSieveFilter = optional("GDALSieveFilter",
+				FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS, ADDRESS, JAVA_INT, JAVA_INT, ADDRESS, ADDRESS, ADDRESS));
+		GDALFillNodata = optional("GDALFillNodata",
+				FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS, JAVA_DOUBLE, JAVA_INT, JAVA_INT, ADDRESS, ADDRESS, ADDRESS));
+		GDALGridOptionsNew = optional("GDALGridOptionsNew", optsNew);
+		GDALGridOptionsFree = optional("GDALGridOptionsFree", pv);
+		GDALGrid = optional("GDALGrid", FunctionDescriptor.of(ADDRESS, ADDRESS, ADDRESS, ADDRESS, ADDRESS));
+		/* Area and length on the ellipsoid (GeographicLib): GDAL 3.9+, 3.10+ */
+		OGR_G_GeodesicArea = optional("OGR_G_GeodesicArea", FunctionDescriptor.of(JAVA_DOUBLE, ADDRESS));
+		OGR_G_GeodesicLength = optional("OGR_G_GeodesicLength", FunctionDescriptor.of(JAVA_DOUBLE, ADDRESS));
+		OGR_G_IsValid = optional("OGR_G_IsValid", FunctionDescriptor.of(JAVA_INT, ADDRESS));
+		OGR_G_MakeValid = optional("OGR_G_MakeValid", FunctionDescriptor.of(ADDRESS, ADDRESS));
+		OGR_G_MakeValidEx = optional("OGR_G_MakeValidEx", FunctionDescriptor.of(ADDRESS, ADDRESS, ADDRESS));
+		OGR_G_ForceToMultiPolygon = optional("OGR_G_ForceToMultiPolygon", FunctionDescriptor.of(ADDRESS, ADDRESS));
+		OGR_G_GetGeometryType = optional("OGR_G_GetGeometryType", FunctionDescriptor.of(JAVA_INT, ADDRESS));
+		OGR_G_Area = optional("OGR_G_Area", FunctionDescriptor.of(JAVA_DOUBLE, ADDRESS));
 	}
 
 	private MethodHandle need(String name, FunctionDescriptor fd) {

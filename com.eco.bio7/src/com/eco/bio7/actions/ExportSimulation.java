@@ -285,6 +285,10 @@ public final class ExportSimulation {
 			java.util.Map<String, Object> data = geo.exportData();
 			return ((java.util.Map<?, ?>) data.get("layers")).isEmpty() && geo.width == 0 ? null : data;
 		}
+		/* Geospatial agents with a map: the map and its layers (null without a map) */
+		if (model instanceof com.eco.bio7.simulation.GeoAgentModel<?> agentsMap && model.getClass().getSimpleName().equals(name)) {
+			return agentsMap.exportData();
+		}
 		return null;
 	}
 

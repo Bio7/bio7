@@ -536,6 +536,174 @@ public final class Gdal {
 		}
 	}
 
+	/**
+	 * gdal_grid: a raster interpolated from points (options of gdal_grid: "-zfield",
+	 * "-a" with the algorithm, e.g. "invdist:power=2", "nearest", "linear", the
+	 * grid "-txe", "-tye", "-outsize", "-of", "-ot", ...).
+	 */
+	public static void grid(String vectorSource, String destination, String... options) {
+		try (GdalDataset src = open(vectorSource, OF_VECTOR); GdalDataset out = grid(src, destination, options)) {
+			out.flush();
+		}
+	}
+
+	/** gdal_grid of an open vector dataset; the result is open. */
+	public static GdalDataset grid(GdalDataset points, String destination, String... options) {
+		GdalNative g = utils(native_().GDALGrid);
+		try (Arena a = Arena.ofConfined()) {
+			MemorySegment opts = (MemorySegment) g.GDALGridOptionsNew.invokeExact(GdalNative.stringList(a, Arrays.asList(options)), MemorySegment.NULL);
+			if (GdalNative.isNull(opts)) {
+				throw error("Invalid options of gdal_grid: " + Arrays.toString(options));
+			}
+			try {
+				g.CPLErrorReset.invokeExact();
+				MemorySegment h = (MemorySegment) g.GDALGrid.invokeExact(GdalNative.cstring(a, destination), points.handle(), opts, a.allocate(JAVA_INT));
+				if (GdalNative.isNull(h)) {
+					throw error("gdal_grid failed: " + destination);
+				}
+				return new GdalDataset(h, destination);
+			} finally {
+				g.GDALGridOptionsFree.invokeExact(opts);
+			}
+		} catch (GdalException e) {
+			throw e;
+		} catch (Throwable t) {
+			throw wrap(t);
+		}
+	}
+
+	/* ---------------- Measures on the ellipsoid ---------------- */
+
+	/** True if GDAL measures areas on the ellipsoid (GDAL 3.9+). */
+	public static boolean hasGeodesicArea() {
+		GdalNative g = n;
+		return g != null && g.OGR_G_GeodesicArea != null;
+	}
+
+	/** True if GDAL measures lengths on the ellipsoid (GDAL 3.10+). */
+	public static boolean hasGeodesicLength() {
+		GdalNative g = n;
+		return g != null && g.OGR_G_GeodesicLength != null;
+	}
+
+	/**
+	 * The area (m²) of a polygon or multipolygon (WKT in the coordinates of the
+	 * spatial reference) on the ellipsoid of the spatial reference, exact with
+	 * GeographicLib (the edges are geodesics between the vertices): GDAL 3.9+.
+	 */
+	public static double geodesicArea(String wkt, SpatialReference srs) {
+		return geodesic(wkt, srs, true);
+	}
+
+	/**
+	 * The length (m) of a line or the perimeter of a polygon (WKT in the
+	 * coordinates of the spatial reference) on the ellipsoid: GDAL 3.10+.
+	 */
+	public static double geodesicLength(String wkt, SpatialReference srs) {
+		return geodesic(wkt, srs, false);
+	}
+
+	private static double geodesic(String wkt, SpatialReference srs, boolean area) {
+		GdalNative g = native_();
+		if ((area ? g.OGR_G_GeodesicArea : g.OGR_G_GeodesicLength) == null) {
+			throw new GdalException("Measures on the ellipsoid need GDAL " + (area ? "3.9" : "3.10") + " or later");
+		}
+		try (Arena a = Arena.ofConfined()) {
+			MemorySegment text = a.allocate(ADDRESS);
+			text.set(ADDRESS, 0, GdalNative.cstring(a, wkt));
+			MemorySegment out = a.allocate(ADDRESS);
+			int err = (int) g.OGR_G_CreateFromWkt.invokeExact(text, srs.handle(), out);
+			MemorySegment geom = out.get(ADDRESS, 0);
+			if (err != 0 || GdalNative.isNull(geom)) {
+				throw new GdalException("Invalid WKT: " + (wkt.length() > 80 ? wkt.substring(0, 80) + "..." : wkt));
+			}
+			try {
+				g.CPLErrorReset.invokeExact();
+				double v = area ? (double) g.OGR_G_GeodesicArea.invokeExact(geom) : (double) g.OGR_G_GeodesicLength.invokeExact(geom);
+				if (v < 0) {
+					throw error("The " + (area ? "area" : "length") + " on the ellipsoid could not be computed");
+				}
+				return v;
+			} finally {
+				g.OGR_G_DestroyGeometry.invokeExact(geom);
+			}
+		} catch (GdalException e) {
+			throw e;
+		} catch (Throwable t) {
+			throw wrap(t);
+		}
+	}
+
+	/* ---------------- Valid geometries ---------------- */
+
+	/** True if GDAL can repair geometries (GDAL built with GEOS). */
+	public static boolean hasMakeValid() {
+		GdalNative g = n;
+		return g != null && g.OGR_G_IsValid != null && g.OGR_G_MakeValid != null && g.OGR_G_ForceToMultiPolygon != null
+				&& g.OGR_G_GetGeometryType != null && g.OGR_G_Area != null;
+	}
+
+	/**
+	 * A valid (OGC) multipolygon for a polygon or multipolygon (WKT), repaired
+	 * with GEOS (MakeValid, the structure method if available). The WKT itself if
+	 * it is valid, if GDAL has no GEOS or if the repaired geometry is not a valid
+	 * multipolygon with an area.
+	 */
+	public static String makeValidPolygon(String wkt) {
+		if (!hasMakeValid()) {
+			return wkt;
+		}
+		GdalNative g = native_();
+		try (Arena a = Arena.ofConfined()) {
+			MemorySegment text = a.allocate(ADDRESS);
+			text.set(ADDRESS, 0, GdalNative.cstring(a, wkt));
+			MemorySegment out = a.allocate(ADDRESS);
+			int err = (int) g.OGR_G_CreateFromWkt.invokeExact(text, MemorySegment.NULL, out);
+			MemorySegment geom = out.get(ADDRESS, 0);
+			if (err != 0 || GdalNative.isNull(geom)) {
+				return wkt;
+			}
+			MemorySegment valid = MemorySegment.NULL;
+			try {
+				if ((int) g.OGR_G_IsValid.invokeExact(geom) != 0) {
+					return wkt;
+				}
+				if (g.OGR_G_MakeValidEx != null) {
+					/* Polygons from the rings (holes and outer rings), GEOS 3.10+ */
+					MemorySegment options = GdalNative.stringList(a, java.util.List.of("METHOD=STRUCTURE"));
+					valid = (MemorySegment) g.OGR_G_MakeValidEx.invokeExact(geom, options);
+				}
+				if (GdalNative.isNull(valid)) {
+					valid = (MemorySegment) g.OGR_G_MakeValid.invokeExact(geom);
+				}
+				if (GdalNative.isNull(valid)) {
+					return wkt;
+				}
+				/* Takes the ownership of the geometry */
+				valid = (MemorySegment) g.OGR_G_ForceToMultiPolygon.invokeExact(valid);
+				int type = (int) g.OGR_G_GetGeometryType.invokeExact(valid);
+				/* A valid wkbMultiPolygon (2D, Z, M, ZM) with an area (no area of a self-crossing ring to compare) */
+				if (type % 1000 != 6 && type != 0x80000006 || (double) g.OGR_G_Area.invokeExact(valid) <= 0
+						|| (int) g.OGR_G_IsValid.invokeExact(valid) == 0) {
+					return wkt;
+				}
+				MemorySegment s = a.allocate(ADDRESS);
+				err = (int) g.OGR_G_ExportToWkt.invokeExact(valid, s);
+				MemorySegment str = s.get(ADDRESS, 0);
+				String result = err == 0 && !GdalNative.isNull(str) ? str.reinterpret(Long.MAX_VALUE).getString(0) : wkt;
+				free(str);
+				return result;
+			} finally {
+				if (!GdalNative.isNull(valid)) {
+					g.OGR_G_DestroyGeometry.invokeExact(valid);
+				}
+				g.OGR_G_DestroyGeometry.invokeExact(geom);
+			}
+		} catch (Throwable t) {
+			throw wrap(t);
+		}
+	}
+
 	/* ---------------- Internal ---------------- */
 
 	static GdalNative native_() {

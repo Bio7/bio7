@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Bio7 icon: rectify a camera photo (a camera above a ground grid) -->
+<svg xmlns="http://www.w3.org/2000/svg" version="1.1" width="16" height="16" viewBox="0 0 16 16">
+<path d="M1 15 L4 10 H12 L15 15 Z" fill="#638d43" fill-opacity="0.35" stroke="#638d43" stroke-width="0.9" stroke-linejoin="round"/>
+<path d="M6.3 10 L5.4 15 M9.7 10 L10.6 15 M2.8 12.2 H13.2" fill="none" stroke="#638d43" stroke-width="0.7"/>
+<rect x="4.2" y="2.2" width="7.6" height="5" rx="1" fill="#638d43"/>
+<rect x="6.4" y="1" width="3.2" height="1.6" rx="0.4" fill="#638d43"/>
+<circle cx="8" cy="4.7" r="1.6" fill="#ffffff"/>
+<circle cx="8" cy="4.7" r="0.8" fill="#638d43"/>
+</svg>

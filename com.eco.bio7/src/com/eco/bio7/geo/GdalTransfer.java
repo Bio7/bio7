@@ -65,7 +65,8 @@ public final class GdalTransfer {
 		Path image = dir.resolve("image.tif");
 		GdalImageJ.exportGeoTiff(imp, image);
 		Path vectors = dir.resolve("rois.gpkg");
-		GdalExport.Result r = GdalExport.export(imp, rois, vectors, GdalExport.Format.GEOPACKAGE, true, false, false);
+		GdalExport.Result r = GdalExport.export(imp, rois, vectors, GdalExport.Format.GEOPACKAGE, true, false, false, true);
+		exported(imp, rois);
 		/* The overlays as GeoTIFF (RGBA) */
 		GdalExport.Result o = GdalExport.export(imp, images(rois), dir.resolve("overlays"), GdalExport.Format.SHAPEFILE, true, false, true);
 		StringBuilder s = new StringBuilder();
@@ -111,8 +112,9 @@ public final class GdalTransfer {
 		Path image = dir.resolve("image.tif");
 		GdalImageJ.exportGeoTiff(imp, image);
 		Path gpkg = dir.resolve("rois.gpkg");
-		GdalExport.Result r = GdalExport.export(imp, rois, gpkg, GdalExport.Format.GEOPACKAGE, true, false, false);
-		GdalExport.Result json = GdalExport.export(imp, rois, dir.resolve("rois.geojson"), GdalExport.Format.GEOJSON, true, false, false);
+		GdalExport.Result r = GdalExport.export(imp, rois, gpkg, GdalExport.Format.GEOPACKAGE, true, false, false, true);
+		GdalExport.Result json = GdalExport.export(imp, rois, dir.resolve("rois.geojson"), GdalExport.Format.GEOJSON, true, false, false, true);
+		exported(imp, rois);
 
 		List<ImageRoi> overlays = new ArrayList<ImageRoi>();
 		for (Roi roi : images(rois)) {
@@ -375,16 +377,152 @@ public final class GdalTransfer {
 	/**
 	 * Adds the vector layers of R or Python as ROIs of a georeferenced image (a
 	 * ROI group for each layer, see {@link GdalImageJ#addVectorRois}); to call in
-	 * the UI thread (the ROI Manager).
+	 * the UI thread (the ROI Manager). The features with measurements (area_m2,
+	 * mean, ...) are measured again on the image (the values of R and Python may
+	 * belong to another geometry).
 	 *
-	 * @return the number of ROIs
+	 * @return the number of ROIs and of the ROIs measured again
 	 */
-	public static int addVectorRois(List<Path> files, ImagePlus imp, RoiManager manager) {
+	public static int[] addVectorRois(List<Path> files, ImagePlus imp, RoiManager manager) {
+		int first = manager.getCount();
 		int n = 0;
+		List<String> layers = new ArrayList<String>();
 		for (Path f : files) {
-			n += GdalImageJ.addVectorRois(f, imp, manager);
+			n += GdalImageJ.addVectorRois(f, imp, manager, layers);
 		}
-		return n;
+		/* New ROIs: not the ids of the ROIs they came from */
+		List<Roi> added = new ArrayList<Roi>();
+		for (int i = first; i < manager.getCount(); i++) {
+			manager.getRoi(i).setProperty(GdalExport.ROI_ID, null);
+			added.add(manager.getRoi(i));
+		}
+		/* A row without group (e.g. new in R or Python, its group NA): the group of the other rows of its layer */
+		if (layers.size() == added.size()) {
+			java.util.Map<String, Integer> layerGroups = new java.util.HashMap<String, Integer>();
+			for (int i = 0; i < added.size(); i++) {
+				Roi r = added.get(i);
+				if (r.getProperty("group") != null && r.getGroup() > 0) {
+					layerGroups.putIfAbsent(layers.get(i), r.getGroup());
+				}
+			}
+			for (int i = 0; i < added.size(); i++) {
+				Roi r = added.get(i);
+				Integer group = layerGroups.get(layers.get(i));
+				if (r.getProperty("group") == null && group != null && r.getGroup() != group) {
+					r.setGroup(group);
+				}
+			}
+		}
+		return new int[] { n, GeoAttributes.remeasure(added, layers.size() == added.size() ? layers : null, imp) };
+	}
+
+	/* The layer of each ROI id of the last transfers to R and Python (the ROIs a returned layer may remove) */
+	private static final java.util.Map<String, String> EXPORTED = new java.util.HashMap<String, String>();
+
+	/* Remembers the layers of the ids of a transfer */
+	private static void exported(ImagePlus imp, Roi[] rois) {
+		double[] gt = GdalExport.geoTransform(imp);
+		synchronized (EXPORTED) {
+			for (java.util.Map.Entry<String, List<GdalExport.Item>> e : GdalExport.layers(rois, gt, true).entrySet()) {
+				for (GdalExport.Item i : e.getValue()) {
+					EXPORTED.put(GeoAttributes.id(i.roi()), e.getKey());
+				}
+			}
+		}
+	}
+
+	/** The result of {@link #updateVectorRois} (measured: the ROIs measured again). */
+	public record Update(int updated, int added, int removed, int measured) {
+	}
+
+	/**
+	 * The vector layers of R or Python update the ROIs they came from (by the
+	 * field {@value GdalExport#ROI_ID}): a feature replaces the geometry, the name
+	 * and the attributes of its ROI (the ROI keeps its place and group), a ROI of
+	 * a returned layer without its feature is removed (a row deleted in R or
+	 * Python), a feature without an id of the ROI Manager is added. The features
+	 * with measurements (area_m2, mean, ...) are measured again on the image (the
+	 * values of R and Python belong to the old geometry). To call in the UI
+	 * thread (the ROI Manager).
+	 */
+	public static Update updateVectorRois(List<Path> files, ImagePlus imp, RoiManager manager) {
+		RoiManager returned = new RoiManager(true);
+		/* The layer of each returned feature */
+		List<String> layerOf = new ArrayList<String>();
+		for (Path f : files) {
+			GdalImageJ.addVectorRois(f, imp, returned, layerOf);
+		}
+		Roi[] features = returned.getRoisAsArray();
+		/* The measurements of the returned features, also the new rows of measured layers (before the ROI Manager clones them) */
+		int measured = GeoAttributes.remeasure(java.util.List.of(features), layerOf.size() == features.length ? layerOf : null, imp);
+		/* The group of each layer (of its updated ROIs): for its new features */
+		java.util.Map<String, Integer> layerGroups = new java.util.HashMap<String, Integer>();
+		List<String> addedLayers = new ArrayList<String>();
+		java.util.Map<String, Integer> byId = GeoAttributes.ids(manager);
+		java.util.Set<String> seen = new java.util.HashSet<String>(), layers = new java.util.HashSet<String>();
+		List<Roi> added = new ArrayList<Roi>();
+		int updated = 0;
+		for (int f = 0; f < features.length; f++) {
+			Roi roi = features[f];
+			String layer = f < layerOf.size() ? layerOf.get(f) : null;
+			String id = roi.getProperty(GdalExport.ROI_ID);
+			roi.setProperty(GdalExport.ROI_ID, null);
+			Integer index = id == null || seen.contains(id) ? null : byId.get(id);
+			if (index == null) {
+				/* A new feature (or a copy of a feature): a new ROI with its own id */
+				roi.setProperty(GeoAttributes.ID, null);
+				added.add(roi);
+				addedLayers.add(layer);
+				continue;
+			}
+			seen.add(id);
+			Roi old = manager.getRoi(index);
+			roi.setProperty(GeoAttributes.ID, id);
+			if (old.getGroup() > 0) {
+				roi.setGroup(old.getGroup());
+				if (layer != null) {
+					layerGroups.putIfAbsent(layer, old.getGroup());
+				}
+			}
+			String name = roi.getName() != null ? roi.getName() : old.getName();
+			manager.setRoi(roi, index);
+			if (name != null) {
+				manager.rename(index, name);
+			}
+			synchronized (EXPORTED) {
+				String exported = EXPORTED.get(id);
+				if (exported != null) {
+					layers.add(exported);
+				}
+			}
+			updated++;
+		}
+		/* The ROIs of the returned layers without feature (from the end: the indexes stay valid) */
+		java.util.TreeSet<Integer> remove = new java.util.TreeSet<Integer>(java.util.Collections.reverseOrder());
+		synchronized (EXPORTED) {
+			for (java.util.Map.Entry<String, String> e : EXPORTED.entrySet()) {
+				Integer index = byId.get(e.getKey());
+				if (index != null && layers.contains(e.getValue()) && !seen.contains(e.getKey())) {
+					remove.add(index);
+				}
+			}
+			for (int index : remove) {
+				EXPORTED.remove(GeoAttributes.id(manager.getRoi(index)));
+			}
+		}
+		manager.deselect();
+		for (int index : remove) {
+			manager.delete(index);
+		}
+		for (int a = 0; a < added.size(); a++) {
+			/* A new feature of an updated layer: the group of the layer */
+			Integer group = addedLayers.get(a) == null ? null : layerGroups.get(addedLayers.get(a));
+			if (group != null) {
+				added.get(a).setGroup(group);
+			}
+			manager.addRoi(added.get(a));
+		}
+		return new Update(updated, added.size(), remove.size(), measured);
 	}
 
 	/* The string value of a Python expression */

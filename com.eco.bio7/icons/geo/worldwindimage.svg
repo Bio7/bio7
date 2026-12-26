@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Bio7 icon: the ImageJ image and ROIs in WorldWind (globe with an image) -->
+<svg xmlns="http://www.w3.org/2000/svg" version="1.1" width="16" height="16" viewBox="0 0 16 16">
+<circle cx="6.5" cy="6.5" r="6" fill="#638d43"/><g fill="none" stroke="#ffffff" stroke-width="0.8"><ellipse cx="6.5" cy="6.5" rx="2.52" ry="5.20"/><path d="M1.3 6.5 H11.7"/></g><rect x="7.7" y="8.7" width="8.1" height="8.1" rx="1.5" fill="#ffffff"/><rect x="8.5" y="9.5" width="6.5" height="5.5" fill="none" stroke="#638d43" stroke-linejoin="round" stroke-linecap="round" stroke-width="1"/><path d="M9 14.5 L11 11.8 L12.4 13.3 L13.3 12.4 L14.6 14.5 Z" fill="#638d43"/>
+</svg>

@@ -1,0 +1,449 @@
+/*******************************************************************************
+ * Copyright (c) 2007-2026 M. Austenfeld
+ *
+ * This program and the accompanying materials are made
+ * available under the terms of the Eclipse Public License 2.0
+ * which is available at https://www.eclipse.org/legal/epl-2.0/
+ *
+ * SPDX-License-Identifier: EPL-2.0
+ *
+ * Contributors:
+ *     M. Austenfeld
+ *******************************************************************************/
+package com.eco.bio7.geo;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+
+import org.eclipse.core.commands.Command;
+import org.eclipse.core.commands.NotEnabledException;
+import org.eclipse.core.commands.NotHandledException;
+import org.eclipse.core.commands.common.NotDefinedException;
+import org.eclipse.jface.dialogs.MessageDialog;
+import org.eclipse.jface.resource.ImageDescriptor;
+import org.eclipse.swt.SWT;
+import org.eclipse.swt.accessibility.AccessibleAdapter;
+import org.eclipse.swt.accessibility.AccessibleEvent;
+import org.eclipse.swt.custom.ScrolledComposite;
+import org.eclipse.swt.graphics.Font;
+import org.eclipse.swt.graphics.FontData;
+import org.eclipse.swt.graphics.GC;
+import org.eclipse.swt.graphics.Image;
+import org.eclipse.swt.layout.GridData;
+import org.eclipse.swt.layout.GridLayout;
+import org.eclipse.swt.widgets.Button;
+import org.eclipse.swt.widgets.Composite;
+import org.eclipse.swt.widgets.Group;
+import org.eclipse.swt.widgets.Label;
+import org.eclipse.swt.widgets.Shell;
+import org.eclipse.ui.PartInitException;
+import org.eclipse.ui.commands.ICommandService;
+import org.eclipse.ui.handlers.IHandlerService;
+import org.eclipse.ui.part.ViewPart;
+
+import com.eco.bio7.Bio7Plugin;
+import com.eco.bio7.gdal.Gdal;
+import com.eco.bio7.gdal.ui.GdalActivation;
+import com.eco.bio7.gdal.ui.GdalPreferences;
+
+import ij.ImagePlus;
+import ij.WindowManager;
+
+/**
+ * The actions of the geodata (GDAL, point clouds, analysis, georeferencing, R
+ * and Python, WorldWind) as icon buttons (three in a row, the name and the
+ * description as tooltip) in groups, with the state of GDAL and of the current
+ * image.
+ */
+public class GdalView extends ViewPart {
+
+	/** The id of the view. */
+	public static final String ID = "com.eco.bio7.geo.GdalView";
+
+	private static final String EXPORT_ROIS = "com.eco.bio7.gdal.exportRoiLayers";
+
+	/*
+	 * The groups: the title, then the name, the icon and the action of each button
+	 * (a command, "view:" and the id of a view, "ortho" or "tool:" and a tool of
+	 * GeoAnalysis)
+	 */
+	private static final String[][] GROUPS = {
+			{ "Open", "Open Raster in ImageJ", "icons/geo/raster.svg", "com.eco.bio7.gdal.openImageJ", //
+					"Open Point Cloud (LAS/LAZ) as Raster", "icons/geo/pointcloud.svg", "com.eco.bio7.las.openRaster", //
+					"Open Vector as Map", "icons/geo/vectormap.svg", "com.eco.bio7.gdal.vectorMap", //
+					"Vector as ROIs of the Image", "icons/geo/vectorrois.svg", "com.eco.bio7.gdal.vectorRois" },
+			{ "Analysis", "Profile along a Line", "icons/geo/profile.svg", "tool:profile", //
+					"Zonal Statistics and Class Areas", "icons/geo/zonal.svg", "tool:zonal", //
+					"Measure ROIs (Geodesic Area)", "icons/geo/measure.svg", "tool:measure", //
+					"Terrain and Contour Lines", "icons/geo/terrain.svg", "tool:terrain", //
+					"Clip and Reproject", "icons/geo/clip.svg", "tool:clip", //
+					"Raster to Vector (Polygons)", "icons/geo/polygonize.svg", "tool:polygonize", //
+					"Vector to Raster", "icons/geo/rasterize.svg", "tool:rasterize", //
+					"Distance to Features", "icons/geo/distance.svg", "tool:distance", //
+					"Remove Small Areas (Sieve)", "icons/geo/sieve.svg", "tool:sieve", //
+					"Fill Gaps (No Data)", "icons/geo/fillgaps.svg", "tool:fill", //
+					"Interpolate Points to a Raster", "icons/geo/interpolate.svg", "tool:interpolate", //
+					"Values of Rasters at Points", "icons/geo/pointvalues.svg", "tool:points" },
+			{ "Landscape", "Landscape Metrics (Classes, Landscape, Patches)", "icons/geo/landscape.svg", "tool:landscape", //
+					"Metrics in a Moving Window", "icons/geo/movingwindow.svg", "tool:window" },
+			{ "Georeference and Rectify", "Georeference with Control Points", "icons/geo/georeference.svg", "view:" + GeoreferenceView.ID, //
+					"Orthorectify (RPC + DEM)", "icons/geo/orthorectify.svg", "ortho", //
+					"Rectify Camera Photo (Lens, Position, View)", "icons/geo/camerarectify.svg", "camera", //
+					"Georeference from Image (Duplicate, Crop, Scale)", "icons/geo/georeffromimage.svg", "tool:fromimage", //
+					"Extend Canvas (Margin, Coordinates, File)", "icons/geo/extendcanvas.svg", "tool:extend" },
+			{ "Export", "Save Georeferenced Image (GeoTIFF, COG, PNG, ...)", "icons/geo/exportgeotiff.svg", "com.eco.bio7.gdal.exportGeoTiff", //
+					"Export ROIs as Vector Layers", "icons/geo/exportrois.svg", EXPORT_ROIS },
+			{ "R and Python", "Image and ROIs to R", "icons/views/raction.svg", "com.eco.bio7.gdal.toR", //
+					"Image and ROIs to Python", "icons/views/pythonaction.svg", "com.eco.bio7.gdal.toPython", //
+					"Raster from R or Python", "icons/geo/rasterfromscript.svg", "com.eco.bio7.gdal.rasterFromScript", //
+					"Vector Layers from R or Python as ROIs", "icons/geo/vectorfromscript.svg", "com.eco.bio7.gdal.vectorsFromScript", //
+					"ROI Attributes to the Table (Edit, Measurements)", "icons/geo/attributestotable.svg", "tool:attrtable", //
+					"Table to ROI Attributes", "icons/geo/tabletoattributes.svg", "tool:tableattr" },
+			{ "WorldWind", "Add Raster to WorldWind", "icons/geo/worldwindraster.svg", "com.eco.bio7.gdal.rasterWorldWind", //
+					"Add Vector to WorldWind", "icons/geo/worldwindvector.svg", "com.eco.bio7.gdal.vectorWorldWind", //
+					"Show Image and ROIs in WorldWind", "icons/geo/worldwindimage.svg", "com.eco.bio7.gdal.toWorldWind" },
+			{ "GDAL", "GDAL Info", "icons/geo/info.svg", "com.eco.bio7.gdal.info", //
+					"GDAL Preferences", "icons/geo/preferences.svg", "com.eco.bio7.gdal.openPreferences" } };
+
+	/* The descriptions of the actions which are no commands */
+	private static final Map<String, String> DESCRIPTIONS = pairs( //
+			"view:" + GeoreferenceView.ID, "Georeferences or rectifies an image (scanned map, aerial or oblique photo, plot photo) with control points: polynomial, thin plate spline or projective", //
+			"camera", "Corrects the lens distortion of a photo (e.g., of a quadcopter: DJI calibration from the XMP) and orthorectifies it with the position, the view direction and a flat ground or a terrain model", //
+			"com.eco.bio7.gdal.exportGeoTiff", "Saves the current image with its georeference: GeoTIFF, Cloud Optimized GeoTIFF, GeoPackage, PNG or JPEG with a world file, ERDAS Imagine, ENVI, ASCII Grid or NetCDF; the values or the image as shown", //
+			"tool:attrtable", "The attributes of the ROIs (the properties, e.g. of an imported layer) as a sheet of the Table view, optionally with measurements: edits are written to the ROIs, a row selects its ROI; the exports (vector files, R, Python) write them as columns", //
+			"tool:tableattr", "Writes the current sheet to the attributes of the ROIs: a sheet of \"ROI Attributes to the Table\" (all columns), or a table with a column \"name\" (e.g. results of R) by the names of the ROIs", //
+			"tool:extend", "Extends the current georeferenced image by a margin, to an extent in map coordinates or to the extent of a raster or vector file: the new pixels get no data, the georeference and the ROIs move with the image", //
+			"tool:fromimage", "The georeference of an open image for the current image made from it with ImageJ: the same size, the selection of the image (a crop) or the same extent (scaled)", //
+			"ortho", "Orthorectifies a satellite or aerial image with its sensor model (RPC) and a terrain model (DEM)", //
+			"tool:profile", "The values along the line selection over the distance in map units (plot and table, all channels)", //
+			"tool:zonal", "Statistics of the image in the area ROIs (ROI Manager, selection or polygons of a vector file): mean, SD, min, max, median, sum, area; the cover (%) and area (ha) of each class per polygon", //
+			"tool:measure", "Area, perimeter and length on the WGS84 ellipsoid (exact, geodesic), area and length in the projection, center of the ROIs (table)", //
+			"tool:terrain", "Hillshade, slope, aspect, TRI, TPI, roughness of an elevation model (gdaldem) or contour lines as ROIs", //
+			"tool:clip", "A new image clipped to the selection and/or reprojected into another coordinate system or pixel size (gdalwarp)", //
+			"tool:polygonize", "Polygons of thresholded pixels, a mask or the classes of the image as ROIs (with holes), exportable as vector layers", //
+			"tool:rasterize", "ROIs or a vector file burned into a raster on the grid of the image (mask, number, group or attribute)", //
+			"tool:distance", "The distance of each pixel to the nearest feature (ROIs, a mask, thresholded pixels or values) in map units (gdal_proximity)", //
+			"tool:sieve", "Removes the areas of a classified raster smaller than a size: they get the class of their largest neighbour (gdal_sieve)", //
+			"tool:fill", "Fills the gaps (no data, a value or the ROIs) of a raster by interpolation from the pixels around them (gdal_fillnodata)", //
+			"tool:interpolate", "A raster on the grid of the image interpolated from point ROIs or a vector file: inverse distance, nearest, moving average, linear (gdal_grid)", //
+			"tool:points", "The values of the open rasters (all channels) at the point ROIs as table, with the attributes of the points (e.g., for R)", //
+			"tool:landscape", "Landscape metrics of a classified raster (FRAGSTATS): area, patches, edges, shape, aggregation of the classes, diversity and contagion of the landscape, a table and image of the patches", //
+			"tool:window", "Diversity (Shannon, Simpson), richness, evenness, the proportion of a class or the majority in a moving window as image");
+
+	private static Map<String, String> pairs(String... keyValues) {
+		Map<String, String> m = new java.util.HashMap<>();
+		for (int i = 0; i + 1 < keyValues.length; i += 2) {
+			m.put(keyValues[i], keyValues[i + 1]);
+		}
+		return Map.copyOf(m);
+	}
+
+	private final List<Image> images = new ArrayList<>();
+	private Font bold;
+	private ScrolledComposite scroll;
+	private Composite content;
+	private Label gdal, image;
+	private Button load;
+	private ImagePlus shownImage;
+	private String shownState;
+	private Runnable tick;
+
+	@Override
+	public void createPartControl(Composite parent) {
+		scroll = new ScrolledComposite(parent, SWT.V_SCROLL);
+		content = new Composite(scroll, SWT.NONE);
+		GridLayout cl = new GridLayout(1, false);
+		cl.marginWidth = 6;
+		cl.marginHeight = 6;
+		cl.verticalSpacing = 6;
+		content.setLayout(cl);
+		scroll.setContent(content);
+		scroll.setExpandHorizontal(true);
+		scroll.setExpandVertical(true);
+		scroll.addListener(SWT.Resize, e -> relayout());
+
+		/* The state: GDAL (the actions which need it load it) and the current image */
+		Composite state = new Composite(content, SWT.NONE);
+		GridLayout sl = new GridLayout(2, false);
+		sl.marginWidth = 0;
+		sl.marginHeight = 0;
+		sl.verticalSpacing = 2;
+		state.setLayout(sl);
+		state.setLayoutData(new GridData(SWT.FILL, SWT.TOP, true, false));
+		gdal = new Label(state, SWT.WRAP);
+		FontData[] fd = gdal.getFont().getFontData();
+		for (FontData f : fd) {
+			f.setStyle(SWT.BOLD);
+		}
+		bold = new Font(gdal.getDisplay(), fd);
+		gdal.setFont(bold);
+		gdal.setLayoutData(wrap(1));
+		load = new Button(state, SWT.PUSH);
+		load.setText("Load");
+		load.setToolTipText("Loads GDAL (asks to activate it if it is not activated in the preferences)");
+		load.setLayoutData(new GridData(SWT.RIGHT, SWT.CENTER, false, false));
+		load.addListener(SWT.Selection, e -> {
+			GdalActivation.ensureLoaded(load.getShell());
+			updateStatus();
+		});
+		/* One line each for the image and its coordinate system (a long title is shortened in the middle, the full text is the tooltip): the buttons below stay in place */
+		image = new Label(state, SWT.NONE);
+		image.setLayoutData(wrap(2));
+		image.addListener(SWT.Resize, e -> fitImage());
+
+		ICommandService commands = getSite().getService(ICommandService.class);
+		for (String[] g : GROUPS) {
+			Group group = new Group(content, SWT.NONE);
+			group.setText(g[0]);
+			GridLayout gl = new GridLayout(3, true);
+			gl.marginWidth = 4;
+			gl.marginHeight = 4;
+			gl.horizontalSpacing = 4;
+			gl.verticalSpacing = 4;
+			group.setLayout(gl);
+			group.setLayoutData(new GridData(SWT.FILL, SWT.TOP, true, false));
+			for (int i = 1; i + 2 < g.length; i += 3) {
+				button(group, g[i], g[i + 1], g[i + 2], commands);
+			}
+		}
+		updateStatus();
+		/* The current image (cheap: the state is compared) */
+		tick = () -> {
+			if (content.isDisposed()) {
+				return;
+			}
+			updateImage();
+			content.getDisplay().timerExec(1000, tick);
+		};
+		content.getDisplay().timerExec(1000, tick);
+	}
+
+	private void button(Composite group, String name, String icon, String action, ICommandService commands) {
+		Button b = new Button(group, SWT.PUSH);
+		ImageDescriptor d = Bio7Plugin.getImageDescriptor(icon);
+		Image img = d == null ? null : d.createImage(false);
+		if (img != null) {
+			images.add(img);
+			b.setImage(img);
+		} else {
+			b.setText(name);
+		}
+		GridData bd = new GridData(SWT.FILL, SWT.CENTER, true, false);
+		bd.heightHint = 32;
+		bd.widthHint = 40;
+		b.setLayoutData(bd);
+		String description = DESCRIPTIONS.containsKey(action) ? DESCRIPTIONS.get(action) : description(commands, action);
+		b.setToolTipText(description == null || description.isBlank() ? name : name + "\n" + description);
+		b.getAccessible().addAccessibleListener(new AccessibleAdapter() {
+			@Override
+			public void getName(AccessibleEvent e) {
+				e.result = name;
+			}
+		});
+		b.addListener(SWT.Selection, e -> run(action));
+	}
+
+	/* The description of a command (plugin.xml) as tooltip */
+	private static String description(ICommandService commands, String id) {
+		if (commands == null) {
+			return null;
+		}
+		Command c = commands.getCommand(id);
+		try {
+			return c.isDefined() ? c.getDescription() : null;
+		} catch (NotDefinedException e) {
+			return null;
+		}
+	}
+
+	private void run(String action) {
+		Shell shell = content.getShell();
+		if (action.startsWith("view:")) {
+			try {
+				getSite().getPage().showView(action.substring(5));
+			} catch (PartInitException e) {
+				MessageDialog.openError(shell, "GDAL", "The view could not be opened: " + e.getMessage());
+			}
+		} else if ("ortho".equals(action)) {
+			if (GdalActivation.ensureLoaded(shell)) {
+				new OrthoDialog(shell).open();
+			}
+		} else if ("camera".equals(action)) {
+			if (GdalActivation.ensureLoaded(shell)) {
+				new CameraDialog(shell).open();
+			}
+		} else if (action.startsWith("tool:")) {
+			try {
+				switch (action.substring(5)) {
+				case "profile" -> GeoAnalysis.profile(shell);
+				case "zonal" -> GeoAnalysis.zonalStatistics(shell);
+				case "measure" -> GeoAnalysis.measure(shell);
+				case "terrain" -> GeoAnalysis.terrain(shell);
+				case "clip" -> GeoAnalysis.clipReproject(shell);
+				case "polygonize" -> {
+					if (GeoAnalysis.polygonize(shell)) {
+						execute(EXPORT_ROIS);
+					}
+				}
+				case "rasterize" -> GeoAnalysis.rasterize(shell);
+				case "distance" -> GeoRasterTools.distance(shell);
+				case "sieve" -> GeoRasterTools.sieve(shell);
+				case "fill" -> GeoRasterTools.fillGaps(shell);
+				case "interpolate" -> GeoRasterTools.interpolate(shell);
+				case "points" -> GeoRasterTools.valuesAtPoints(shell);
+				case "landscape" -> GeoLandscape.metrics(shell);
+				case "window" -> GeoLandscape.movingWindow(shell);
+				case "fromimage" -> GeoTransfer.fromImage(shell);
+				case "extend" -> GeoExtend.open(shell);
+				case "attrtable" -> GeoAttributes.toTable(shell);
+				case "tableattr" -> GeoAttributes.fromTable(shell);
+				default -> {
+				}
+				}
+			} catch (RuntimeException | LinkageError e) {
+				MessageDialog.openError(shell, "GDAL", "The action failed: " + (e.getMessage() != null ? e.getMessage() : e.toString()));
+			}
+		} else {
+			execute(action);
+		}
+		if (!content.isDisposed()) {
+			updateStatus();
+		}
+	}
+
+	@Override
+	public void dispose() {
+		for (Image i : images) {
+			i.dispose();
+		}
+		images.clear();
+		if (bold != null) {
+			bold.dispose();
+		}
+		super.dispose();
+	}
+
+	private void execute(String commandId) {
+		IHandlerService handlers = getSite().getService(IHandlerService.class);
+		try {
+			handlers.executeCommand(commandId, null);
+		} catch (NotEnabledException e) {
+			MessageDialog.openInformation(content.getShell(), "GDAL", "The action is not available now (e.g., no image is open).");
+		} catch (NotDefinedException | NotHandledException e) {
+			MessageDialog.openError(content.getShell(), "GDAL", "The action is not available: " + e.getMessage());
+		} catch (Exception e) {
+			MessageDialog.openError(content.getShell(), "GDAL", "The action failed: " + e.getMessage());
+		}
+	}
+
+	private void updateStatus() {
+		boolean loaded = Gdal.isLoaded();
+		String text;
+		if (loaded) {
+			String version;
+			try {
+				version = Gdal.version();
+			} catch (RuntimeException | LinkageError e) {
+				version = "";
+			}
+			text = "GDAL " + version;
+		} else {
+			text = GdalPreferences.isEnabled() ? "GDAL activated (loaded when used)" : "GDAL not activated (point clouds work without it)";
+		}
+		gdal.setText(text);
+		load.setVisible(!loaded);
+		((GridData) load.getLayoutData()).exclude = loaded;
+		shownState = null;
+		updateImage();
+	}
+
+	/* The current image and its coordinate system */
+	private void updateImage() {
+		ImagePlus imp = WindowManager.getCurrentImage();
+		GeoReference g = imp == null ? null : GeoReference.of(imp);
+		String crs = imp != null && imp.getProperty(ij.gui.Plot.PROPERTY_KEY) != null ? "a plot" : g == null ? "not georeferenced" : g.crsName != null ? g.crsName : "map units of the calibration";
+		String state = imp == null ? "Image: none" : "Image: " + imp.getTitle() + "\n" + crs;
+		if (imp == shownImage && state.equals(shownState)) {
+			return;
+		}
+		shownImage = imp;
+		shownState = state;
+		image.setToolTipText(imp == null ? null : state);
+		fitImage();
+		relayout();
+	}
+
+	/* The image lines shortened to the width of the label (the middle replaced by an ellipsis) */
+	private void fitImage() {
+		if (image.isDisposed() || shownState == null) {
+			return;
+		}
+		/* The width less a margin (the label draws its text with an inset) */
+		int w = image.getSize().x - 8;
+		if (w <= 0) {
+			image.setText(shownState);
+			return;
+		}
+		GC gc = new GC(image);
+		try {
+			StringBuilder b = new StringBuilder();
+			for (String line : shownState.split("\n")) {
+				if (b.length() > 0) {
+					b.append('\n');
+				}
+				b.append(shorten(gc, line, w));
+			}
+			String t = b.toString();
+			if (!t.equals(image.getText())) {
+				image.setText(t);
+			}
+		} finally {
+			gc.dispose();
+		}
+	}
+
+	/* The longest text with the start and the end of the line (e.g., the file extension) which fits */
+	static String shorten(GC gc, String line, int w) {
+		if (gc.textExtent(line).x <= w) {
+			return line;
+		}
+		int lo = 0, hi = line.length();
+		String best = "\u2026";
+		while (lo <= hi) {
+			int n = (lo + hi) / 2, tail = n / 3, head = n - tail;
+			String t = line.substring(0, head) + "\u2026" + line.substring(line.length() - tail);
+			if (gc.textExtent(t).x <= w) {
+				best = t;
+				lo = n + 1;
+			} else {
+				hi = n - 1;
+			}
+		}
+		return best;
+	}
+
+	/* The content as wide as the view (the texts wrap) */
+	private void relayout() {
+		if (scroll.isDisposed()) {
+			return;
+		}
+		int width = Math.max(140, scroll.getClientArea().width);
+		content.layout(true, true);
+		scroll.setMinSize(content.computeSize(width, SWT.DEFAULT));
+	}
+
+	private static GridData wrap(int span) {
+		GridData d = new GridData(SWT.FILL, SWT.CENTER, true, false, span, 1);
+		d.widthHint = 80;
+		return d;
+	}
+
+	@Override
+	public void setFocus() {
+		if (!content.isDisposed()) {
+			updateStatus();
+			content.setFocus();
+		}
+	}
+}

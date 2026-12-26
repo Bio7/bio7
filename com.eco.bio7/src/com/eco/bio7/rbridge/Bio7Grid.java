@@ -373,6 +373,54 @@ public class Bio7Grid {
 		return b.toString();
 	}
 
+	/**
+	 * The columns with an own title (e.g., of a CSV file or of attributes), not
+	 * the letter of their position: kept when the columns are lettered again.
+	 */
+	public static java.util.Set<GridColumn> titledColumns(Grid grid) {
+		java.util.Set<GridColumn> titled = new java.util.HashSet<GridColumn>();
+		for (int i = 0; i < grid.getColumnCount(); i++) {
+			GridColumn c = grid.getColumn(i);
+			if (!c.getText().equals(columnName(i))) {
+				titled.add(c);
+			}
+		}
+		return titled;
+	}
+
+	/**
+	 * The letters of their position as titles of the columns (e.g., after a
+	 * column was added or deleted), except the columns with an own title.
+	 */
+	public static void letterColumns(Grid grid, java.util.Set<GridColumn> titled) {
+		for (int i = 0; i < grid.getColumnCount(); i++) {
+			GridColumn c = grid.getColumn(i);
+			if (!titled.contains(c)) {
+				c.setText(columnName(i));
+			}
+		}
+	}
+
+	/**
+	 * Asks for the title of a column and renames it (an undoable step); an empty
+	 * title: the letter of its position. UI thread.
+	 */
+	public static void renameColumn(Grid grid, int index) {
+		if (grid == null || grid.isDisposed() || index < 0 || index >= grid.getColumnCount()) {
+			return;
+		}
+		GridColumn column = grid.getColumn(index);
+		org.eclipse.jface.dialogs.InputDialog dialog = new org.eclipse.jface.dialogs.InputDialog(grid.getShell(), "Rename Column",
+				"The title of the column (empty: " + columnName(index) + "):", column.getText(), null);
+		if (dialog.open() != org.eclipse.jface.window.Window.OK) {
+			return;
+		}
+		String title = dialog.getValue().trim().isEmpty() ? columnName(index) : dialog.getValue().trim();
+		if (!title.equals(column.getText())) {
+			GridHistory.of(grid).recordGrid("Rename Column", () -> column.setText(title));
+		}
+	}
+
 	/* The widths of the columns before they were fitted to the content (the data of a sheet) */
 	private static final String FITTED_WIDTHS = "bio7.fittedColumnWidths";
 	/* The maximum width of a fitted column (e.g., a long text) */

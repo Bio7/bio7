@@ -19,6 +19,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 import com.eco.bio7.gdal.CoordinateTransform;
+import com.eco.bio7.gdal.Gdal;
 import com.eco.bio7.gdal.GdalException;
 import com.eco.bio7.gdal.SpatialReference;
 
@@ -31,13 +32,20 @@ import ij.process.FloatPolygon;
  * The geographic description of a ROI: the extent in map coordinates and in
  * longitude/latitude, the area and the perimeter or length on the WGS84
  * ellipsoid (the area in a Lambert azimuthal equal-area projection at the
- * center of the ROI, the lengths with the formula of Vincenty; the edges of the
+ * center of the ROI if GDAL is older than 3.9; the lengths exact with GDAL 3.10+,
+ * else with the formula of Vincenty; the edges of the
  * ROI are straight lines in the map), the coordinates as WKT.
  */
 final class GeoMeasure {
 
-	/** The description (text) and the geometry as WKT (map coordinates and longitude/latitude). */
-	record Result(String text, String wktMap, String wktLonLat, double[] extentMap, double[] extentLonLat) {
+	/**
+	 * The description (text), the geometry as WKT (map coordinates and
+	 * longitude/latitude), the extents and the measures: the area (m² on the
+	 * ellipsoid if geodesic, else in the map units²) and the perimeter or length
+	 * (m if geodesic, else map units); NaN if not applicable.
+	 */
+	record Result(String text, String wktMap, String wktLonLat, double[] extentMap, double[] extentLonLat, double area, double length, boolean geodesic,
+			double projectedArea, double projectedLength, String method) {
 	}
 
 	/* WGS84 */
@@ -74,7 +82,7 @@ final class GeoMeasure {
 			}
 		}
 		if (rings.isEmpty()) {
-			return new Result(s.append("Empty selection").toString(), null, null, null, null);
+			return new Result(s.append("Empty selection").toString(), null, null, null, null, Double.NaN, Double.NaN, false, Double.NaN, Double.NaN, "-");
 		}
 
 		/* The extent */
@@ -114,6 +122,9 @@ final class GeoMeasure {
 					.append(dms(el[3], "N", "S")).append('\n');
 		}
 
+		double areaValue = Double.NaN, lengthValue = Double.NaN, projectedValue = Double.NaN, projectedLength = Double.NaN;
+		boolean geodesicValue = false;
+		String method = g.geographic ? "-" : "projection";
 		if (points) {
 			FloatPolygon p = rings.get(0);
 			s.append(p.npoints).append(p.npoints == 1 ? " point" : " points").append('\n');
@@ -167,23 +178,57 @@ final class GeoMeasure {
 					laea.close();
 				}
 			}
+			/* Exact on the ellipsoid (GeographicLib in GDAL 3.9+): the densified rings in longitude/latitude */
+			boolean exact = false;
+			if (geo && Gdal.hasGeodesicArea()) {
+				try (SpatialReference wgs = SpatialReference.fromEpsg(4326)) {
+					double sum = 0;
+					for (int i = 0; i < n; i++) {
+						int depth = 0;
+						FloatPolygon ri = rings.get(i);
+						for (int j = 0; j < n; j++) {
+							if (i != j && a[j] > a[i] && GdalExport.contains(rings.get(j), ri.xpoints[0], ri.ypoints[0])) {
+								depth++;
+							}
+						}
+						sum += (depth % 2 == 0 ? 1 : -1) * Gdal.geodesicArea(ringWkt(llPaths.get(i)), wgs);
+					}
+					geodesic = sum;
+					geodesicOk = true;
+					exact = true;
+				} catch (GdalException e) {
+					/* The equal-area projection (above) */
+				}
+			}
 			double det = Math.abs(g.gt[1] * g.gt[5] - g.gt[2] * g.gt[4]);
 			if (geo && geodesicOk) {
-				s.append("Area: ").append(area(geodesic)).append(" (WGS84 ellipsoid)\n");
+				s.append("Area: ").append(area(geodesic)).append(exact ? " (WGS84 ellipsoid, exact)\n" : " (WGS84 ellipsoid)\n");
+				method = exact ? "WGS84 ellipsoid (exact)" : "WGS84 ellipsoid (equal-area projection)";
+			}
+			if (!g.geographic) {
+				projectedValue = planar * det;
 			}
 			if (!g.geographic) {
 				s.append(geo ? "Area in the projection: " : "Area: ").append(g.unit.equals("m") ? area(planar * det) : number(planar * det) + u + "²")
 						.append('\n');
 			}
 			if (geo) {
+				double exactPerimeter = geodesicLength(llPaths, true);
+				if (!Double.isNaN(exactPerimeter)) {
+					perimeter = exactPerimeter;
+				}
 				s.append("Perimeter: ").append(length(perimeter)).append('\n');
+				lengthValue = perimeter;
 			} else {
 				double per = 0;
 				for (double[][] m : mapPaths) {
 					per += planarLength(m[0], m[1], true);
 				}
 				s.append("Perimeter: ").append(g.unit.equals("m") ? length(per) : number(per) + u).append('\n');
+				lengthValue = per;
 			}
+			geodesicValue = geo && geodesicOk;
+			areaValue = geodesicValue ? geodesic : planar * det;
 		} else {
 			double len = 0, planar = 0;
 			for (int i = 0; i < mapPaths.size(); i++) {
@@ -194,18 +239,32 @@ final class GeoMeasure {
 					len += length(l[0], l[1], false);
 				}
 			}
+			boolean exactLength = false;
 			if (el != null) {
-				s.append("Length: ").append(length(len)).append(" (WGS84 ellipsoid)\n");
+				double exact = geodesicLength(llPaths, false);
+				if (!Double.isNaN(exact)) {
+					len = exact;
+					exactLength = true;
+				}
+				s.append("Length: ").append(length(len)).append(exactLength ? " (WGS84 ellipsoid, exact)\n" : " (WGS84 ellipsoid)\n");
+			}
+			if (!g.geographic) {
+				projectedLength = planar;
 			}
 			if (!g.geographic) {
 				s.append(el != null ? "Length in the projection: " : "Length: ").append(g.unit.equals("m") ? length(planar) : number(planar) + u).append('\n');
 			}
+			geodesicValue = el != null;
+			if (geodesicValue) {
+				method = exactLength ? "WGS84 ellipsoid (exact)" : "WGS84 ellipsoid (Vincenty)";
+			}
+			lengthValue = el != null ? len : planar;
 			double[][] m = mapPaths.get(0);
 			int last = m[0].length - 1;
 			s.append("Start: ").append(point(m[0][0], m[1][0], g)).append('\n');
 			s.append("End: ").append(point(m[0][last], m[1][last], g)).append('\n');
 		}
-		return new Result(s.toString(), wktMap, wktLonLat, em, el);
+		return new Result(s.toString(), wktMap, wktLonLat, em, el, areaValue, lengthValue, geodesicValue, projectedValue, projectedLength, method);
 	}
 
 	/* "x, y unit | lon, lat" */
@@ -228,6 +287,59 @@ final class GeoMeasure {
 		}
 		m.appendTail(s);
 		return s.toString();
+	}
+
+	/*
+	 * The length (m) of paths of longitude/latitude on the WGS84 ellipsoid, exact
+	 * with GDAL 3.10+ (GeographicLib); NaN if not available
+	 */
+	private static double geodesicLength(List<double[][]> paths, boolean closed) {
+		if (paths.isEmpty() || !Gdal.hasGeodesicLength()) {
+			return Double.NaN;
+		}
+		StringBuilder b = new StringBuilder("MULTILINESTRING (");
+		for (int p = 0; p < paths.size(); p++) {
+			double[][] l = paths.get(p);
+			int n = l[0].length;
+			if (n < 2 && !closed) {
+				continue;
+			}
+			if (b.charAt(b.length() - 1) == ')') {
+				b.append(',');
+			}
+			b.append('(');
+			int count = closed ? n + 1 : n;
+			for (int i = 0; i < count; i++) {
+				int k = i % n;
+				if (i > 0) {
+					b.append(',');
+				}
+				b.append(String.format(Locale.ROOT, "%.10f %.10f", l[0][k], l[1][k]));
+			}
+			b.append(')');
+		}
+		if (b.charAt(b.length() - 1) == '(') {
+			return Double.NaN;
+		}
+		try (SpatialReference wgs = SpatialReference.fromEpsg(4326)) {
+			return Gdal.geodesicLength(b.append(')').toString(), wgs);
+		} catch (GdalException e) {
+			return Double.NaN;
+		}
+	}
+
+	/* A closed ring of longitude/latitude as WKT polygon */
+	private static String ringWkt(double[][] l) {
+		StringBuilder b = new StringBuilder("POLYGON ((");
+		int n = l[0].length;
+		for (int i = 0; i <= n; i++) {
+			int k = i % n;
+			if (i > 0) {
+				b.append(',');
+			}
+			b.append(String.format(Locale.ROOT, "%.10f %.10f", l[0][k], l[1][k]));
+		}
+		return b.append("))").toString();
 	}
 
 	/* A path in pixels with points on the edges (at most 64 for an edge, 200000 in all) */

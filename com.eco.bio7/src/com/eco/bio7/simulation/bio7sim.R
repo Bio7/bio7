@@ -139,6 +139,93 @@ local({
     m$.stopped <- FALSE
     m$cos_deg <- api$cos_deg; m$sin_deg <- api$sin_deg
     m$t <- 0
+    m$dt <- 1    # the model time of a step (m$diffuse, m$decay, m$time())
+    m$time <- function() m$t * m$dt
+    # fields: continuous processes on grids (matrices height x width; the functions return the new matrix)
+    m$.field_grid <- function() stop("The field functions need a grid: a grid_model, value_grid_model, geo_grid_model or the map of a geo_agent_model")
+    m$.field_dx <- function() 1
+    m$.field_wrap <- function() FALSE
+    field <- function(f, name) {
+      g <- m$.field_grid()
+      if (length(f) != g[1] * g[2]) stop(sprintf("%s: the field needs height * width = %d values", name, g[1] * g[2]))
+      matrix(as.numeric(f), g[1], g[2])
+    }
+    pad <- function(f, wrap, fill = NULL) {
+      h <- nrow(f); w <- ncol(f)
+      p <- f[if (wrap) c(h, 1:h, 1) else c(1, 1:h, h), if (wrap) c(w, 1:w, 1) else c(1, 1:w, w), drop = FALSE]
+      if (!wrap && !is.null(fill)) { p[1, ] <- fill; p[h + 2, ] <- fill; p[, 1] <- fill; p[, w + 2] <- fill }
+      p
+    }
+    difference_sum <- function(f, wrap) {
+      h <- nrow(f); w <- ncol(f); p <- pad(f, wrap); s <- f * 0
+      for (nb in list(p[2:(h + 1), 1:w, drop = FALSE], p[2:(h + 1), 3:(w + 2), drop = FALSE], p[1:h, 2:(w + 1), drop = FALSE], p[3:(h + 2), 2:(w + 1), drop = FALSE])) {
+        d <- nb - f; d[is.na(nb)] <- 0; s <- s + d      # no flux into no data (NA, NaN)
+      }
+      s
+    }
+    m$diffuse <- function(f, D, dt = m$dt) {
+      "Diffuses a field with the diffusion coefficient D (cells^2 or m^2 per time unit) over dt; returns the new field. Stable sub-steps, no flux over the borders (without wrap) and into NA cells."
+      g <- field(f, "diffuse"); r <- D * dt / m$.field_dx()^2
+      if (!(r > 0)) return(g)
+      steps <- max(1, ceiling(r / 0.2))
+      for (k in seq_len(steps)) g <- g + (r / steps) * difference_sum(g, m$.field_wrap())
+      g
+    }
+    m$laplacian_of <- function(f) difference_sum(field(f, "laplacian"), m$.field_wrap()) / m$.field_dx()^2
+    gradient_of <- function(f, axis, name) {
+      g <- field(f, name); h <- nrow(g); w <- ncol(g); p <- pad(g, m$.field_wrap(), NA); dx <- m$.field_dx()
+      if (axis == 1) { a <- p[2:(h + 1), 1:w, drop = FALSE]; b <- p[2:(h + 1), 3:(w + 2), drop = FALSE] }
+      else { a <- p[1:h, 2:(w + 1), drop = FALSE]; b <- p[3:(h + 2), 2:(w + 1), drop = FALSE] }
+      ha <- !is.na(a); hb <- !is.na(b)
+      out <- ifelse(ha & hb, (b - a) / (2 * dx), ifelse(hb, (b - g) / dx, ifelse(ha, (g - a) / dx, 0)))
+      out[is.na(g)] <- NA
+      matrix(out, h, w)
+    }
+    m$gradient_x <- function(f) gradient_of(f, 1, "gradient_x")
+    m$gradient_y <- function(f) gradient_of(f, 2, "gradient_y")
+    m$flow_down <- function(f, elevation, rate) {
+      "Moves the share rate of the amounts to the lowest of the eight neighbors (D8); returns the new field (the sum is kept)."
+      g <- field(f, "flow_down"); e <- matrix(as.numeric(elevation), nrow(g), ncol(g)); h <- nrow(g); w <- ncol(g)
+      wrap <- m$.field_wrap(); pe <- pad(e, wrap, NA); pf <- pad(g, wrap, NA)
+      dirs <- list(); for (dy in -1:1) for (dx in -1:1) if (dy != 0 || dx != 0) dirs[[length(dirs) + 1]] <- c(dy, dx)
+      best <- matrix(0L, h, w); steepest <- matrix(0, h, w)
+      for (k in seq_along(dirs)) {
+        d <- dirs[[k]]; rows <- (2 + d[1]):(1 + d[1] + h); cols <- (2 + d[2]):(1 + d[2] + w)
+        drop <- (e - pe[rows, cols, drop = FALSE]) / (if (d[1] != 0 && d[2] != 0) 1.4142135623730951 else 1)
+        drop[is.na(pf[rows, cols, drop = FALSE])] <- NA
+        better <- !is.na(drop) & drop > steepest
+        steepest[better] <- drop[better]; best[better] <- k
+      }
+      ok <- best > 0 & !is.na(e) & !is.na(g) & g > 0
+      moved <- ifelse(ok, g * max(0, min(1, rate)), 0)
+      out <- g - moved
+      idx <- which(ok)
+      if (length(idx)) {
+        y <- (idx - 1) %% h + 1; x <- (idx - 1) %/% h + 1
+        dd <- do.call(rbind, dirs[best[idx]])
+        ty <- y + dd[, 1]; tx <- x + dd[, 2]
+        if (wrap) { ty <- (ty - 1) %% h + 1; tx <- (tx - 1) %% w + 1 }
+        add <- rowsum(moved[idx], (tx - 1) * h + ty)
+        target <- as.integer(rownames(add))
+        out[target] <- out[target] + add[, 1]
+      }
+      out
+    }
+    m$decay <- function(f, rate) f * exp(-rate * m$dt)
+    m$hillshade <- function(elevation, azimuth = 315, altitude = 45) {
+      "The hillshade of elevations (a new matrix, 0: in the shadow, 1: facing the light): the light from the azimuth (degrees clockwise from the north) at the altitude above the horizon, the slopes with the spacing of the grid (meters on geospatial grids). E.g., in m$load: m$background_values(\"Relief\", m$hillshade(elevation), 0, 1, \"#000000\", \"#ffffff\")."
+      g <- field(elevation, "hillshade"); h <- nrow(g); w <- ncol(g); dx <- m$.field_dx()
+      p <- matrix(NA_real_, h + 2, w + 2); p[2:(h + 1), 2:(w + 1)] <- g
+      nb <- function(dy, dxx) { v <- p[(2 + dy):(1 + dy + h), (2 + dxx):(1 + dxx + w), drop = FALSE]; v[is.na(v)] <- g[is.na(v)]; v }
+      a <- nb(-1, -1); b <- nb(-1, 0); cc <- nb(-1, 1); d <- nb(0, -1); f <- nb(0, 1); gg <- nb(1, -1); hh <- nb(1, 0); i <- nb(1, 1)
+      east <- ((cc + 2 * f + i) - (a + 2 * d + gg)) / (8 * dx)
+      north <- ((a + 2 * b + cc) - (gg + 2 * hh + i)) / (8 * dx)   # the rows go down (to the south)
+      az <- azimuth * pi / 180; alt <- altitude * pi / 180
+      shade <- pmax(0, (-east * sin(az) * cos(alt) - north * cos(az) * cos(alt) + sin(alt)) / sqrt(east^2 + north^2 + 1))
+      shade[is.na(g)] <- NA
+      matrix(shade, h, w)
+    }
+    m$laplacian <- function(f) m$laplacian_of(f)
     m$init <- function(m) NULL
     m$step <- function(m) NULL
 
@@ -224,6 +311,34 @@ local({
     m$chart_bars <- function(chart, labels, values) {
       "A bar chart (replaced in each call, e.g., a histogram)."
       m$.more_charts[[length(m$.more_charts) + 1]] <- list(t = as.character(chart), k = "bars", l = as.list(as.character(labels)), v = as.list(as.numeric(values)))
+      invisible(NULL)
+    }
+    m$chart_pie <- function(chart, labels, values) {
+      "A pie chart (a donut, replaced in each call); more than six slices: the five largest and \"Other\"."
+      m$.more_charts[[length(m$.more_charts) + 1]] <- list(t = as.character(chart), k = "pie", l = as.list(as.character(labels)), v = as.list(as.numeric(values)))
+      invisible(NULL)
+    }
+    m$chart_stacked <- function(chart, name, value) {
+      "A value of a series of stacked areas (one value per step; the top line is the total)."
+      m$.more_charts[[length(m$.more_charts) + 1]] <- list(t = as.character(chart), k = "stacked", n = as.character(name), x = m$t, y = as.numeric(value))
+      invisible(NULL)
+    }
+    m$chart_histogram <- function(chart, values, bins = 20) {
+      "A histogram of values: equal bins between the smallest and the largest value (NA/NaN left out; replaced in each call)."
+      v <- as.numeric(values); v <- v[!is.na(v)]; n <- max(1L, as.integer(bins))
+      if (length(v) == 0) { lo <- 0; hi <- 1; counts <- numeric(n) } else {
+        lo <- min(v); hi <- max(v); if (hi == lo) hi <- lo + 1
+        idx <- pmin(n - 1, floor((v - lo) / (hi - lo) * n))
+        counts <- as.numeric(tabulate(idx + 1, nbins = n))
+      }
+      m$.more_charts[[length(m$.more_charts) + 1]] <- list(t = as.character(chart), k = "hist", v = as.list(counts), lo = lo, hi = hi)
+      invisible(NULL)
+    }
+    m$chart_points <- function(chart, name, xs, ys) {
+      "The points of a series of a scatter plot (the series is replaced in each call)."
+      x <- as.numeric(xs); y <- as.numeric(ys); n <- min(length(x), length(y)); x <- x[seq_len(n)]; y <- y[seq_len(n)]
+      ok <- is.finite(x) & is.finite(y)                     # JSON has no NaN
+      m$.more_charts[[length(m$.more_charts) + 1]] <- list(t = as.character(chart), k = "points", n = as.character(name), x = as.list(x[ok]), y = as.list(y[ok]))
       invisible(NULL)
     }
     m$chart_colors <- function(chart, colors) {
@@ -428,6 +543,7 @@ local({
 
   grid_functions <- function(m) {
     m$width <- 0L; m$height <- 0L; m$wrap <- TRUE
+    m$.field_grid <- function() c(m$height, m$width); m$.field_wrap <- function() m$wrap
     m$cells <- matrix(0L, 0, 0)
     m$.palette <- c("#ffffff", "#000000")
     m$size <- function(w, h) {
@@ -466,6 +582,7 @@ local({
     "A 2D grid with double values (a color map from m$range(min, max)): m$values[y, x]."
     m <- grid_agents(model("ValueGridModel", name, description))
     m$width <- 0L; m$height <- 0L; m$wrap <- TRUE
+    m$.field_grid <- function() c(m$height, m$width); m$.field_wrap <- function() m$wrap
     m$values <- matrix(0, 0, 0)
     m$.min <- 0; m$.max <- 1; m$.colors <- VIRIDIS
     m$size <- function(w, h) {
@@ -483,7 +600,7 @@ local({
     m$set <- function(x, y, value) { m$values[y, x] <- value; invisible(m) }
     m$sum4 <- function() Reduce(`+`, lapply(N4, function(d) shift(m$values, d[1], d[2], m$wrap)))
     m$sum8 <- function() Reduce(`+`, lapply(N8, function(d) shift(m$values, d[1], d[2], m$wrap)))
-    m$laplacian <- function() m$sum4() - 4 * m$values
+    m$laplacian <- function(f = NULL) if (is.null(f)) m$sum4() - 4 * m$values else m$laplacian_of(f)
     m$mean <- function(values = m$values) if (length(values)) mean(values) else 0
     m$.state <- function() list(width = m$width, height = m$height, values = as.numeric(t(m$values)), min = m$.min, max = m$.max,
                                 colors = as.character(m$.colors))
@@ -790,8 +907,9 @@ local({
     "A grid on the Earth: m$load reads the data with GDAL (only in Bio7), the page gets the loaded layers."
     m <- grid_agents(grid_functions(model("GeoGridModel", name, description)))
     m$origin_x <- 0; m$origin_y <- 0; m$cell_width <- 1; m$cell_height <- -1; m$cell_size_meters <- 1
+    m$.field_dx <- function() m$cell_size_meters; m$.field_wrap <- function() FALSE
     m$south <- 0; m$west <- 0; m$north <- 0; m$east <- 0; m$crs <- ""
-    m$.mode <- "other"; m$.layers <- list(); m$.work <- list(); m$.shown <- NULL
+    m$.mode <- "other"; m$.layers <- list(); m$.work <- list(); m$.shown <- NULL; m$.background <- NULL
     m$load <- function(m) NULL
     geometry <- function(g) {
       m$width <- as.integer(g$width); m$height <- as.integer(g$height)
@@ -817,8 +935,29 @@ local({
       invisible(m)
     }
     m$attribution <- function(text) { if (!browser) java("attribution", text); invisible(m) }
+    m$background <- function(name, file) {
+      "A map under the grid in Bio7 (an RGB raster; in m$load; the page shows its online map). The cells are drawn with the alpha of their colors (#rrggbbaa) over the map; m$show_background(name)."
+      if (!browser) java("background", c(name, file)); invisible(m)
+    }
+    m$background_web <- function(name, source, attribution = "") {
+      "A web map under the grid in Bio7 (in m$load; loaded from the internet once and cached): \"topo\" (OpenTopoMap), \"osm\" (OpenStreetMap), \"satellite\" (Sentinel-2 cloudless of EOX) or a tile address with {z}, {x} and {y}. Its attribution is shown in the image; use web maps by the terms of their providers."
+      if (!browser) java("background_web", c(name, source, attribution)); invisible(m)
+    }
+    m$background_values <- function(name, values, min, max, ...) {
+      "Values on the cells (a matrix, e.g., m$hillshade(elevation)) as a map under the grid in Bio7 (in m$load)."
+      if (!browser) java("background_values", c(name, min, max, c(...)), as.numeric(t(values))); invisible(m)
+    }
+    m$show_background <- function(name) { m$.background <- if (is.null(name)) "" else as.character(name); invisible(m) }
     m$show_on_globe <- function() { if (!browser) java("globe"); invisible(m) }
     m$layer <- function(name) m$.work[[name]]
+    m$save_geotiff <- function(file, values = NULL) {
+      "Writes values on the cells (a matrix, e.g., a layer) as a GeoTIFF in the coordinate system of the grid (Float32, NA: no data), without values the states of the cells (Int32). A relative path is in the project of the model. Only in Bio7."
+      if (browser) return(invisible(m))
+      kind <- if (is.null(values)) "states" else "values"
+      v <- matrix(as.numeric(if (is.null(values)) m$cells else values), m$height, m$width)
+      get(".bio7_call", envir = as.environment("bio7ffm"))("sim_geotiff", c(as.character(file), kind), as.numeric(t(v)))
+      invisible(m)
+    }
     m$show_values <- function(values, min, max, ...) {
       colors <- c(...)
       m$.shown <- list(values = values, min = min, max = max, colors = if (length(colors) >= 2) colors else VIRIDIS)
@@ -880,6 +1019,7 @@ local({
       if (!is.null(m$.shown)) {
         s$shown <- as.numeric(t(m$.shown$values)); s$min <- m$.shown$min; s$max <- m$.shown$max; s$colors <- as.character(m$.shown$colors)
       }
+      if (!is.null(m$.background)) s$background <- m$.background
       s
     }
     m
@@ -926,8 +1066,136 @@ local({
       a <- m$agents
       which(m$distance_km(a$lon[i], a$lat[i], a$lon, a$lat) <= km & seq_len(nrow(a)) != i)
     }
-    m$.prepare <- function() m$agents <- empty()
+    # the map (m$load with m$map): a georeferenced image in Bio7, Web Mercator (EPSG:3857)
+    m$width <- 0L; m$height <- 0L; m$origin_x <- 0; m$origin_y <- 0; m$cell_width <- 1; m$cell_height <- -1
+    m$cell_size_meters <- 1; m$crs <- ""
+    m$.field_grid <- function() if (m$width > 0) c(m$height, m$width) else stop("The field functions need the map of m$load (m$map)")
+    m$.field_dx <- function() m$cell_size_meters
+    m$.layers <- list(); m$.work <- list(); m$.shown <- NULL; m$.background <- NULL
+    m$load <- function(m) NULL
+    m$.default_load <- m$load
+    geometry <- function(g) {
+      m$width <- as.integer(g$width); m$height <- as.integer(g$height)
+      m$origin_x <- g$originX; m$origin_y <- g$originY; m$cell_width <- g$cellWidth; m$cell_height <- g$cellHeight
+      m$cell_size_meters <- g$cellSizeMeters
+      m$south <- g$south; m$west <- g$west; m$north <- g$north; m$east <- g$east
+      m$crs <- if (is.null(g$crs)) "" else as.character(g$crs)
+    }
+    as_map <- function(v) matrix(as.numeric(v), m$height, m$width, byrow = TRUE)
+    m$map <- function(...) {
+      "m$map(file, columns): the map of a raster (its area in Web Mercator); m$map(south, west, north, east, columns): the map of an area."
+      a <- list(...)
+      if (length(a) == 2) geometry(java("map", c(as.character(a[[1]]), as.integer(a[[2]]))))
+      else if (length(a) == 5) geometry(java("map_area", c(format(unlist(a[1:4]), digits = 17), as.integer(a[[5]]))))
+      else stop("map(file, columns) or map(south, west, north, east, columns)")
+      invisible(m)
+    }
+    m$raster <- function(file, band = 1, resampling = "bilinear") as_map(java("raster", c(file, as.integer(band), resampling)))
+    m$vector <- function(file, value = 1, attribute = NULL) as_map(java("vector", c(file, if (is.null(attribute)) "" else attribute, value)))
+    m$add_layer <- function(name, values) {
+      "Adds a layer (a matrix) for init and step (m$layer(name))."
+      v <- matrix(as.numeric(values), m$height, m$width)
+      m$.layers[[name]] <- v
+      if (!browser) java("add_layer", name, as.numeric(t(v)))
+      invisible(m)
+    }
+    m$background <- function(name, file) { if (!browser) java("background", c(name, file)); invisible(m) }
+    m$background_web <- function(name, source, attribution = "") {
+      "A web map under the agents in Bio7 (in m$load; loaded from the internet once and cached): \"topo\" (OpenTopoMap), \"osm\" (OpenStreetMap), \"satellite\" (Sentinel-2 cloudless of EOX) or a tile address with {z}, {x} and {y}. Its attribution is shown in the image; use web maps by the terms of their providers."
+      if (!browser) java("background_web", c(name, source, attribution)); invisible(m)
+    }
+    m$background_values <- function(name, values, min, max, ...) {
+      "Values on the cells of the map (e.g., m$hillshade(elevation)) as a background in Bio7 (in m$load)."
+      if (!browser) java("background_values", c(name, min, max, c(...)), as.numeric(t(values))); invisible(m)
+    }
+    m$attribution <- function(text) { if (!browser) java("attribution", text); invisible(m) }
+    m$show_on_globe <- function() { if (!browser) java("globe"); invisible(m) }
+    m$layer <- function(name) m$.work[[name]]
+    m$show_values <- function(values, min, max, ...) {
+      colors <- c(...)
+      m$.shown <- list(values = values, min = min, max = max, colors = if (length(colors) >= 2) colors else VIRIDIS)
+      invisible(m)
+    }
+    m$hide_values <- function() { m$.shown <- NULL; invisible(m) }
+    m$show_background <- function(name) { m$.background <- if (is.null(name)) "" else as.character(name); invisible(m) }
+    m$map_x <- function(lon) (lon * MERCATOR / 180 - m$origin_x) / m$cell_width
+    m$map_y <- function(lat) (log(tan((90 + lat) * pi / 360)) / (pi / 180) * MERCATOR / 180 - m$origin_y) / m$cell_height
+    m$col_at <- function(lon, lat) {
+      "The column (1..width) of the cell at the position, NA outside."
+      x <- floor(m$map_x(lon)); ifelse(x >= 0 & x < m$width, x + 1, NA)
+    }
+    m$row_at <- function(lon, lat) { y <- floor(m$map_y(lat)); ifelse(y >= 0 & y < m$height, y + 1, NA) }
+    m$lon <- function(x) (m$origin_x + (x - 0.5) * m$cell_width) / MERCATOR * 180
+    m$lat <- function(y) 180 / pi * (2 * atan(exp((m$origin_y + (y - 0.5) * m$cell_height) / MERCATOR * pi)) - pi / 2)
+    m$inside_map <- function(lon, lat) !is.na(m$col_at(lon, lat)) & !is.na(m$row_at(lon, lat))
+    sample <- function(layer, x, y) {
+      w <- m$width; h <- m$height
+      out <- rep(NaN, length(x))
+      ok <- !is.null(layer) & w > 0 & !is.na(x) & !is.na(y) & x >= 0 & x < w & y >= 0 & y < h
+      if (!any(ok)) return(out)
+      x <- x[ok]; y <- y[ok]
+      fx <- pmax(0, pmin(w - 1, x - 0.5)); fy <- pmax(0, pmin(h - 1, y - 0.5))
+      x0 <- floor(fx); y0 <- floor(fy); x1 <- pmin(w - 1, x0 + 1); y1 <- pmin(h - 1, y0 + 1); tx <- fx - x0; ty <- fy - y0
+      v <- function(xx, yy) layer[cbind(yy + 1, xx + 1)]
+      a <- v(x0, y0); b <- v(x1, y0); c <- v(x0, y1); d <- v(x1, y1)
+      r <- (a * (1 - tx) + b * tx) * (1 - ty) + (c * (1 - tx) + d * tx) * ty
+      na <- is.na(r)
+      if (any(na)) r[na] <- v(pmin(w - 1, floor(x[na])), pmin(h - 1, floor(y[na])))
+      out[ok] <- r
+      out
+    }
+    m$value_at <- function(layer, lon, lat) {
+      "The values of a layer at the positions (vectors; bilinear, the nearest cell beside no data, NaN outside)."
+      sample(layer, m$map_x(lon), m$map_y(lat))
+    }
+    m$slope_at <- function(elevation, lon, lat) {
+      "The slopes of a layer of elevations (m) at the positions in degrees (NaN outside)."
+      x <- m$map_x(lon); y <- m$map_y(lat); w <- m$width; h <- m$height
+      ground <- abs(m$cell_width) * m$cos_lat(lat)
+      xl <- pmax(0, x - 1); xr <- pmin(w - 1e-9, x + 1); yu <- pmax(0, y - 1); yd <- pmin(h - 1e-9, y + 1)
+      dzdx <- (sample(elevation, xr, y) - sample(elevation, xl, y)) / ((xr - xl) * ground)
+      dzdy <- (sample(elevation, x, yd) - sample(elevation, x, yu)) / ((yd - yu) * ground)
+      r <- atan(sqrt(dzdx^2 + dzdy^2)) * 180 / pi
+      ifelse(x >= 0 & x < w & y >= 0 & y < h, r, NaN)
+    }
+    m$geo_transform <- function() c(m$origin_x, m$cell_width, 0, m$origin_y, 0, m$cell_height)
+    m$agent_counts <- function() {
+      "The number of the agents in each cell of the map (a matrix)."
+      n <- matrix(0, m$height, m$width)
+      x <- m$col_at(m$agents$lon, m$agents$lat); y <- m$row_at(m$agents$lon, m$agents$lat); k <- !is.na(x) & !is.na(y)
+      if (any(k)) { t <- table(factor((y[k] - 1) * m$width + x[k], levels = seq_len(m$width * m$height))); n[] <- t(matrix(as.numeric(t), m$width, m$height)) }
+      n
+    }
+    m$save_geotiff <- function(file, values) {
+      "Writes values on the map (a matrix) as a GeoTIFF in EPSG:3857 (only in Bio7)."
+      if (browser) return(invisible(m))
+      v <- matrix(as.numeric(values), m$height, m$width)
+      get(".bio7_call", envir = as.environment("bio7ffm"))("sim_geotiff", c(as.character(file), "values"), as.numeric(t(v)))
+      invisible(m)
+    }
+    m$.load <- function() {
+      m$.layers <- list()
+      if (browser) {
+        if (exists(".bio7sim_geo", envir = globalenv())) {
+          g <- get(".bio7sim_geo", envir = globalenv())
+          if (!is.null(g)) {
+            geometry(g)
+            for (k in names(g$layers)) m$.layers[[k]] <- matrix(as.numeric(g$layers[[k]]), m$height, m$width, byrow = TRUE)
+          }
+        }
+      } else m$load(m)
+    }
+    m$.prepare <- function() { m$agents <- empty(); m$.work <- m$.layers; m$.shown <- NULL }
     m$.state <- function() {
+      s <- agents_state()
+      if (!is.null(m$.shown)) {
+        # ramp: s$colors are the colors of the agents
+        s$shown <- as.numeric(t(m$.shown$values)); s$min <- m$.shown$min; s$max <- m$.shown$max; s$ramp <- as.character(m$.shown$colors)
+      }
+      if (!is.null(m$.background)) s$background <- m$.background
+      s
+    }
+    agents_state <- function() {
       a <- m$agents; n <- nrow(a)
       col <- function(name, default) if (!is.null(a[[name]])) a[[name]] else rep(default, n)
       chr <- function(name) { v <- col(name, ""); as.character(ifelse(is.na(v), "", v)) }
@@ -965,6 +1233,8 @@ local({
     actions <- lapply(m$.actions, function(a) list(name = a$name, label = a$label, group = a$group))
     spec <- list(name = m$.name, kind = m$.kind, language = "r", description = m$.description,
                  params = unname(params), actions = unname(actions))
+    # geospatial agents with an own m$load: the map image in Bio7
+    if (m$.kind == "GeoAgentModel") spec$load <- !identical(m$load, m$.default_load)
     if (is.null(source)) {
       # the file of source() (the frames of the calls)
       for (k in rev(seq_len(sys.nframe()))) {
@@ -1059,7 +1329,7 @@ local({
       for (n in cnames) r[[n]] <- get(n, envir = m)
       r$step <- m$t
       for (c in m$.charts) r[[c[[1]]]] <- c[[2]]
-      for (c in m$.more_charts) if (identical(c$k, "line")) r[[paste0(c$t, ": ", c$n)]] <- c$y
+      for (c in m$.more_charts) if (c$k %in% c("line", "stacked")) r[[paste0(c$t, ": ", c$n)]] <- c$y
       for (n in names(m$.records)) r[[n]] <- m$.records[[n]]
       r
     }
@@ -1091,7 +1361,7 @@ local({
   # The protocol of Bio7 and of the page: setup, step, action, set, load; returns the state
   assign(".bio7sim_do", function(op, arg = "") {
     m <- get(".bio7sim_model", envir = globalenv())
-    if (op == "load") { if (m$.kind == "GeoGridModel") m$.load(); return(list()) }
+    if (op == "load") { if (m$.kind %in% c("GeoGridModel", "GeoAgentModel")) m$.load(); return(list()) }
     if (op == "setup") {
       # the seed of the settings (the field Seed of Bio7 and of the page)
       sd <- suppressWarnings(as.integer(arg))

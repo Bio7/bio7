@@ -43,10 +43,13 @@ public class GeoScriptDialog extends Dialog {
 	private Button rButton, pyButton;
 	private List list;
 	private Label hint;
+	private Button updateButton;
 
 	/** The chosen source (R, else Python) and object */
 	boolean fromR;
 	String name;
+	/** Vectors: update the ROIs they came from (else add new ROIs) */
+	boolean update;
 
 	/**
 	 * @param raster rasters, else vectors
@@ -95,6 +98,15 @@ public class GeoScriptDialog extends Dialog {
 		GridData hd = new GridData(SWT.FILL, SWT.TOP, true, false, 3, 1);
 		hd.widthHint = 380;
 		hint.setLayoutData(hd);
+		if (!raster) {
+			updateButton = new Button(c, SWT.CHECK);
+			updateButton.setText("Update the ROIs they came from (remove the ROIs of deleted rows)");
+			updateButton.setToolTipText("The features with the column roi_id (the layers of \"Image and ROIs to R/Python\") replace the geometry, name and attributes of their ROIs;"
+					+ " a ROI whose row was deleted in R or Python is removed; features without roi_id (e.g., new layers) are added. Off: all features are added as new ROIs.");
+			/* Always ticked: the usual round trip (unticked for a new layer next to the original) */
+			updateButton.setSelection(true);
+			updateButton.setLayoutData(new GridData(SWT.FILL, SWT.TOP, true, false, 3, 1));
+		}
 		rButton.addListener(SWT.Selection, e -> fill());
 		pyButton.addListener(SWT.Selection, e -> fill());
 		refresh.addListener(SWT.Selection, e -> fill());
@@ -162,6 +174,9 @@ public class GeoScriptDialog extends Dialog {
 		fromR = rButton.getSelection();
 		name = list.getItem(list.getSelectionIndex());
 		PREFS.putBoolean("r", fromR);
+		if (updateButton != null) {
+			update = updateButton.getSelection();
+		}
 		super.okPressed();
 	}
 }

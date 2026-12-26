@@ -141,6 +141,68 @@ public abstract class GeoGridModel extends GridModel {
 		next = new int[width * height];
 	}
 
+	/*
+	 * A grid in Web Mercator (EPSG:3857, as the maps of the HTML page) on the area
+	 * in degrees: the columns, the rows from the aspect (the map of a
+	 * GeoAgentModel)
+	 */
+	void mercatorGrid(double south, double west, double north, double east, int columns) {
+		ensureGdal();
+		if (!(north > south) || !(east > west) || columns < 1) {
+			throw new IllegalArgumentException("A map needs south < north, west < east and at least one column");
+		}
+		double x0 = west * MERCATOR / 180, x1 = east * MERCATOR / 180, y0 = mercatorY(north), y1 = mercatorY(south);
+		int rows = Math.max(1, (int) Math.round(columns * (y0 - y1) / (x1 - x0)));
+		originX = x0;
+		originY = y0;
+		cellWidth = (x1 - x0) / columns;
+		cellHeight = -(y0 - y1) / rows;
+		try (SpatialReference m = SpatialReference.fromEpsg(3857)) {
+			crs = m.toWkt();
+		}
+		mode = "mercator";
+		width = columns;
+		height = rows;
+		this.south = south;
+		this.west = west;
+		this.north = north;
+		this.east = east;
+		cellSizeMeters = Math.abs(cellWidth) * Math.cos(Math.toRadians((south + north) / 2));
+		cells = new int[width * height];
+		next = new int[width * height];
+	}
+
+	/* The y of Web Mercator (meters) of a latitude */
+	static double mercatorY(double lat) {
+		return Math.log(Math.tan((90 + lat) * Math.PI / 360)) / (Math.PI / 180) * MERCATOR / 180;
+	}
+
+	/* The latitude of a y of Web Mercator (meters) */
+	static double mercatorLat(double y) {
+		return 180 / Math.PI * (2 * Math.atan(Math.exp(y / MERCATOR * Math.PI)) - Math.PI / 2);
+	}
+
+	/* The bounds of a raster in degrees (south, west, north, east; the corners in WGS84) */
+	double[] rasterBounds(String file) {
+		ensureGdal();
+		try (GdalDataset d = Gdal.open(resolve(file))) {
+			double[] gt = d.geoTransform();
+			double w = gt[1] * d.width(), h = gt[5] * d.height();
+			SpatialReference srs = d.spatialReference();
+			if (srs == null) {
+				throw new IllegalArgumentException("The raster " + file + " has no coordinate system");
+			}
+			try (SpatialReference wgs = SpatialReference.fromEpsg(4326); CoordinateTransform ct = srs.transformTo(wgs)) {
+				double[] xs = { gt[0], gt[0] + w, gt[0], gt[0] + w }, ys = { gt[3], gt[3], gt[3] + h, gt[3] + h };
+				ct.transform(xs, ys);
+				return new double[] { Math.min(Math.min(ys[0], ys[1]), Math.min(ys[2], ys[3])), Math.min(Math.min(xs[0], xs[1]), Math.min(xs[2], xs[3])),
+						Math.max(Math.max(ys[0], ys[1]), Math.max(ys[2], ys[3])), Math.max(Math.max(xs[0], xs[1]), Math.max(xs[2], xs[3])) };
+			} finally {
+				srs.close();
+			}
+		}
+	}
+
 	/** The first band of a raster on the cells (bilinear resampling, no data: NaN). */
 	protected double[] raster(String file) {
 		return raster(file, 1, "bilinear");
@@ -261,26 +323,57 @@ public abstract class GeoGridModel extends GridModel {
 	protected void background(String name, String file) {
 		checkGrid();
 		ensureGdal();
-		int bw = Math.max(1, width * 8), bh = Math.max(1, height * 8);
-		try (GdalDataset d = Gdal.open(resolve(file));
-				GdalDataset w = Gdal.warp(d, "", "-of", "MEM", "-t_srs", crs, "-te", num(Math.min(originX, originX + cellWidth * width)), num(Math.min(originY, originY + cellHeight * height)),
-						num(Math.max(originX, originX + cellWidth * width)), num(Math.max(originY, originY + cellHeight * height)), "-ts", String.valueOf(bw), String.valueOf(bh), "-r", "bilinear",
-						"-ot", "Byte")) {
-			int bands = Math.min(3, w.bandCount());
-			double[][] c = new double[3][];
-			for (int b = 0; b < 3; b++) {
-				c[b] = w.band(Math.min(bands, b + 1)).readDoubles();
-				if (cellHeight > 0) {
-					flipRows(c[b], bw, bh);
-				}
-			}
-			int[] rgb = new int[bw * bh];
-			for (int i = 0; i < rgb.length; i++) {
-				rgb[i] = ((int) c[0][i] & 255) << 16 | ((int) c[1][i] & 255) << 8 | ((int) c[2][i] & 255);
-			}
-			backgrounds.put(name, new GridDisplay.Background(rgb, bw, bh));
+		try (GdalDataset d = Gdal.open(resolve(file))) {
+			backgrounds.put(name, warpBackground(d, null));
 			sources.add(new File(file).getName());
 		}
+	}
+
+	/**
+	 * A web map under the grid in ImageJ (call it in load(); the tiles are loaded
+	 * from the internet once and cached): "topo" (OpenTopoMap), "osm"
+	 * (OpenStreetMap), "satellite" (Sentinel-2 cloudless of EOX) or a tile address
+	 * with {z}, {x} and {y} (256 pixels, Web Mercator, e.g.,
+	 * "https://tile.example.org/{z}/{x}/{y}.png"). The attribution of the map is
+	 * shown in the image. Use web maps by the terms of their providers.
+	 *
+	 * @param name   the name of the map (showBackground(name))
+	 * @param source "topo", "osm", "satellite" or a tile address
+	 */
+	protected void backgroundWeb(String name, String source) {
+		backgroundWeb(name, source, null);
+	}
+
+	/** A web map with the attribution of a tile address (see backgroundWeb(name, source)). */
+	protected void backgroundWeb(String name, String source, String attribution) {
+		checkGrid();
+		ensureGdal();
+		double[] e = extent();
+		backgrounds.put(name, MapBackgrounds.web(source, attribution, crs, e[0], e[1], e[2], e[3], Math.min(4096, width * 8), Math.min(4096, height * 8), cellHeight > 0));
+	}
+
+	/**
+	 * Values on the cells as a map under the grid in ImageJ (call it in load()),
+	 * e.g., a hillshade of the elevation: backgroundValues("Relief",
+	 * hillshade(elevation), 0, 1, "#000000", "#ffffff").
+	 *
+	 * @param values the values (index y * width + x; NaN: white)
+	 * @param colors the color map (at least two colors; else viridis)
+	 */
+	protected void backgroundValues(String name, double[] values, double min, double max, String... colors) {
+		checkGrid();
+		backgrounds.put(name, MapBackgrounds.values(values, width, height, min, max, colors));
+	}
+
+	/* The extent of the grid: min x, min y, max x, max y in its coordinate system */
+	private double[] extent() {
+		return new double[] { Math.min(originX, originX + cellWidth * width), Math.min(originY, originY + cellHeight * height), Math.max(originX, originX + cellWidth * width),
+				Math.max(originY, originY + cellHeight * height) };
+	}
+
+	private GridDisplay.Background warpBackground(GdalDataset d, String attribution) {
+		double[] e = extent();
+		return MapBackgrounds.warp(d, crs, e[0], e[1], e[2], e[3], Math.max(1, Math.min(4096, width * 8)), Math.max(1, Math.min(4096, height * 8)), cellHeight > 0, attribution);
 	}
 
 	/**
@@ -362,10 +455,14 @@ public abstract class GeoGridModel extends GridModel {
 		return onGlobe ? new String[] { GlobeDisplay.VIEW, "com.eco.bio7.imagej" } : new String[] { "com.eco.bio7.imagej" };
 	}
 
+	/* On the globe the options of WorldWind, else the Geo panel (the coordinates under the mouse, the map grid and scale bar, the Geo tools for the georeferenced image of the model) */
 	@Override
 	String[] optionsView() {
-		return onGlobe ? new String[] { GlobeDisplay.OPTIONS_VIEW, "Options WorldWind" } : null;
+		return onGlobe ? new String[] { GlobeDisplay.OPTIONS_VIEW, "Options WorldWind" } : new String[] { GEO_VIEW, "Geo" };
 	}
+
+	/* The Geo panel of Bio7 */
+	static final String GEO_VIEW = "com.eco.bio7.geo.GeoView";
 
 	/* ===================== The model ===================== */
 
@@ -578,6 +675,83 @@ public abstract class GeoGridModel extends GridModel {
 		}
 		GlobeDisplay.Drawing drawing = new GlobeDisplay.Drawing(shapes, getImageFiles(), (x, y) -> new double[] { cellLon(x), cellLat(y) }, cellSizeMeters);
 		globe.showGrid(width, height, argb, south, west, north, east, () -> displayOnGlobe(shownValues), drawing, outlineColor, outlineMeters);
+	}
+
+	/* The field functions: meters, no connected borders */
+	@Override
+	double fieldSpacing() {
+		return cellSizeMeters;
+	}
+
+	@Override
+	boolean fieldWrap() {
+		return false;
+	}
+
+	/* ===================== GeoTIFF ===================== */
+
+	/**
+	 * The geotransform of the grid (GDAL: the upper left corner, the cell size; a
+	 * cell is a pixel).
+	 */
+	public double[] geoTransform() {
+		return new double[] { originX, cellWidth, 0, originY, 0, cellHeight };
+	}
+
+	/**
+	 * Writes values on the cells (e.g., a layer or values of step(), index y *
+	 * width + x) as a GeoTIFF in the coordinate system of the grid (Float32, NaN:
+	 * no data), e.g., saveGeoTiff("results/fire_" + t + ".tif", burned). A
+	 * relative path is in the project of the model (the folders are created).
+	 * Only in Bio7 (the HTML page ignores it).
+	 */
+	public void saveGeoTiff(String file, double[] values) {
+		writeGeoTiff(file, values, false);
+	}
+
+	/** Writes the states of the cells as a GeoTIFF (Int32), see {@link #saveGeoTiff(String, double[])}. */
+	public void saveGeoTiff(String file) {
+		int[] c = cells;
+		double[] v = new double[c.length];
+		for (int i = 0; i < c.length; i++) {
+			v[i] = c[i];
+		}
+		writeGeoTiff(file, v, true);
+	}
+
+	/* The values as Float32 (NaN: no data) or the states as Int32 */
+	void writeGeoTiff(String file, double[] values, boolean states) {
+		if (width <= 0 || height <= 0) {
+			throw new IllegalStateException("saveGeoTiff: the model has no grid (grid(...) in load())");
+		}
+		if (values == null || values.length != width * height) {
+			throw new IllegalArgumentException("saveGeoTiff: " + width * height + " values are expected (width * height), not " + (values == null ? "null" : values.length));
+		}
+		ensureGdal();
+		File out = new File(resolveOutput(file));
+		File dir = out.getAbsoluteFile().getParentFile();
+		if (dir != null && !dir.isDirectory() && !dir.mkdirs()) {
+			throw new IllegalStateException("saveGeoTiff: the folder " + dir + " can't be created");
+		}
+		try (GdalDataset d = Gdal.create(out.getPath(), "GTiff", width, height, 1, states ? com.eco.bio7.gdal.GdalDataType.INT32 : com.eco.bio7.gdal.GdalDataType.FLOAT32,
+				"COMPRESS=DEFLATE")) {
+			d.setGeoTransform(geoTransform());
+			if (crs != null && !crs.isBlank()) {
+				d.setProjection(crs);
+			}
+			com.eco.bio7.gdal.GdalBand b = d.band(1);
+			if (states) {
+				int[] v = new int[values.length];
+				for (int i = 0; i < v.length; i++) {
+					v[i] = (int) values[i];
+				}
+				b.write(v);
+			} else {
+				b.setNoData(Double.NaN);
+				b.write(values);
+			}
+		}
+		refreshFolder(out);
 	}
 
 	/* ===================== The data of the HTML export ===================== */
