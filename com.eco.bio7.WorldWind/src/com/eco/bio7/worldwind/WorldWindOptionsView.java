@@ -2749,8 +2749,18 @@ public class WorldWindOptionsView extends ViewPart {
 		if (lookupString == null || lookupString.length() < 1)
 			return;
 
-		java.util.List<PointOfInterest> poi = parseSearchValues(lookupString);
-
+		java.util.List<PointOfInterest> poi;
+		try {
+			poi = parseSearchValues(lookupString);
+		} catch (RuntimeException e) {
+			/* E.g. no connection to the place search service */
+			poi = null;
+		}
+		if (poi == null || poi.isEmpty()) {
+			org.eclipse.jface.dialogs.MessageDialog.openInformation(text.getShell(), "Fly To", "Nothing found for \"" + lookupString.trim()
+					+ "\". Enter a place name (e.g. a town, \"Kiel, Germany\") or coordinates (latitude, longitude in decimal degrees, e.g. 54.39, 10.08, or degrees minutes seconds, e.g. 54 23 0 N, 10 5 0 E).");
+			return;
+		}
 		if (poi != null) {
 			if (poi.size() > 0) {
 				moveToLocation(poi.get(0));
@@ -2793,9 +2803,18 @@ public class WorldWindOptionsView extends ViewPart {
 																// in first
 																// field so use
 																// 2nd
+			PointOfInterest point = null;
 			if (matcher.find()) {
+				/* Coordinates, else a place with a number (e.g. a postal code or a street address) */
+				try {
+					point = parseCoordinates(searchValues);
+				} catch (RuntimeException e) {
+					point = null;
+				}
+			}
+			if (point != null) {
 				java.util.List<PointOfInterest> list = new ArrayList<PointOfInterest>();
-				list.add(parseCoordinates(searchValues));
+				list.add(point);
 				return list;
 			} else {
 				return queryService(searchValues[0].trim() + "+" + searchValues[1].trim());
@@ -2826,10 +2845,17 @@ public class WorldWindOptionsView extends ViewPart {
 		if (isDecimalDegrees(coords)) {
 			Double d1 = Double.parseDouble(coords[0].trim());
 			Double d2 = Double.parseDouble(coords[1].trim());
-
+			if (Math.abs(d1) > 90 || Math.abs(d2) > 180) {
+				throw new IllegalArgumentException("Latitude or longitude out of range");
+			}
 			return new BasicPointOfInterest(LatLon.fromDegrees(d1, d2));
 		} else // may be in DMS
 		{
+			/* Only numbers, degree, minute and second signs and N, S, E, W (else WorldWind logs an error) */
+			String dms = "[-+]?[0-9.\\s\u00b0'\"dDmMsS:]+[NSEWnsew]?";
+			if (!coords[0].trim().matches(dms) || !coords[1].trim().matches(dms)) {
+				throw new IllegalArgumentException("No coordinates");
+			}
 			Angle aLat = Angle.fromDMS(coords[0].trim());
 			Angle aLon = Angle.fromDMS(coords[1].trim());
 

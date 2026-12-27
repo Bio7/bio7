@@ -36,7 +36,8 @@ import ij.ImagePlus;
 /**
  * Saves the current image with its georeference with GDAL: GeoTIFF, Cloud
  * Optimized GeoTIFF, GeoPackage, PNG or JPEG with a world file, KMZ (Google
- * Earth), ERDAS Imagine, ENVI, ASCII Grid or NetCDF; the values (the bands of
+ * Earth), ERDAS Imagine, ENVI, ASCII Grid, NetCDF, JPEG 2000, JPEG XL, WebP,
+ * MBTiles, R raster, SAGA, PCIDSK or XYZ; the values (the bands of
  * the image) or the image as shown (RGB with the LUT, the display range and the
  * overlay).
  */
@@ -54,7 +55,27 @@ final class GeoSaveImage {
 		HFA("ERDAS Imagine (.img)", "HFA", "img", false, 2, "COMPRESSED=YES"), //
 		ENVI("ENVI (.dat with .hdr)", "ENVI", "dat", false, 2), //
 		AAIGRID("ESRI ASCII Grid (.asc, one band)", "AAIGrid", "asc", false, 2), //
-		NETCDF("NetCDF (.nc)", "netCDF", "nc", false, 2, "COMPRESS=DEFLATE");
+		NETCDF("NetCDF (.nc)", "netCDF", "nc", false, 2, "COMPRESS=DEFLATE"), //
+		JP2("JPEG 2000 (.jp2, lossless)", "JP2OpenJPEG", "jp2", true, 1, "REVERSIBLE=YES", "QUALITY=100"), //
+		JPEGXL("JPEG XL (.jxl, lossless)", "JPEGXL", "jxl", true, 2, "LOSSLESS=YES"), //
+		/* WebP: RGB(A) only (as shown) */
+		WEBP("WebP with world file (.webp, lossless, as shown)", "WEBP", "webp", true, 0, "LOSSLESS=YES", "WORLDFILE=YES"), //
+		/* Image tiles in Web Mercator (GDAL warps them) */
+		MBTILES("MBTiles (as shown, image tiles in Web Mercator)", "MBTiles", "mbtiles", true, 0, "TILE_FORMAT=PNG"), //
+		RRASTER("R raster (.grd with .gri, the raster and terra packages)", "RRASTER", "grd", false, 2), //
+		SAGA("SAGA GIS (.sdat, one band)", "SAGA", "sdat", false, 2), //
+		PCIDSK("PCI Geomatics (.pix)", "PCIDSK", "pix", false, 2), //
+		XYZ("XYZ table (.xyz, x y value, one band)", "XYZ", "xyz", false, 2);
+
+		/* Formats of one band of values */
+		boolean oneBand() {
+			return this == AAIGRID || this == SAGA || this == XYZ;
+		}
+
+		/* Formats of pictures in longitude/latitude or Web Mercator (they need the coordinate system, as shown) */
+		boolean tiles() {
+			return this == KMZ || this == MBTILES;
+		}
 
 		final String label, driver, extension;
 		final boolean picture;
@@ -104,8 +125,8 @@ final class GeoSaveImage {
 		Format f = formats.get(d.index(format));
 		boolean shown = d.index(content) == 1;
 		boolean current = slice >= 0 && d.index(slice) == 1;
-		if (f == Format.KMZ && (gt == null || wkt == null)) {
-			GeoAnalysis.info(shell, title, "A KMZ needs the coordinate system of the image (it is written in longitude/latitude).");
+		if (f.tiles() && (gt == null || wkt == null)) {
+			GeoAnalysis.info(shell, title, f.label + " needs the coordinate system of the image (the tiles are reprojected).");
 			return;
 		}
 		/* What the format can hold */
@@ -119,17 +140,17 @@ final class GeoSaveImage {
 			shown = true;
 			notes.add("as shown (" + f.driver + " can't hold " + bitDepth(imp) + " values)");
 		}
-		if (f == Format.KMZ && !shown) {
-			/* Google Earth shows pictures, not values (and the LUT of 8 bit images) */
+		if ((f.tiles() || f == Format.WEBP) && !shown) {
+			/* Google Earth and web maps show pictures, not values (and the LUT of 8 bit images); WebP holds RGB */
 			shown = true;
 			notes.add("as shown");
 		}
 		int bands = shown || imp.getBitDepth() == 24 ? 3 : 1;
-		if (f == Format.AAIGRID && bands > 1) {
-			GeoAnalysis.info(shell, title, "An ASCII Grid holds one band of values (not RGB).");
+		if (f.oneBand() && bands > 1) {
+			GeoAnalysis.info(shell, title, f.label + " holds one band of values (not RGB).");
 			return;
 		}
-		if (f == Format.AAIGRID || shown || f.picture && slices > 1) {
+		if (f.oneBand() || shown || f.picture && slices > 1) {
 			current |= slices > 1;
 		}
 		FileDialog fd = new FileDialog(shell, SWT.SAVE);
@@ -159,6 +180,11 @@ final class GeoSaveImage {
 	/* GTiff directly, the other formats through a dataset in memory (gdal_translate) */
 	private static void write(ImagePlus pixels, int slice, double[] gt, String wkt, Double nd, Path path, Format f) throws IOException {
 		Files.deleteIfExists(path);
+		if (f == Format.SAGA && gt != null && gt[2] == 0 && gt[4] == 0 && Math.abs(Math.abs(gt[1]) - Math.abs(gt[5])) <= 1e-9 * Math.abs(gt[1])) {
+			/* SAGA has square cells only (else it writes no georeference): rounding differences of the cell size removed */
+			gt = gt.clone();
+			gt[5] = Math.signum(gt[5]) * Math.abs(gt[1]);
+		}
 		if (f == Format.GTIFF) {
 			try (GdalDataset ds = GdalImageJ.write(pixels, slice, gt, wkt, nd, path.toString(), f.driver, f.options)) {
 				ds.flush();

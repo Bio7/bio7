@@ -116,6 +116,8 @@ final class HiDpiLayers implements RenderingListener {
 			controls.setScale(base * scale);
 		} else if (layer instanceof AbstractGraticuleLayer graticule) {
 			return scaleGraticule(graticule, scale);
+		} else if (layer instanceof CoordinatesLayer coordinates) {
+			coordinates.setScale(scale);
 		} else if (layer instanceof NaturalEarthPlaceNamesLayer names) {
 			names.setScale(scale);
 		} else if (layer instanceof NaturalEarthBoundariesLayer boundaries) {

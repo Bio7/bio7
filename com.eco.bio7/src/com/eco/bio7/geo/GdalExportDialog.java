@@ -50,6 +50,7 @@ final class GdalExportDialog extends Dialog {
 
 	/* The result */
 	GdalExport.Format chosenFormat;
+	private static final java.util.List<GdalExport.Format> FORMATS = GdalExport.Format.available();
 	boolean groupLayers, withOverlays, withImage;
 	Roi[] rois;
 
@@ -121,12 +122,19 @@ final class GdalExportDialog extends Dialog {
 
 		new Label(c, SWT.NONE).setText("Format:");
 		format = new Combo(c, SWT.READ_ONLY);
-		for (GdalExport.Format f : GdalExport.Format.values()) {
+		for (GdalExport.Format f : FORMATS) {
 			format.add(f.label);
 		}
-		format.select(Math.max(0, Math.min(GdalExport.Format.values().length - 1, PREFS.getInt("format", 0))));
+		/* The remembered format by name (the formats depend on the GDAL library) */
+		int remembered = FORMATS.indexOf(GdalExport.Format.GEOPACKAGE);
+		for (int i = 0; i < FORMATS.size(); i++) {
+			if (FORMATS.get(i).name().equals(PREFS.get("formatName", ""))) {
+				remembered = i;
+			}
+		}
+		format.select(Math.max(0, remembered));
 		format.setLayoutData(new GridData(SWT.FILL, SWT.CENTER, true, false));
-		format.setToolTipText("KML/KMZ: longitude/latitude with the colours of the ROIs; the raster layers are separate KMZ files (Google Earth)");
+		format.setToolTipText("KML/KMZ: longitude/latitude with the colours of the ROIs; the raster layers are separate KMZ files (Google Earth).\nThe raster layers of the other formats (except GeoPackage) are GeoTIFF files next to the vector files.");
 
 		groups = check(c, "A layer for each ROI group (else one for each kind: points, lines, polygons)", PREFS.getBoolean("groups", true));
 		overlays = check(c, "The image overlays of the ROIs as raster layers", PREFS.getBoolean("overlays", true));
@@ -147,12 +155,12 @@ final class GdalExportDialog extends Dialog {
 
 	@Override
 	protected void okPressed() {
-		chosenFormat = GdalExport.Format.values()[format.getSelectionIndex()];
+		chosenFormat = FORMATS.get(format.getSelectionIndex());
 		groupLayers = groups.getSelection();
 		withOverlays = overlays.getSelection() && overlays.isEnabled();
 		withImage = image.getSelection();
 		rois = onlySelected.getSelection() && selected != null ? selected : all;
-		PREFS.putInt("format", format.getSelectionIndex());
+		PREFS.put("formatName", chosenFormat.name());
 		PREFS.putBoolean("groups", groupLayers);
 		PREFS.putBoolean("overlays", overlays.getSelection());
 		PREFS.putBoolean("image", withImage);

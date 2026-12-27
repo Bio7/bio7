@@ -52,9 +52,23 @@ public final class GdalThumbnailReader {
 			".grd", ".bil", ".bip", ".bsq", ".ecw", ".sid", ".ntf", ".dt0", ".dt1", ".dt2", ".hgt", ".rst", ".sdat", ".grib", ".grb", ".grb2", ".kea",
 			".rsw", ".mbtiles", ".gpkg", ".xyz", ".ers", ".n1", ".mpr", ".mpl"));
 
-	/* Read by ImageJ (a TIFF only as GeoTIFF) or not rasters */
+	static {
+		/* The rasters of the open dialog of the GDAL view */
+		for (String[] group : GeoFormats.RASTER) {
+			for (int i = 1; i < group.length; i++) {
+				DEFAULT.add("." + group[i].toLowerCase(Locale.ROOT));
+			}
+		}
+	}
+
+	/* Read by ImageJ (a TIFF only as GeoTIFF, an image only with a world file) or not rasters */
 	private static final Set<String> EXCLUDED = new HashSet<String>(Arrays.asList(".jpg", ".jpeg", ".png", ".gif", ".bmp", ".tif", ".tiff", ".txt",
-			".xml", ".json", ".csv", ".zip", ".gz", ".pdf", ".html", ".htm", ".zarr", ".fits", ".fit", ".fts", ".dcm"));
+			".xml", ".json", ".csv", ".zip", ".gz", ".pdf", ".html", ".htm", ".zarr", ".fits", ".fit", ".fts", ".dcm", ".ovr", ".aux", ".webp", ".jxl",
+			".avif", ".heic", ".exr"));
+
+	/* Images which GDAL reads georeferenced if they have a world file (or an .aux.xml file) */
+	private static final Set<String> WORLD_FILE_IMAGES = new HashSet<String>(Arrays.asList(".jpg", ".jpeg", ".png", ".gif", ".bmp", ".webp", ".jxl",
+			".avif", ".heic", ".exr"));
 
 	private static volatile Set<String> extensions;
 
@@ -99,7 +113,29 @@ public final class GdalThumbnailReader {
 		if (ext.equals(".tif") || ext.equals(".tiff")) {
 			return isGeoTiff(file);
 		}
-		return extensions().contains(ext);
+		if (WORLD_FILE_IMAGES.contains(ext)) {
+			return hasWorldFile(file, ext);
+		}
+		return !EXCLUDED.contains(ext) && extensions().contains(ext);
+	}
+
+	/*
+	 * A world file of the image (e.g. name.jgw, name.jpgw, name.wld, name.pgw) or
+	 * an .aux.xml file (GDAL's georeference)
+	 */
+	private static boolean hasWorldFile(File file, String ext) {
+		String name = file.getName();
+		String base = name.substring(0, name.length() - ext.length());
+		File dir = file.getParentFile();
+		String e = ext.substring(1);
+		String short3 = e.length() >= 3 ? "" + e.charAt(0) + e.charAt(e.length() - 1) + "w" : e + "w";
+		for (String suffix : new String[] { short3, e + "w", "wld" }) {
+			/* The extension of the world file in lower or upper case */
+			if (new File(dir, base + "." + suffix).isFile() || new File(dir, base + "." + suffix.toUpperCase(Locale.ROOT)).isFile()) {
+				return true;
+			}
+		}
+		return new File(dir, name + ".aux.xml").isFile();
 	}
 
 	/* The extensions of the raster drivers of GDAL (if it is loaded) */
@@ -131,10 +167,36 @@ public final class GdalThumbnailReader {
 
 	public ImagePlus thumbnail(File file, int size) {
 		if (!Gdal.isLoaded()) {
-			/* No dialogs in the loader threads: GDAL is loaded when a file is opened with it */
-			throw new IllegalStateException("GDAL is not loaded");
+			loadQuietly();
 		}
+		/* Reduced while reading (from the overviews of the file if it has some): also for large rasters */
 		return GdalImageJ.preview(file.toPath(), size);
+	}
+
+	/* The result of loading GDAL in a loader thread: null (not tried yet), "" loaded, or the reason */
+	private static String loadError;
+
+	/*
+	 * Loads GDAL in a loader thread of the viewer (no dialogs) if it is enabled in the
+	 * preferences; tried once
+	 */
+	private static synchronized void loadQuietly() {
+		if (Gdal.isLoaded()) {
+			return;
+		}
+		if (loadError == null) {
+			if (!GdalPreferences.isEnabled()) {
+				throw new IllegalStateException("GDAL is not enabled (GDAL preferences)");
+			}
+			List<java.nio.file.Path> libs = GdalActivation.libraries();
+			String error = libs.isEmpty() ? "no GDAL library found (GDAL preferences)" : GdalActivation.loadFirstWorking(libs);
+			loadError = error == null ? "" : error;
+			/* The drivers of GDAL are used for the extensions now */
+			extensions = null;
+		}
+		if (!Gdal.isLoaded()) {
+			throw new IllegalStateException("GDAL is not loaded: " + loadError);
+		}
 	}
 
 	/**
@@ -191,9 +253,15 @@ public final class GdalThumbnailReader {
 		if (!GdalActivation.ensureLoaded(shell)) {
 			return;
 		}
+		/* A raster larger than the memory limit: the dialog of a level and the pyramid view */
+		if (GeoLargeRaster.isLarge(file.toPath())) {
+			GeoLargeRaster.open(shell != null ? shell : Display.getDefault().getActiveShell(), file.toPath());
+			return;
+		}
 		GdalHandler.run("Open " + file.getName(), shell, () -> {
 			ImagePlus imp = GdalImageJ.open(file.toPath());
 			Display.getDefault().syncExec(imp::show);
+			GeoView.showFor(imp);
 		});
 	}
 }

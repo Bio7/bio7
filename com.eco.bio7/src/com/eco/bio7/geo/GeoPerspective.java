@@ -38,7 +38,7 @@ public class GeoPerspective implements IPerspectiveFactory {
 	@Override
 	public void createInitialLayout(IPageLayout layout) {
 		String editorArea = layout.getEditorArea();
-		/* The images are views: no editors */
+		/* The images are views: the editor area only when an editor is opened (above the maps) */
 		layout.setEditorAreaVisible(false);
 
 		IFolderLayout left = layout.createFolder("geoLeft", IPageLayout.LEFT, 0.25f, editorArea);
@@ -48,12 +48,16 @@ public class GeoPerspective implements IPerspectiveFactory {
 		IFolderLayout bottomLeft = layout.createFolder("geoBottomLeft", IPageLayout.BOTTOM, 0.72f, "geoLeft");
 		bottomLeft.addView(CONSOLE);
 
-		IFolderLayout right = layout.createFolder("geoRight", IPageLayout.RIGHT, 0.70f, editorArea);
+		/* As wide as the left side: a quarter of the window is a third of the rest (2/3 stays in the middle) */
+		IFolderLayout right = layout.createFolder("geoRight", IPageLayout.RIGHT, 0.6667f, editorArea);
 		right.addView(GeoView.ID);
 		right.addView(GeoreferenceView.ID);
 
-		/* The maps: ImageJ and the globe (WorldWind) */
-		IFolderLayout center = layout.createFolder("geoCenter", IPageLayout.TOP, 0.90f, editorArea);
+		/*
+		 * The maps: ImageJ and the globe (WorldWind) below the editor area (hidden:
+		 * the maps fill the middle; an opened editor gets the upper 40 %)
+		 */
+		IFolderLayout center = layout.createFolder("geoCenter", IPageLayout.BOTTOM, 0.40f, editorArea);
 		center.addView(IMAGEJ);
 		center.addPlaceholder(WORLDWIND);
 		/* The tables (e.g., the attributes of the ROIs) below the map, the toolbar between them (always visible) */

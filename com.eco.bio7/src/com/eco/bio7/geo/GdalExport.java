@@ -22,6 +22,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.HashSet;
 import java.util.Set;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
@@ -65,14 +66,53 @@ public final class GdalExport {
 	public enum Format {
 		GEOPACKAGE("GeoPackage (*.gpkg, all layers in one file)", "GPKG", ".gpkg"), SHAPEFILE("Shapefiles (a folder, a file for each layer)", "ESRI Shapefile", ""),
 		GEOJSON("GeoJSON (a file for each layer)", "GeoJSON", ".geojson"),
-		KML("KML/KMZ for Google Earth and Google My Maps (all layers in one file)", "LIBKML", ".kmz");
+		KML("KML/KMZ for Google Earth and Google My Maps (all layers in one file)", "LIBKML", ".kmz"),
+		/* The other formats: all layers in one file (oneFile) or a file for each layer */
+		FLATGEOBUF("FlatGeobuf (*.fgb, a file for each layer)", "FlatGeobuf", ".fgb"), //
+		GEOPARQUET("GeoParquet (*.parquet, a file for each layer)", "Parquet", ".parquet"), //
+		GML("GML (*.gml, all layers in one file)", "GML", ".gml", true, null, null), //
+		SPATIALITE("SpatiaLite (*.sqlite, all layers in one file)", "SQLite", ".sqlite", true, new String[] { "SPATIALITE=YES" }, null), //
+		MAPINFO("MapInfo TAB (*.tab, a file for each layer)", "MapInfo File", ".tab"), //
+		DXF("DXF for CAD (*.dxf, a file for each layer, without attributes)", "DXF", ".dxf"), //
+		CSV("CSV with the geometries as WKT (*.csv, a file for each layer)", "CSV", ".csv", false, null, new String[] { "GEOMETRY=AS_WKT" });
 
 		public final String label, driver, extension;
+		final boolean oneFile;
+		final String[] datasetOptions, layerOptions;
 
 		Format(String label, String driver, String extension) {
+			this(label, driver, extension, false, null, null);
+		}
+
+		Format(String label, String driver, String extension, boolean oneFile, String[] datasetOptions, String[] layerOptions) {
 			this.label = label;
 			this.driver = driver;
 			this.extension = extension;
+			this.oneFile = oneFile;
+			this.datasetOptions = datasetOptions == null ? new String[0] : datasetOptions;
+			this.layerOptions = layerOptions == null ? new String[0] : layerOptions;
+		}
+
+		/** The formats the GDAL library can write. */
+		public static List<Format> available() {
+			Set<String> names = new HashSet<String>();
+			try {
+				for (com.eco.bio7.gdal.GdalDriver d : Gdal.drivers()) {
+					if (d.vector() && d.create()) {
+						names.add(d.shortName());
+					}
+				}
+			} catch (RuntimeException | LinkageError e) {
+				return List.of(GEOPACKAGE, SHAPEFILE, GEOJSON, KML);
+			}
+			List<Format> l = new ArrayList<Format>();
+			for (Format f : values()) {
+				/* KML: LIBKML or the KML driver */
+				if (names.contains(f.driver) || f == KML && names.contains("KML")) {
+					l.add(f);
+				}
+			}
+			return l;
 		}
 	}
 
@@ -236,6 +276,35 @@ public final class GdalExport {
 							written.put(e.getKey(), writeLayer(ds, e.getKey(), e.getValue(), srs, false, 0, ids));
 						}
 						files.add(file);
+					}
+					rasterFiles(imp, gt, wkt, images, withImage, dir, base + "_", files, rasters, warnings);
+				}
+				case GML, SPATIALITE -> {
+					Path file = withExtension(target, format.extension);
+					Files.deleteIfExists(file);
+					if (!layers.isEmpty()) {
+						try (GdalDataset ds = Gdal.createVector(file.toString(), format.driver, format.datasetOptions)) {
+							for (Map.Entry<String, List<Item>> e : layers.entrySet()) {
+								written.put(e.getKey(), writeLayer(ds, e.getKey(), e.getValue(), srs, false, 0, ids, format.layerOptions));
+							}
+						}
+						files.add(file);
+					}
+					rasterFiles(imp, gt, wkt, images, withImage, file.toAbsolutePath().getParent(), baseName(file) + "_", files, rasters, warnings);
+				}
+				case FLATGEOBUF, GEOPARQUET, MAPINFO, DXF, CSV -> {
+					String base = baseName(target);
+					Path dir = target.toAbsolutePath().getParent();
+					for (Map.Entry<String, List<Item>> e : layers.entrySet()) {
+						Path file = dir.resolve(layers.size() == 1 ? base + format.extension : base + "_" + e.getKey() + format.extension);
+						deleteWithSidecars(file);
+						try (GdalDataset ds = Gdal.createVector(file.toString(), format.driver, format.datasetOptions)) {
+							written.put(e.getKey(), writeLayer(ds, e.getKey(), e.getValue(), srs, false, format == Format.MAPINFO ? 31 : format == Format.DXF ? -1 : 0, ids, format.layerOptions));
+						}
+						files.add(file);
+					}
+					if (format == Format.DXF && !layers.isEmpty()) {
+						warnings.add("DXF has no attributes: only the geometries are written");
 					}
 					rasterFiles(imp, gt, wkt, images, withImage, dir, base + "_", files, rasters, warnings);
 				}
@@ -425,15 +494,32 @@ public final class GdalExport {
 	static final String ROI_ID = "roi_id";
 	private static final List<String> FIXED = List.of("name", "group", "group_name", "type", "c", "z", "t", "stroke", "fill", "text", ROI_ID);
 
+	/* True for the fields written from the ROI itself */
+	static boolean isFixed(String field) {
+		return field != null && FIXED.contains(field.toLowerCase(Locale.ROOT));
+	}
+
 	/*
 	 * styles: the colours of the ROIs as OGR style strings (KML); maxName: the
 	 * length of the field names (Shapefiles: 10), 0 without limit; ids: the field
 	 * of the ids of the ROIs
 	 */
 	private static int writeLayer(GdalDataset ds, String name, List<Item> items, SpatialReference srs, boolean styles, int maxName, boolean ids) {
+		return writeLayer(ds, name, items, srs, styles, maxName, ids, new String[0]);
+	}
+
+	/* options: the layer creation options of the driver; maxName < 0: only the geometries (DXF) */
+	private static int writeLayer(GdalDataset ds, String name, List<Item> items, SpatialReference srs, boolean styles, int maxName, boolean ids, String[] options) {
 		String kind = items.get(0).kind;
 		GeometryType type = kind.equals(POINTS) ? GeometryType.MULTIPOINT : kind.equals(LINES) ? GeometryType.MULTILINESTRING : GeometryType.MULTIPOLYGON;
-		VectorLayer layer = ds.createLayer(name, srs, type);
+		VectorLayer layer = ds.createLayer(name, srs, type, options);
+		if (maxName < 0) {
+			for (Item i : items) {
+				layer.addFeature(new LinkedHashMap<String, Object>(), i.wkt, styles ? style(i.roi, i.kind) : null);
+			}
+			layer.sync();
+			return items.size();
+		}
 		layer.createField("name", FieldType.STRING);
 		layer.createField("group", FieldType.INTEGER);
 		layer.createField("group_name", FieldType.STRING);
@@ -454,6 +540,16 @@ public final class GdalExport {
 		for (String f : FIXED) {
 			used.add(f.toLowerCase(Locale.ROOT));
 		}
+		/* The declared fields of a vector layer (see GeoVectorLayer): written with their types, also when empty */
+		Map<String, FieldType> declared = new LinkedHashMap<String, FieldType>();
+		for (Item i : items) {
+			for (Map.Entry<String, String> d : GeoVectorLayer.types(i.roi).entrySet()) {
+				declared.putIfAbsent(d.getKey(), GeoVectorLayer.fieldType(d.getValue()));
+				if (!fields.containsKey(d.getKey())) {
+					fields.put(d.getKey(), fieldName(d.getKey(), used, maxName));
+				}
+			}
+		}
 		for (Item i : items) {
 			Map<String, String> p = attributes(i.roi);
 			props.add(p);
@@ -469,7 +565,20 @@ public final class GdalExport {
 			for (Map<String, String> p : props) {
 				values.add(p.get(f.getKey()));
 			}
-			types.put(f.getKey(), fieldType(values));
+			FieldType declaredType = declared.get(f.getKey());
+			if (declaredType != null) {
+				/* The values must fit the declared type */
+				for (int k = 0; k < values.size(); k++) {
+					String v = values.get(k);
+					if (v != null && !v.isBlank() && declaredType != FieldType.STRING && fieldType(List.of(v)) == FieldType.STRING) {
+						throw new GdalException("The value \"" + v + "\" of the field " + f.getKey() + " (ROI " + items.get(k).roi.getName() + ") is not a number");
+					}
+					if (v != null && !v.isBlank() && declaredType == FieldType.INTEGER64 && fieldType(List.of(v)) != FieldType.INTEGER64) {
+						throw new GdalException("The value \"" + v + "\" of the field " + f.getKey() + " (ROI " + items.get(k).roi.getName() + ") is not an integer");
+					}
+				}
+			}
+			types.put(f.getKey(), declaredType != null ? declaredType : fieldType(values));
 			layer.createField(f.getValue(), types.get(f.getKey()));
 		}
 		int n = 0;
@@ -1090,6 +1199,16 @@ public final class GdalExport {
 			n = name + "_" + i;
 		}
 		return n;
+	}
+
+	/* A file and the files of its format next to it (MapInfo: .dat, .map, .id, .ind; CSV: .csvt, .prj) */
+	private static void deleteWithSidecars(Path file) throws IOException {
+		Files.deleteIfExists(file);
+		String base = baseName(file), name = file.getFileName().toString().toLowerCase(Locale.ROOT);
+		String[] sidecars = name.endsWith(".tab") ? new String[] { ".dat", ".map", ".id", ".ind" } : name.endsWith(".csv") ? new String[] { ".csvt", ".prj" } : new String[0];
+		for (String ext : sidecars) {
+			Files.deleteIfExists(file.resolveSibling(base + ext));
+		}
 	}
 
 	private static Path withExtension(Path p, String ext) {

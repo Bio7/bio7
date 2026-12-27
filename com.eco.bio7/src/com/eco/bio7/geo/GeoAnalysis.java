@@ -84,7 +84,22 @@ public final class GeoAnalysis {
 			info(shell, "Profile", "Please draw a line on the image (straight, segmented or freehand line).");
 			return;
 		}
-		List<double[]> s = samples(vertices(roi), 1.0);
+		/* An image of a lower resolution (a level of a large raster): sampled along the line at the full resolution of the raster */
+		GeoFullRes fr = GeoFullRes.of(imp);
+		List<double[]> s, s0 = null;
+		if (fr != null) {
+			double[][] v = vertices(roi), v0 = new double[v.length][];
+			for (int i = 0; i < v.length; i++) {
+				v0[i] = fr.toLevel0(v[i][0], v[i][1]);
+			}
+			s0 = samples(v0, 1.0);
+			s = new ArrayList<>();
+			for (double[] q : s0) {
+				s.add(fr.toImage(q[0], q[1]));
+			}
+		} else {
+			s = samples(vertices(roi), 1.0);
+		}
 		List<ImageProcessor> ips = channels(imp);
 		List<String> names = channelNames(imp);
 		int n = s.size();
@@ -117,12 +132,16 @@ public final class GeoAnalysis {
 				rt.addValue("Lat", ll[1]);
 			}
 			for (int c = 0; c < ips.size(); c++) {
-				values[c][i] = interpolate(ips.get(c), p[0], p[1]);
+				values[c][i] = fr != null ? fr.value(fr.band(c), s0.get(i)[0], s0.get(i)[1], true) : interpolate(ips.get(c), p[0], p[1]);
 				rt.addValue(names.get(c), values[c][i]);
 			}
 		}
+		if (fr != null) {
+			fr.close();
+		}
+		String full = fr != null ? " (full resolution)" : "";
 		rt.setPrecision(ll(g) ? 7 : 3);
-		Plot plot = new Plot("Profile of " + imp.getTitle(), "Distance (" + unit + ")", ips.size() == 1 ? names.get(0) : "Value");
+		Plot plot = new Plot("Profile of " + imp.getTitle() + full, "Distance (" + unit + ")", ips.size() == 1 ? names.get(0) : "Value");
 		StringBuilder legend = new StringBuilder();
 		for (int c = 0; c < ips.size(); c++) {
 			plot.setColor(COLORS[c % COLORS.length]);
@@ -135,7 +154,7 @@ public final class GeoAnalysis {
 		}
 		plot.setLimitsToFit(false);
 		plot.show();
-		rt.show("Profile of " + imp.getTitle());
+		GeoTable.show(rt, "Profile of " + imp.getTitle() + full);
 		/* The ascent and descent of the first channel (e.g., an elevation model) */
 		double up = 0, down = 0, min = Double.POSITIVE_INFINITY, max = Double.NEGATIVE_INFINITY;
 		for (int i = 0; i < n; i++) {
@@ -151,7 +170,7 @@ public final class GeoAnalysis {
 				down += Math.max(0, -dv);
 			}
 		}
-		System.out.println(String.format(Locale.ROOT, "Profile of %s: length %.3f %s, %d samples, %s %.4g to %.4g, ascent %.4g, descent %.4g", imp.getTitle(), dist[n - 1], unit,
+		System.out.println(String.format(Locale.ROOT, "Profile of %s" + full + ": length %.3f %s, %d samples, %s %.4g to %.4g, ascent %.4g, descent %.4g", imp.getTitle(), dist[n - 1], unit,
 				n, names.get(0), min, max, up, down));
 	}
 
@@ -235,6 +254,10 @@ public final class GeoAnalysis {
 				"The percent and the area of each class in each zone: the share of the pixels (weighted by their area for longitude/latitude) times the area of the zone");
 		int zero = d.check("0 is no class (background or no data)", true, null);
 		int longTable = d.check("Table of the classes per zone (a row for each zone and class, e.g. for R)", false, null);
+		GeoFullRes full = GeoFullRes.of(imp);
+		int fullRes = full == null ? -1
+				: d.check("Full resolution of the raster (read from the file: " + full.pyramid.width + " x " + full.pyramid.height + ")", true,
+						"The image holds a lower resolution (a level of a large raster): the statistics of the pixels of the full resolution, read from the file in strips");
 		d.onChange(x -> {
 			boolean c = classes && Boolean.parseBoolean(x.live(cover));
 			x.enable(cover, classes);
@@ -245,6 +268,22 @@ public final class GeoAnalysis {
 			return;
 		}
 		boolean withCover = classes && d.bool(cover), zeroNone = d.bool(zero), withLong = withCover && d.bool(longTable);
+		GeoFullRes fr = fullRes >= 0 && d.bool(fullRes) ? full : null;
+		if (fr == null) {
+			zonal(shell, imp, zones, withCover, zeroNone, withLong, null);
+		} else {
+			GdalHandler.run("Zonal Statistics of " + imp.getTitle() + " (full resolution)", shell, () -> {
+				try {
+					zonal(shell, imp, zones, withCover, zeroNone, withLong, fr);
+				} finally {
+					fr.close();
+				}
+			});
+		}
+	}
+
+	/* The statistics of the zones (fr: at the full resolution of the raster, else of the image) */
+	private static void zonal(Shell shell, ImagePlus imp, List<Roi> zones, boolean withCover, boolean zeroNone, boolean withLong, GeoFullRes fr) {
 		GeoReference g = GeoReference.of(imp);
 		List<ImageProcessor> ips = channels(imp);
 		List<String> names = channelNames(imp);
@@ -269,10 +308,30 @@ public final class GeoAnalysis {
 			}
 			zoneAreas.add(m.area());
 			for (int c = 0; c < ips.size(); c++) {
+				String p = ips.size() > 1 ? names.get(c) + " " : "";
+				if (fr != null) {
+					/* The full resolution read from the file */
+					GeoFullRes.Stats st = fr.zone(fr.band(c), roi, withCover && c == 0 && notClasses == null, zeroNone, g.geographic);
+					rt.addValue(p + "Count", st.count());
+					rt.addValue(p + "Mean", st.mean());
+					rt.addValue(p + "SD", st.sd());
+					rt.addValue(p + "Min", st.min());
+					rt.addValue(p + "Max", st.max());
+					rt.addValue(p + "Median", st.median());
+					rt.addValue(p + "Sum", st.sum());
+					if (withCover && c == 0 && notClasses == null) {
+						if (st.noClasses() != null) {
+							notClasses = st.noClasses();
+						} else {
+							covers.add(st.classes());
+							allClasses.addAll(st.classes().keySet());
+						}
+					}
+					continue;
+				}
 				ImageProcessor ip = ips.get(c);
 				ip.setRoi(roi);
 				ImageStatistics st = ImageStatistics.getStatistics(ip, Measurements.MEAN | Measurements.STD_DEV | Measurements.MIN_MAX | Measurements.MEDIAN, null);
-				String p = ips.size() > 1 ? names.get(c) + " " : "";
 				rt.addValue(p + "Count", st.pixelCount);
 				rt.addValue(p + "Mean", st.mean);
 				rt.addValue(p + "SD", st.stdDev);
@@ -332,9 +391,13 @@ public final class GeoAnalysis {
 				}
 			}
 		}
-		rt.show("Zonal Statistics of " + imp.getTitle());
+		String full = fr != null ? " (full resolution)" : "";
+		GeoTable.show(rt, "Zonal Statistics of " + imp.getTitle() + full);
 		if (lt != null) {
-			lt.show("Class areas of " + imp.getTitle());
+			GeoTable.show(lt, "Class areas of " + imp.getTitle() + full);
+		}
+		if (fr != null) {
+			System.out.println("Zonal statistics of " + imp.getTitle() + ": " + zones.size() + " zones at the " + fr.describe());
 		}
 	}
 
@@ -658,7 +721,8 @@ public final class GeoAnalysis {
 
 	/* ---------------------------------------------------------------- 5 raster to vector */
 
-	private static final String[] PIXELS = { "Thresholded pixels (Image > Adjust > Threshold)", "Pixels not 0 (a mask)", "Each value (classes)" };
+	private static final String[] PIXELS = { "Thresholded pixels (Image > Adjust > Threshold)", "Pixels not 0 (a mask)", "Each value (classes)",
+			"Color threshold (RGB, Image > Adjust > Color Threshold)" };
 
 	/**
 	 * Polygons of the pixels (thresholded, a mask or each value of a classified
@@ -673,17 +737,46 @@ public final class GeoAnalysis {
 		}
 		ImageProcessor ip = imp.getProcessor();
 		boolean thresholded = ip.getMinThreshold() != ImageProcessor.NO_THRESHOLD;
+		/* The mask of the color threshold (an RGB image; kept as property "Mask" of the image, also after the dialog is closed) */
+		ByteProcessor colorMask = imp.getBitDepth() == 24 && imp.getProperty("Mask") instanceof ByteProcessor cm && cm.getWidth() == ip.getWidth() && cm.getHeight() == ip.getHeight()
+				? cm
+				: null;
+		boolean colorOpen = colorMask != null && WindowManager.getWindow("Threshold Color") != null;
 		GeoOptionsDialog d = new GeoOptionsDialog(shell, "Raster to Vector",
-				"Polygons of the pixels of " + imp.getTitle() + " (the current channel) as ROIs: the value of a class is the name of its polygons.", "Create");
-		int pixels = d.choice("Pixels:", PIXELS, thresholded ? 0 : 1, null);
+				"Polygons of the pixels of " + imp.getTitle() + " (the current channel) as a vector layer (ROIs of a group, the value of a class as field \"class\").", "Create");
+		int pixels = d.choice("Pixels:", PIXELS, colorOpen ? 3 : thresholded ? 0 : 1, "The color threshold: the pixels selected by the dialog Color Threshold (also in the mode Original)");
+		if (colorOpen) {
+			d.fix(pixels);
+		}
 		int zero = d.check("Exclude 0 (background or no data)", true, "For each value (classes): no polygons of the value 0");
 		int separate = d.check("Separate polygons (each connected area with its holes)", true, null);
 		int minSize = d.text("Minimal size (pixels):", "1", "Smaller polygons are left out (separate polygons only)");
+		/* A vector layer (a ROI group with a free name, the fields declared), like a digitized layer */
+		RoiManager current = RoiManager.getInstance2();
+		Set<String> groupNames = new HashSet<>();
+		if (current != null) {
+			for (Roi r : current.getRoisAsArray()) {
+				if (r.getGroup() > 0 && Roi.getGroupName(r.getGroup()) != null) {
+					groupNames.add(Roi.getGroupName(r.getGroup()));
+				}
+			}
+		}
+		String layerBase = base(imp) + "_polygons";
+		String freeName = layerBase;
+		for (int k = 2; groupNames.contains(freeName); k++) {
+			freeName = layerBase + "_" + k;
+		}
+		int layerName = d.text("Name of the vector layer:", freeName, "The ROI group and the layer name in a GeoPackage (a free name; continue it with \"Vector Layer\")");
+		d.fix(layerName);
+		int measureGeom = d.check("Measure the polygons (area and perimeter)", true,
+				"Fields area_m2 and perimeter_m (geodesic for longitude/latitude, else area and perimeter in the units of the coordinate system)");
+		int table = d.check("Show the attributes in the table", true, "A sheet of the ROIs of the image (edits are written to the ROIs)");
 		int export = d.check("Export the polygons as vector layers afterwards", false, null);
 		d.onChange(x -> {
 			x.enable(minSize, Boolean.parseBoolean(x.live(separate)));
 			x.enable(zero, PIXELS[2].equals(x.live(pixels)));
-			x.setStatus(PIXELS[0].equals(x.live(pixels)) && !thresholded ? "The image is not thresholded." : null);
+			x.setStatus(PIXELS[0].equals(x.live(pixels)) && !thresholded ? "The image is not thresholded."
+					: PIXELS[3].equals(x.live(pixels)) && colorMask == null ? "The image has no color threshold (an RGB image with Image > Adjust > Color Threshold)." : null);
 		});
 		if (d.open() != Window.OK) {
 			return false;
@@ -691,6 +784,10 @@ public final class GeoAnalysis {
 		int mode = d.index(pixels);
 		if (mode == 0 && !thresholded) {
 			info(shell, "Raster to Vector", "Please threshold the image first (Image > Adjust > Threshold).");
+			return false;
+		}
+		if (mode == 3 && colorMask == null) {
+			info(shell, "Raster to Vector", "Please threshold the RGB image with Image > Adjust > Color Threshold first.");
 			return false;
 		}
 		/* The masks: a label and the pixels */
@@ -718,6 +815,9 @@ public final class GeoAnalysis {
 				}
 				masks.put(number(v), new ByteProcessor(w, h, m));
 			}
+		} else if (mode == 3) {
+			/* A copy: the dialog changes its mask */
+			masks.put(null, (ByteProcessor) colorMask.duplicate());
 		} else {
 			double lo = ip.getMinThreshold(), hi = ip.getMaxThreshold();
 			byte[] m = new byte[n];
@@ -743,7 +843,10 @@ public final class GeoAnalysis {
 			List<Roi> parts = split ? parts(r, min, small) : List.of(r);
 			int k = 0;
 			for (Roi p : parts) {
-				p.setName(e.getKey() != null ? e.getKey() : split ? "polygon " + (++k) : "polygons");
+				/* The class value as a field */
+				if (e.getKey() != null) {
+					p.setProperty("class", e.getKey());
+				}
 				rois.add(p);
 			}
 		}
@@ -756,9 +859,40 @@ public final class GeoAnalysis {
 				return false;
 			}
 		}
-		addRois(imp, rois, mode == 2 ? "Classes" : "Polygons", Color.CYAN);
+		String layer = d.get(layerName).trim();
+		if (!layer.matches("[A-Za-z0-9_][A-Za-z0-9_ .-]*")) {
+			info(shell, "Raster to Vector", "The name of the layer \"" + layer + "\" is not valid: letters, digits, _ . - and spaces");
+			return false;
+		}
+		if (groupNames.contains(layer)) {
+			info(shell, "Raster to Vector", "A layer " + layer + " exists in the ROI Manager: choose another name");
+			return false;
+		}
+		Map<String, String> types = new LinkedHashMap<>();
+		if (mode == 2) {
+			types.put("class", "real");
+		}
+		boolean measured = d.bool(measureGeom);
+		if (measured) {
+			GeoAttributes.measureGeometry(rois, imp);
+			for (Roi r : rois) {
+				for (String k : GeoAttributes.measurements(r)) {
+					types.putIfAbsent(k, "real");
+				}
+			}
+		}
+		int k = 0;
+		for (Roi r : rois) {
+			r.setName(layer + " " + (++k));
+			GeoVectorLayer.declare(r, layer, types);
+			GeoAttributes.id(r);
+		}
+		addRois(imp, rois, layer, Color.CYAN);
+		if (d.bool(table)) {
+			GeoAttributes.showAll(imp);
+		}
 		System.out.println("Raster to vector " + imp.getTitle() + ": " + rois.size() + " polygons" + (small[0] > 0 ? " (" + small[0] + " smaller than " + number(min) + " pixels left out)" : "")
-				+ ", ROI group \"" + (mode == 2 ? "Classes" : "Polygons") + "\"");
+				+ ", vector layer \"" + layer + "\"" + (measured ? " (measured)" : ""));
 		return d.bool(export);
 	}
 
@@ -880,7 +1014,7 @@ public final class GeoAnalysis {
 				rt.setDecimalPlaces(ci, 7);
 			}
 		}
-		rt.show("Geo Measurements of " + imp.getTitle());
+		GeoTable.show(rt, "Geo Measurements of " + imp.getTitle());
 	}
 
 	/* ---------------------------------------------------------------- 7 vector to raster */
@@ -1225,6 +1359,11 @@ public final class GeoAnalysis {
 	}
 
 	static void info(Shell shell, String title, String text) {
+		if (org.eclipse.swt.widgets.Display.getCurrent() == null) {
+			/* From a job */
+			org.eclipse.swt.widgets.Display.getDefault().syncExec(() -> MessageDialog.openInformation(shell, title, text));
+			return;
+		}
 		MessageDialog.openInformation(shell, title, text);
 	}
 }

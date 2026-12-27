@@ -50,7 +50,7 @@ public final class GdalNative {
 
 	/* For the classes of org.gdal (compatibility with the Java bindings of GDAL) */
 	public final MethodHandle GDALReprojectImage, GDALCreateCopy, GDALFillRaster, GDALSetRasterStatistics, GDALGetRasterMinimum,
-			GDALGetRasterMaximum, GDALGetOverviewCount, GDALGetOverview, GDALGetRasterBandXSize, GDALGetRasterBandYSize,
+			GDALGetRasterMaximum, GDALGetOverviewCount, GDALGetOverview, GDALGetRasterBandXSize, GDALGetRasterBandYSize, GDALGetBlockSize,
 			GDALSetRasterColorInterpretation, GDALSetRasterColorTable, GDALCreateColorTable, GDALSetColorEntry, GDALDestroyColorTable,
 			OSRImportFromWkt, OSRImportFromProj4, OSRIsLocal, OSRIsSame, OSRGetAttrValue, CPLPushErrorHandler, CPLPopErrorHandler;
 
@@ -66,6 +66,8 @@ public final class GdalNative {
 			GDALGridOptionsFree, GDALGrid, OGR_G_GeodesicArea, OGR_G_GeodesicLength;
 	/* Valid geometries (GEOS): GDAL 3.0+, 3.4+ (options) */
 	public final MethodHandle OGR_G_IsValid, OGR_G_MakeValid, OGR_G_MakeValidEx, OGR_G_ForceToMultiPolygon, OGR_G_GetGeometryType, OGR_G_Area;
+	/* Overviews (pyramids) of a raster */
+	public final MethodHandle GDALBuildOverviews;
 
 	/* cpl */
 	public final MethodHandle CPLSetConfigOption, CPLGetLastErrorMsg, CPLGetLastErrorNo, CPLErrorReset, CPLSetErrorHandler, VSIFree, CSLDestroy;
@@ -74,7 +76,7 @@ public final class GdalNative {
 	public final MethodHandle GDALAllRegister, GDALVersionInfo, GDALOpenEx, GDALClose, GDALGetRasterXSize, GDALGetRasterYSize, GDALGetRasterCount,
 			GDALGetRasterBand, GDALGetGeoTransform, GDALSetGeoTransform, GDALGetProjectionRef, GDALSetProjection, GDALGetDatasetDriver,
 			GDALGetDriverShortName, GDALGetDriverLongName, GDALGetDriverByName, GDALGetDriverCount, GDALGetDriver, GDALGetMetadataItem,
-			GDALGetMetadata, GDALGetDescription, GDALCreate, GDALFlushCache, GDALGetRasterDataType, GDALGetRasterNoDataValue,
+			GDALGetMetadata, GDALSetMetadataItem, GDALGetDescription, GDALCreate, GDALFlushCache, GDALGetRasterDataType, GDALGetRasterNoDataValue,
 			GDALSetRasterNoDataValue, GDALGetRasterColorInterpretation, GDALRasterIO, GDALComputeRasterMinMax, GDALGetRasterColorTable,
 			GDALGetColorEntryCount, GDALGetColorEntry, GDALGetRasterScale, GDALGetRasterOffset, GDALSetDescription, GDALGetFileList;
 	/* gdal_utils.h (GDAL 2.1+) */
@@ -135,6 +137,7 @@ public final class GdalNative {
 		GDALGetDriver = need("GDALGetDriver", FunctionDescriptor.of(ADDRESS, JAVA_INT));
 		GDALGetMetadataItem = need("GDALGetMetadataItem", FunctionDescriptor.of(C_POINTER, ADDRESS, ADDRESS, ADDRESS));
 		GDALGetMetadata = need("GDALGetMetadata", FunctionDescriptor.of(C_POINTER, ADDRESS, ADDRESS));
+		GDALSetMetadataItem = need("GDALSetMetadataItem", FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS, ADDRESS, ADDRESS));
 		GDALGetDescription = need("GDALGetDescription", pp);
 		GDALSetDescription = need("GDALSetDescription", FunctionDescriptor.ofVoid(ADDRESS, ADDRESS));
 		GDALCreate = need("GDALCreate", FunctionDescriptor.of(ADDRESS, ADDRESS, ADDRESS, JAVA_INT, JAVA_INT, JAVA_INT, JAVA_INT, ADDRESS));
@@ -222,6 +225,7 @@ public final class GdalNative {
 		GDALGetRasterMaximum = need("GDALGetRasterMaximum", FunctionDescriptor.of(JAVA_DOUBLE, ADDRESS, ADDRESS));
 		GDALGetOverviewCount = need("GDALGetOverviewCount", ip);
 		GDALGetOverview = need("GDALGetOverview", FunctionDescriptor.of(ADDRESS, ADDRESS, JAVA_INT));
+		GDALGetBlockSize = need("GDALGetBlockSize", FunctionDescriptor.ofVoid(ADDRESS, ADDRESS, ADDRESS));
 		GDALGetRasterBandXSize = need("GDALGetRasterBandXSize", ip);
 		GDALGetRasterBandYSize = need("GDALGetRasterBandYSize", ip);
 		GDALSetRasterColorInterpretation = need("GDALSetRasterColorInterpretation", FunctionDescriptor.of(JAVA_INT, ADDRESS, JAVA_INT));
@@ -292,6 +296,8 @@ public final class GdalNative {
 		OGR_G_ForceToMultiPolygon = optional("OGR_G_ForceToMultiPolygon", FunctionDescriptor.of(ADDRESS, ADDRESS));
 		OGR_G_GetGeometryType = optional("OGR_G_GetGeometryType", FunctionDescriptor.of(JAVA_INT, ADDRESS));
 		OGR_G_Area = optional("OGR_G_Area", FunctionDescriptor.of(JAVA_DOUBLE, ADDRESS));
+		/* CPLErr GDALBuildOverviews(ds, resampling, nOverviews, int *overviews, nBands, int *bands, GDALProgressFunc, void *) */
+		GDALBuildOverviews = need("GDALBuildOverviews", FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS, JAVA_INT, ADDRESS, JAVA_INT, ADDRESS, ADDRESS, ADDRESS));
 	}
 
 	private MethodHandle need(String name, FunctionDescriptor fd) {

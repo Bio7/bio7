@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Bio7 icon: overviews of a raster (a stack of grids of decreasing size) -->
+<svg xmlns="http://www.w3.org/2000/svg" version="1.1" width="16" height="16" viewBox="0 0 16 16">
+<rect x="1.5" y="8.5" width="7" height="7" fill="#638d43" fill-opacity="0.25" stroke="#638d43" stroke-width="1"/>
+<path d="M4.83 8.5 V15.5 M6.17 8.5 V15.5 M3.5 8.5 V15.5 M1.5 10.83 H8.5 M1.5 13.17 H8.5" fill="none" stroke="#638d43" stroke-width="0.5" stroke-opacity="0.7"/>
+<rect x="7.5" y="4.5" width="4.5" height="4.5" fill="#638d43" fill-opacity="0.55" stroke="#638d43" stroke-width="1"/>
+<path d="M9.75 4.5 V9 M7.5 6.75 H12" fill="none" stroke="#638d43" stroke-width="0.5" stroke-opacity="0.8"/>
+<rect x="12" y="1.5" width="2.5" height="2.5" fill="#638d43" fill-opacity="0.95" stroke="#638d43" stroke-width="1"/>
+</svg>

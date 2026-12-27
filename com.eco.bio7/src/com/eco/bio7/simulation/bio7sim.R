@@ -940,7 +940,7 @@ local({
       if (!browser) java("background", c(name, file)); invisible(m)
     }
     m$background_web <- function(name, source, attribution = "") {
-      "A web map under the grid in Bio7 (in m$load; loaded from the internet once and cached): \"topo\" (OpenTopoMap), \"osm\" (OpenStreetMap), \"satellite\" (Sentinel-2 cloudless of EOX) or a tile address with {z}, {x} and {y}. Its attribution is shown in the image; use web maps by the terms of their providers."
+      "A web map under the grid in Bio7 (in m$load; loaded from the internet once and cached): \"topo\" (OpenTopoMap), \"osm\" (OpenStreetMap), \"satellite\" (Sentinel-2 cloudless of EOX), the name of a web map of the GDAL preferences (\"custom\": the first) or a tile address with {z}, {x} and {y}. Its attribution is shown in the image; use web maps by the terms of their providers."
       if (!browser) java("background_web", c(name, source, attribution)); invisible(m)
     }
     m$background_values <- function(name, values, min, max, ...) {
@@ -1101,7 +1101,7 @@ local({
     }
     m$background <- function(name, file) { if (!browser) java("background", c(name, file)); invisible(m) }
     m$background_web <- function(name, source, attribution = "") {
-      "A web map under the agents in Bio7 (in m$load; loaded from the internet once and cached): \"topo\" (OpenTopoMap), \"osm\" (OpenStreetMap), \"satellite\" (Sentinel-2 cloudless of EOX) or a tile address with {z}, {x} and {y}. Its attribution is shown in the image; use web maps by the terms of their providers."
+      "A web map under the agents in Bio7 (in m$load; loaded from the internet once and cached): \"topo\" (OpenTopoMap), \"osm\" (OpenStreetMap), \"satellite\" (Sentinel-2 cloudless of EOX), the name of a web map of the GDAL preferences (\"custom\": the first) or a tile address with {z}, {x} and {y}. Its attribution is shown in the image; use web maps by the terms of their providers."
       if (!browser) java("background_web", c(name, source, attribution)); invisible(m)
     }
     m$background_values <- function(name, values, min, max, ...) {

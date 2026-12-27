@@ -332,13 +332,13 @@ public abstract class GeoGridModel extends GridModel {
 	/**
 	 * A web map under the grid in ImageJ (call it in load(); the tiles are loaded
 	 * from the internet once and cached): "topo" (OpenTopoMap), "osm"
-	 * (OpenStreetMap), "satellite" (Sentinel-2 cloudless of EOX) or a tile address
+	 * (OpenStreetMap), "satellite" (Sentinel-2 cloudless of EOX), the name of a web map of the GDAL preferences ("custom": the first) or a tile address
 	 * with {z}, {x} and {y} (256 pixels, Web Mercator, e.g.,
 	 * "https://tile.example.org/{z}/{x}/{y}.png"). The attribution of the map is
 	 * shown in the image. Use web maps by the terms of their providers.
 	 *
 	 * @param name   the name of the map (showBackground(name))
-	 * @param source "topo", "osm", "satellite" or a tile address
+	 * @param source "topo", "osm", "satellite", the name of a web map of the preferences or a tile address
 	 */
 	protected void backgroundWeb(String name, String source) {
 		backgroundWeb(name, source, null);

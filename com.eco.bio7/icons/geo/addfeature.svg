@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Bio7 icon: add the selection to the vector layer (a dashed selection with a plus) -->
+<svg xmlns="http://www.w3.org/2000/svg" version="1.1" width="16" height="16" viewBox="0 0 16 16">
+<rect x="1.5" y="4.5" width="9" height="9" fill="#638d43" fill-opacity="0.2" stroke="#638d43" stroke-width="1" stroke-dasharray="2 1"/>
+<circle cx="12.5" cy="3.5" r="3" fill="#638d43"/>
+<path d="M12.5 1.8 V5.2 M10.8 3.5 H14.2" fill="none" stroke="#ffffff" stroke-width="1.1" stroke-linecap="round"/>
+</svg>

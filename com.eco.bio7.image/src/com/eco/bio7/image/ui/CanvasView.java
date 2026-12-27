@@ -185,7 +185,11 @@ public class CanvasView extends ViewPart {
 						protected IStatus run(IProgressMonitor monitor) {
 							monitor.beginTask("Opening...", fileList.length);
 							for (int i = 0; i < fileList.length; i++) {
-								dragAndDrop.openFile(new File(fileList[i]));
+								File file = new File(fileList[i]);
+								/* A reader of the application (e.g. GDAL for georeferenced rasters), else ImageJ */
+								if (!openWithSharedReader(file)) {
+									dragAndDrop.openFile(file);
+								}
 								monitor.worked(1);
 							}
 							monitor.done();
@@ -241,6 +245,47 @@ public class CanvasView extends ViewPart {
 				}
 			}
 		});
+	}
+
+	/*
+	 * Opens a dropped file with the first reader of the list of the system property
+	 * "ijthumbs.readers" (the readers of Bio7 for the thumbnail viewer, e.g. GDAL:
+	 * GeoTIFFs, the rasters of GDAL, large rasters with the dialog of a level) which
+	 * accepts it. The readers are called by name (isAvailable, accepts, open) in the
+	 * UI thread. False if no reader accepts the file (ImageJ opens it).
+	 */
+	private static boolean openWithSharedReader(File file) {
+		Object value = System.getProperties().get("ijthumbs.readers");
+		if (!(value instanceof java.util.List<?> readers)) {
+			return false;
+		}
+		for (Object reader : readers.toArray()) {
+			try {
+				Class<?> c = reader.getClass();
+				Boolean available = Boolean.TRUE;
+				try {
+					available = (Boolean) c.getMethod("isAvailable").invoke(reader);
+				} catch (NoSuchMethodException e) {
+					/* Optional */
+				}
+				if (!Boolean.TRUE.equals(available) || !Boolean.TRUE.equals(c.getMethod("accepts", File.class).invoke(reader, file))) {
+					continue;
+				}
+				java.lang.reflect.Method open = c.getMethod("open", File.class);
+				Display.getDefault().asyncExec(() -> {
+					try {
+						open.invoke(reader, file);
+					} catch (ReflectiveOperationException | RuntimeException e) {
+						Throwable t = e.getCause() != null ? e.getCause() : e;
+						ij.IJ.error("Open", "The file cannot be opened:\n" + file + "\n \n" + t);
+					}
+				});
+				return true;
+			} catch (ReflectiveOperationException | RuntimeException | LinkageError e) {
+				/* The next reader */
+			}
+		}
+		return false;
 	}
 
 	/*

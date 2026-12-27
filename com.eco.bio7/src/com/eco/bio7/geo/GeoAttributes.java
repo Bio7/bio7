@@ -40,6 +40,7 @@ import com.eco.bio7.rbridge.RTable;
 import com.eco.bio7.rbridge.Spread;
 
 import ij.ImagePlus;
+import ij.IJ;
 import ij.WindowManager;
 import ij.gui.Roi;
 import ij.plugin.frame.RoiManager;
@@ -75,9 +76,12 @@ final class GeoAttributes {
 	private static final class Link {
 		final String image;
 		final List<String> ids = new ArrayList<>();
+		/* All ROIs of the ROI Manager (new ROIs are added to the sheet), else a selection */
+		final boolean all;
 
-		Link(String image) {
+		Link(String image, boolean all) {
 			this.image = image;
+			this.all = all;
 		}
 	}
 
@@ -137,9 +141,9 @@ final class GeoAttributes {
 		}
 		int measured = 0;
 		if (imp != null && d.bool(measure)) {
-			measured = measure(rois, imp, g);
+			measured = measure(rois, imp, g, true);
 		}
-		show(rois, imp != null ? imp.getTitle() : "ROI Manager");
+		show(rois, imp != null ? imp.getTitle() : "ROI Manager", indexes.size() == rm.getCount());
 		System.out.println("Geo: attributes of " + rois.size() + " ROIs in the table" + (measured > 0 ? " (" + measured + " measured on " + imp.getTitle() + ")" : ""));
 	}
 
@@ -156,11 +160,24 @@ final class GeoAttributes {
 		for (int i = 0; i < rm.getCount(); i++) {
 			rois.add(rm.getRoi(i));
 		}
-		show(rois, imp.getTitle());
+		show(rois, imp.getTitle(), true);
+	}
+
+	/** Shows (or refills) the sheet of the image with all ROIs of the ROI Manager. UI thread. */
+	static void showAll(ImagePlus imp) {
+		RoiManager rm = RoiManager.getInstance2();
+		if (rm == null || imp == null) {
+			return;
+		}
+		List<Roi> rois = new ArrayList<>();
+		for (int i = 0; i < rm.getCount(); i++) {
+			rois.add(rm.getRoi(i));
+		}
+		show(rois, imp.getTitle(), true);
 	}
 
 	/* The sheet of the image (created or refilled) */
-	private static void show(List<Roi> rois, String image) {
+	private static void show(List<Roi> rois, String image, boolean all) {
 		IWorkbenchPage page = PlatformUI.getWorkbench().getActiveWorkbenchWindow().getActivePage();
 		try {
 			page.showView(RTable.ID, null, IWorkbenchPage.VIEW_VISIBLE);
@@ -171,9 +188,11 @@ final class GeoAttributes {
 		/* The columns: the fixed ones, then the properties in the order of the ROIs */
 		List<String> columns = new ArrayList<>(List.of(ROI, NAME, GROUP, TYPE));
 		Set<String> keys = new LinkedHashSet<>();
-		Link link = new Link(image);
+		Link link = new Link(image, all);
 		for (Roi r : rois) {
 			link.ids.add(id(r));
+			/* The declared fields of a vector layer (also without values) */
+			keys.addAll(GeoVectorLayer.types(r).keySet());
 			keys.addAll(GdalExport.attributes(r).keySet());
 		}
 		/* The order of an open sheet (e.g., a column added by the user), then the new properties, the measurements last */
@@ -206,6 +225,10 @@ final class GeoAttributes {
 			}
 		}
 		grid.setData(KEY, link);
+		/* Deleted rows delete their ROIs */
+		Grid sheet = grid;
+		grid.setData(RTable.ROWS_DELETED, (java.util.function.Consumer<int[]>) rows -> deleteRows(sheet, rows));
+		watch();
 		grid.setRedraw(false);
 		try {
 			while (grid.getColumnCount() > columns.size()) {
@@ -233,6 +256,14 @@ final class GeoAttributes {
 					String v = a.get(columns.get(c));
 					item.setText(c, v != null ? v : "");
 				}
+			}
+			/* The row header (the row numbers) is not sized again after the rows are replaced: else its numbers are drawn over the first column */
+			org.eclipse.swt.graphics.GC gc = new org.eclipse.swt.graphics.GC(grid);
+			try {
+				gc.setFont(grid.getFont());
+				grid.setItemHeaderWidth(Math.max(30, gc.textExtent(String.valueOf(Math.max(1, rois.size()))).x + 16));
+			} finally {
+				gc.dispose();
 			}
 		} finally {
 			grid.setRedraw(true);
@@ -302,7 +333,7 @@ final class GeoAttributes {
 				measure.add(rois.get(i));
 			}
 		}
-		return measure.isEmpty() ? 0 : measure(measure, imp, GeoReference.of(imp));
+		return measure.isEmpty() ? 0 : measure(measure, imp, GeoReference.of(imp), true);
 	}
 
 	/* A measurement as property */
@@ -320,7 +351,27 @@ final class GeoAttributes {
 	 * pixels without georeference) and mean, min, max of the image (current slice)
 	 * as properties of the ROIs
 	 */
-	private static int measure(List<Roi> rois, ImagePlus imp, GeoReference g) {
+	/**
+	 * The area, the perimeter or the length of the ROIs (geodesic for
+	 * longitude/latitude, else map units) as properties (e.g., the features of a
+	 * vector layer); the names of the measurements of each ROI.
+	 */
+	static void measureGeometry(List<Roi> rois, ImagePlus imp) {
+		measure(rois, imp, GeoReference.of(imp), false);
+	}
+
+	/** The names of the measurements (properties) of a ROI. */
+	static List<String> measurements(Roi r) {
+		List<String> m = new ArrayList<>();
+		for (String k : MEASURES) {
+			if (r.getProperty(k) != null) {
+				m.add(k);
+			}
+		}
+		return m;
+	}
+
+	private static int measure(List<Roi> rois, ImagePlus imp, GeoReference g, boolean values) {
 		List<Roi> onImage = RoiGrid.onImage(rois, imp);
 		ImageProcessor ip = imp.getProcessor();
 		int n = 0;
@@ -340,6 +391,10 @@ final class GeoAttributes {
 				}
 			} else if (m.isArea()) {
 				r.setProperty("area", GeoAnalysis.number(m.getStatistics().pixelCount));
+			}
+			if (!values) {
+				n++;
+				continue;
 			}
 			ip.resetRoi();
 			ImageStatistics s;
@@ -560,6 +615,129 @@ final class GeoAttributes {
 				}
 			}
 		}
+	}
+
+	/* ---------------------------------------------------------------- deletions */
+
+	/* Deleted rows of a linked sheet: their ROIs are deleted from the ROI Manager, the sheet is filled again */
+	private static void deleteRows(Grid grid, int[] rows) {
+		RoiManager rm = RoiManager.getInstance2();
+		if (rm == null || grid.isDisposed() || !(grid.getData(KEY) instanceof Link link)) {
+			return;
+		}
+		int roiColumn = header(grid).indexOf(ROI);
+		Map<String, Integer> byId = ids(rm);
+		Set<Integer> delete = new TreeSet<>(java.util.Collections.reverseOrder());
+		for (int row : rows) {
+			if (roiColumn < 0 || row < 0 || row >= grid.getItemCount()) {
+				continue;
+			}
+			try {
+				int number = Integer.parseInt(grid.getItem(row).getText(roiColumn).trim());
+				Integer index = number >= 1 && number <= link.ids.size() ? byId.get(link.ids.get(number - 1)) : null;
+				if (index != null) {
+					delete.add(index);
+				}
+			} catch (NumberFormatException e) {
+				/* A row without ROI */
+			}
+		}
+		/* From the last index (the indices of the others stay valid) */
+		for (int index : delete) {
+			rm.delete(index);
+		}
+		ImagePlus imp = WindowManager.getImage(link.image);
+		if (imp != null) {
+			imp.deleteRoi();
+			rm.runCommand(imp, "Show All");
+		}
+		update(grid, link, rm);
+		IJ.showStatus(delete.size() + " ROI" + (delete.size() == 1 ? "" : "s") + " deleted");
+	}
+
+	/* The ROIs of a linked sheet again (deleted ROIs removed, new ROIs added if the sheet shows all) */
+	private static void update(Grid grid, Link link, RoiManager rm) {
+		Map<String, Integer> byId = ids(rm);
+		List<Roi> rois = new ArrayList<>();
+		if (link.all) {
+			for (int i = 0; i < rm.getCount(); i++) {
+				rois.add(rm.getRoi(i));
+			}
+		} else {
+			for (String id : link.ids) {
+				Integer i = byId.get(id);
+				if (i != null) {
+					rois.add(rm.getRoi(i));
+				}
+			}
+		}
+		show(rois, link.image, link.all);
+	}
+
+	/* Follows the ROI Manager (it has no listener): deleted (and for all, new) ROIs update the linked sheets */
+	private static boolean watching;
+
+	private static void watch() {
+		if (watching) {
+			return;
+		}
+		watching = true;
+		org.eclipse.swt.widgets.Display.getDefault().timerExec(700, GeoAttributes::check);
+	}
+
+	private static void check() {
+		CTabFolder folder = RTable.getTabFolder();
+		List<Grid> linked = new ArrayList<>();
+		if (folder != null && !folder.isDisposed()) {
+			for (CTabItem t : folder.getItems()) {
+				if (t.getData() instanceof Grid grid && !grid.isDisposed() && grid.getData(KEY) instanceof Link) {
+					linked.add(grid);
+				}
+			}
+		}
+		if (linked.isEmpty()) {
+			/* No linked sheet: started again by the next sheet */
+			watching = false;
+			return;
+		}
+		RoiManager rm = RoiManager.getInstance2();
+		for (Grid grid : linked) {
+			Link link = (Link) grid.getData(KEY);
+			if (changed(link, rm)) {
+				if (rm == null) {
+					show(new ArrayList<>(), link.image, link.all);
+				} else {
+					update(grid, link, rm);
+				}
+			}
+		}
+		org.eclipse.swt.widgets.Display.getDefault().timerExec(700, GeoAttributes::check);
+	}
+
+	/* A ROI of the sheet deleted, or (all) a ROI added or the order changed */
+	private static boolean changed(Link link, RoiManager rm) {
+		if (rm == null) {
+			return !link.ids.isEmpty();
+		}
+		int count = rm.getCount();
+		if (link.all) {
+			if (count != link.ids.size()) {
+				return true;
+			}
+			for (int i = 0; i < count; i++) {
+				if (!link.ids.get(i).equals(rm.getRoi(i).getProperty(ID))) {
+					return true;
+				}
+			}
+			return false;
+		}
+		Map<String, Integer> byId = ids(rm);
+		for (String id : link.ids) {
+			if (!byId.containsKey(id)) {
+				return true;
+			}
+		}
+		return false;
 	}
 
 	/* ---------------------------------------------------------------- selection */

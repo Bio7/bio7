@@ -82,8 +82,11 @@ public class GdalHandler extends AbstractHandler {
 		}
 		switch (id) {
 		case OPEN_IMAGEJ -> {
-			Path file = file(event, shell, "Open a raster with GDAL", SWT.OPEN);
-			if (file != null) {
+			Path file = file(event, shell, "Open a raster with GDAL", SWT.OPEN, GeoFormats.filters("Raster files", GeoFormats.RASTER));
+			if (file != null && GeoLargeRaster.isLarge(file)) {
+				/* A large raster: a level in memory with the pyramid view */
+				GeoLargeRaster.open(shell, file);
+			} else if (file != null) {
 				run("Open " + file.getFileName(), shell, () -> {
 					ImagePlus imp = GdalImageJ.open(file);
 					Display.getDefault().syncExec(imp::show);
@@ -92,7 +95,7 @@ public class GdalHandler extends AbstractHandler {
 			}
 		}
 		case VECTOR_MAP -> {
-			Path chosen = file(event, shell, "Open a vector file (or a table with coordinates) as map", SWT.OPEN);
+			Path chosen = file(event, shell, "Open a vector file (or a table with coordinates) as map", SWT.OPEN, GeoFormats.filters("Vector files and tables", GeoFormats.VECTOR));
 			if (chosen == null) {
 				return null;
 			}
@@ -150,7 +153,7 @@ public class GdalHandler extends AbstractHandler {
 			if (imp == null) {
 				return null;
 			}
-			Path chosen = file(event, shell, "Vectors (or a table with coordinates) as ROIs of " + imp.getTitle(), SWT.OPEN);
+			Path chosen = file(event, shell, "Vectors (or a table with coordinates) as ROIs of " + imp.getTitle(), SWT.OPEN, GeoFormats.filters("Vector files and tables", GeoFormats.VECTOR));
 			/* A table (CSV) with coordinate columns: its points in a temporary GeoPackage */
 			Path file = chosen != null && GeoCsv.isTable(chosen) ? GeoCsv.toPoints(shell, chosen, GdalExport.projection(imp)) : chosen;
 			if (file != null) {
@@ -192,7 +195,7 @@ public class GdalHandler extends AbstractHandler {
 			} else {
 				FileDialog fd = new FileDialog(shell, SWT.SAVE);
 				boolean kml = d.chosenFormat == GdalExport.Format.KML;
-				fd.setText("Export ROIs as " + (d.chosenFormat == GdalExport.Format.GEOPACKAGE ? "GeoPackage" : kml ? "KMZ (or KML)" : "GeoJSON"));
+				fd.setText("Export ROIs as " + (kml ? "KMZ (or KML)" : d.chosenFormat.label.replaceAll(" \\(.*", "")));
 				fd.setFilterExtensions(kml ? new String[] { "*.kmz", "*.kml" } : new String[] { "*" + d.chosenFormat.extension });
 				/* The macOS panel appends an extension it doesn't know (.gpkg) to the name */
 				fd.setFileName(base + ("cocoa".equals(SWT.getPlatform()) ? "" : d.chosenFormat.extension));
@@ -304,7 +307,7 @@ public class GdalHandler extends AbstractHandler {
 			});
 		}
 		case RASTER_WORLDWIND -> {
-			Path file = file(event, shell, "Add a raster to WorldWind", SWT.OPEN);
+			Path file = file(event, shell, "Add a raster to WorldWind", SWT.OPEN, GeoFormats.filters("Raster files", GeoFormats.RASTER));
 			if (file != null && openWorldWind(shell)) {
 				run("WorldWind: " + file.getFileName(), shell, () -> {
 					waitForWorldWind();
@@ -313,7 +316,7 @@ public class GdalHandler extends AbstractHandler {
 			}
 		}
 		case VECTOR_WORLDWIND -> {
-			Path file = file(event, shell, "Add vectors to WorldWind", SWT.OPEN);
+			Path file = file(event, shell, "Add vectors to WorldWind", SWT.OPEN, GeoFormats.filters("Vector files and tables", GeoFormats.VECTOR));
 			if (file != null && openWorldWind(shell)) {
 				run("WorldWind: " + file.getFileName(), shell, () -> {
 					waitForWorldWind();
@@ -487,6 +490,11 @@ public class GdalHandler extends AbstractHandler {
 
 	/* The file of the selection (a file of the workspace) or of a file dialog */
 	private static Path file(ExecutionEvent event, Shell shell, String title, int style) {
+		return file(event, shell, title, style, null);
+	}
+
+	/* filters: the names and patterns of GeoFormats.filters (or null) */
+	private static Path file(ExecutionEvent event, Shell shell, String title, int style, String[][] filters) {
 		ISelection sel = HandlerUtil.getCurrentSelection(event);
 		if (sel instanceof IStructuredSelection ss && ss.getFirstElement() instanceof IAdaptable a) {
 			IFile f = a.getAdapter(IFile.class);
@@ -496,6 +504,10 @@ public class GdalHandler extends AbstractHandler {
 		}
 		FileDialog fd = new FileDialog(shell, style);
 		fd.setText(title);
+		if (filters != null) {
+			fd.setFilterNames(filters[0]);
+			fd.setFilterExtensions(filters[1]);
+		}
 		String f = fd.open();
 		return f == null ? null : Path.of(f);
 	}

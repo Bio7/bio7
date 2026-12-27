@@ -225,7 +225,8 @@ public class HtmlSimulation {
 	 * model (e.g., agents with sim.geoAgents = {lon, lat, colors, sizes, labels}). The page has a "Map" panel (the base map, the
 	 * opacity, the map on or off). Colors with an alpha (#rrggbbaa) show the map.
 	 *
-	 * @param basemap     "topo" (OpenTopoMap, CC-BY-SA), "satellite" (Sentinel-2 cloudless of EOX, CC BY 4.0) or "osm" (OpenStreetMap: only
+	 * @param basemap     "topo" (OpenTopoMap, CC-BY-SA), "satellite" (Sentinel-2 cloudless of EOX, CC BY 4.0), the name of a web map of the GDAL
+	 *                    preferences (Additional web maps; "custom": the first) or "osm" (OpenStreetMap: only
 	 *                    for a page on a web server, its tile servers block a local
 	 *                    file); both need no key and show their attribution
 	 * @param opacity     the opacity of the grid (0 - 1)
@@ -237,6 +238,17 @@ public class HtmlSimulation {
 		this.mapOpacity = opacity;
 		this.mapAttribution = attribution == null ? "" : attribution;
 		return this;
+	}
+
+	/* The parameters of a WMS for Leaflet (empty for XYZ tiles) */
+	private static String wmsConfig(String url) {
+		if (com.eco.bio7.simulation.WebMap.kind(url) != com.eco.bio7.simulation.WebMap.Kind.WMS) {
+			return "";
+		}
+		StringBuilder base = new StringBuilder();
+		java.util.Map<String, String> p = com.eco.bio7.simulation.WebMap.wmsParameters(url.replaceFirst("(?i)^WMS:", ""), base);
+		return ",\"type\":\"wms\",\"base\":" + PlotHtml.string(base.toString()) + ",\"layers\":" + PlotHtml.string(p.getOrDefault("LAYERS", "")) + ",\"styles\":"
+				+ PlotHtml.string(p.getOrDefault("STYLES", "")) + ",\"format\":" + PlotHtml.string(p.getOrDefault("FORMAT", "image/png")) + ",\"version\":" + PlotHtml.string(p.getOrDefault("VERSION", "1.3.0"));
 	}
 
 	/** Rotates the camera of the 3D view slowly (also a switch of the page). */
@@ -495,9 +507,24 @@ public class HtmlSimulation {
 				.append(PlotHtml.string(sceneShape)).append(",\"floor\":").append(PlotHtml.string(sceneFloor)).append(",\"shadows\":").append(sceneShadows).append(",\"rotate\":").append(sceneRotate).append("},");
 		config.append("\"sceneControls\":").append(sceneControls).append(',');
 		if (mapBounds != null) {
+			/* The web maps of the GDAL preferences (by their name, "custom": the first) */
+			java.util.List<String[]> custom = com.eco.bio7.simulation.MapBackgrounds.customWebs();
+			String basemap = mapBasemap;
+			config.append("\"customMaps\":[");
+			/* XYZ tiles and WMS (Leaflet: in Web Mercator); a WMTS is not shown on the page */
+			custom = custom.stream().filter(m -> com.eco.bio7.simulation.WebMap.kind(m[1]) != com.eco.bio7.simulation.WebMap.Kind.WMTS).toList();
+			for (int k = 0; k < custom.size(); k++) {
+				String[] m = custom.get(k);
+				if (m[0].equalsIgnoreCase(mapBasemap) || (k == 0 && "custom".equalsIgnoreCase(mapBasemap))) {
+					basemap = "pref:" + m[0];
+				}
+				config.append(k > 0 ? "," : "").append("{\"key\":").append(PlotHtml.string("pref:" + m[0])).append(",\"label\":").append(PlotHtml.string(m[0])).append(",\"url\":")
+						.append(PlotHtml.string(m[1])).append(",\"attribution\":").append(PlotHtml.string(PlotHtml.escape(m[2]))).append(",\"maxZoom\":").append(m[3]).append(wmsConfig(m[1])).append("}");
+			}
+			config.append("],");
 			String bounds = Double.isNaN(mapBounds[0]) ? "null"
 					: "[[" + PlotHtml.num(mapBounds[0]) + "," + PlotHtml.num(mapBounds[1]) + "],[" + PlotHtml.num(mapBounds[2]) + "," + PlotHtml.num(mapBounds[3]) + "]]";
-			config.append("\"map\":{\"bounds\":").append(bounds).append(",\"basemap\":").append(PlotHtml.string(mapBasemap)).append(",\"opacity\":").append(PlotHtml.num(mapOpacity)).append(",\"attribution\":")
+			config.append("\"map\":{\"bounds\":").append(bounds).append(",\"basemap\":").append(PlotHtml.string(basemap)).append(",\"opacity\":").append(PlotHtml.num(mapOpacity)).append(",\"attribution\":")
 					.append(PlotHtml.string(PlotHtml.escape(mapAttribution))).append("},");
 		} else {
 			config.append("\"map\":null,");
@@ -1823,6 +1850,7 @@ public class HtmlSimulation {
 			 * The tile servers of OpenStreetMap need the address of the page (Referer, tile usage policy): a local file
 			 * (file://) has none and gets "Access blocked", so a local page shows OpenTopoMap (also OpenStreetMap data).
 			 */
+			(CONFIG.customMaps || []).forEach(function (m) { BASEMAPS[m.key] = m; });
 			const localPage = location.protocol === 'file:';
 			if (localPage) delete BASEMAPS.osm;
 			const mapState = CONFIG.map ? { on: true, basemap: BASEMAPS[CONFIG.map.basemap] ? CONFIG.map.basemap : 'topo', opacity: CONFIG.map.opacity } : null;
@@ -1833,7 +1861,9 @@ public class HtmlSimulation {
 			  if (!leafletMap) return;
 			  if (tileLayer) leafletMap.removeLayer(tileLayer);
 			  const b = BASEMAPS[mapState.basemap];
-			  tileLayer = L.tileLayer(b.url, { attribution: b.attribution, maxZoom: b.maxZoom, subdomains: 'abc', r: (window.devicePixelRatio || 1) > 1 ? '@2x' : '' }).addTo(leafletMap);
+			  tileLayer = b.type === 'wms'
+			    ? L.tileLayer.wms(b.base, { layers: b.layers, styles: b.styles, format: b.format, version: b.version, transparent: false, attribution: b.attribution, maxZoom: 22 }).addTo(leafletMap)
+			    : L.tileLayer(b.url, { attribution: b.attribution, maxZoom: b.maxZoom, subdomains: 'abc', r: (window.devicePixelRatio || 1) > 1 ? '@2x' : '' }).addTo(leafletMap);
 			}
 			function mapBounds() { return CONFIG.map.bounds || sim.mapBounds || null; }
 			function initMap() {

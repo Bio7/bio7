@@ -13,7 +13,7 @@ import com.eco.bio7.gdal.GdalDataset;
  * map (e.g., a hillshade). The maps are read once in load() (only in Bio7);
  * the HTML page shows its own web map.
  */
-final class MapBackgrounds {
+public final class MapBackgrounds {
 
 	/** The known web maps: the name, the tile address, the attribution and the largest zoom. */
 	private static final String[][] WEB = {
@@ -28,18 +28,49 @@ final class MapBackgrounds {
 	private MapBackgrounds() {
 	}
 
-	/** The names of the known web maps. */
-	static String[] webNames() {
-		String[] n = new String[WEB.length];
-		for (int i = 0; i < WEB.length; i++) {
-			n[i] = WEB[i][0];
+	/** The name of the first web map of the preferences (also usable by its own name). */
+	public static final String CUSTOM = "custom";
+
+	/**
+	 * The web maps of the preferences (GDAL preferences, Additional web maps):
+	 * {name, tile address, attribution, finest zoom level} each; empty outside of
+	 * the workbench.
+	 */
+	public static java.util.List<String[]> customWebs() {
+		try {
+			return com.eco.bio7.gdal.ui.GdalPreferences.webMaps();
+		} catch (Throwable e) {
+			/* No preferences (e.g., without the workbench) */
+			return java.util.List.of();
+		}
+	}
+
+	/* The known web maps and the ones of the preferences ("custom": the first one) */
+	private static String[][] entries() {
+		java.util.List<String[]> c = customWebs();
+		if (c.isEmpty()) {
+			return WEB;
+		}
+		java.util.List<String[]> all = new java.util.ArrayList<>(java.util.Arrays.asList(WEB));
+		all.addAll(c);
+		String[] first = c.get(0);
+		all.add(new String[] { CUSTOM, first[1], first[2], first[3] });
+		return all.toArray(new String[0][]);
+	}
+
+	/** The names of the known web maps (with the ones of the preferences and "custom" for the first of them). */
+	public static String[] webNames() {
+		String[][] e = entries();
+		String[] n = new String[e.length];
+		for (int i = 0; i < e.length; i++) {
+			n[i] = e[i][0];
 		}
 		return n;
 	}
 
 	/** The attribution of a known web map (null for a tile address). */
-	static String webAttribution(String source) {
-		for (String[] w : WEB) {
+	public static String webAttribution(String source) {
+		for (String[] w : entries()) {
 			if (w[0].equalsIgnoreCase(source)) {
 				return w[2];
 			}
@@ -48,29 +79,37 @@ final class MapBackgrounds {
 	}
 
 	/**
-	 * The description of GDAL for the tiles of a web map: a known name ("topo",
-	 * "osm", "satellite") or a tile address with {z}, {x} and {y} (256 pixels per
-	 * tile, Web Mercator, the rows from the top), the largest zoom 18.
+	 * A web map by its name (a known one, one of the preferences, "custom": the
+	 * first of the preferences) or an address: {address, attribution (null for an
+	 * address), finest zoom level}.
 	 */
-	static String webDataset(String source) {
-		String url = null, zoom = "18";
-		for (String[] w : WEB) {
+	static String[] resolve(String source) {
+		for (String[] w : entries()) {
 			if (w[0].equalsIgnoreCase(source)) {
-				url = w[1];
-				zoom = w[3];
+				return new String[] { w[1], w[2], w[3] };
 			}
 		}
-		if (url == null) {
-			if (!source.contains("{z}") || !source.contains("{x}") || !source.contains("{y}")) {
-				throw new IllegalArgumentException("A web map: \"topo\", \"osm\", \"satellite\" or a tile address with {z}, {x} and {y}, not: " + source);
-			}
-			url = source;
+		if (WebMap.kind(source) == WebMap.Kind.XYZ && (!source.contains("{z}") || !source.contains("{x}") || !(source.contains("{y}") || source.contains("{-y}")))) {
+			throw new IllegalArgumentException("A web map: \"topo\", \"osm\", \"satellite\", the name of a web map of the GDAL preferences (\"custom\": the first), a tile address with {z}, {x} and {y}, "
+					+ "the address of a WMS (SERVICE=WMS, LAYERS=...) or of a WMTS (WMTSCapabilities.xml), not: " + source
+					+ (customWebs().isEmpty() ? " (no web map is defined in the GDAL preferences)" : ""));
 		}
-		String server = url.replace("{z}", "${z}").replace("{x}", "${x}").replace("{y}", "${y}").replace("&", "&amp;");
+		return new String[] { source, null, "18" };
+	}
+
+	/**
+	 * The description of GDAL for the tiles of a web map: an address with {z},
+	 * {x} and {y} (256 pixels per tile, Web Mercator, the rows from the top; {-y}:
+	 * from the bottom) and its finest zoom level.
+	 */
+	static String xyzDataset(String url, int zoom) {
+		/* {-y}: the rows from the bottom (TMS) */
+		boolean bottom = url.contains("{-y}");
+		String server = url.replace("{z}", "${z}").replace("{x}", "${x}").replace("{-y}", "${y}").replace("{y}", "${y}").replace("&", "&amp;");
 		File cache = new File(System.getProperty("java.io.tmpdir"), "bio7_map_tiles");
 		return "<GDAL_WMS><Service name=\"TMS\"><ServerUrl>" + server + "</ServerUrl></Service>" //
 				+ "<DataWindow><UpperLeftX>" + -HALF + "</UpperLeftX><UpperLeftY>" + HALF + "</UpperLeftY><LowerRightX>" + HALF + "</LowerRightX><LowerRightY>" + -HALF
-				+ "</LowerRightY><TileLevel>" + zoom + "</TileLevel><TileCountX>1</TileCountX><TileCountY>1</TileCountY><YOrigin>top</YOrigin></DataWindow>" //
+				+ "</LowerRightY><TileLevel>" + zoom + "</TileLevel><TileCountX>1</TileCountX><TileCountY>1</TileCountY><YOrigin>" + (bottom ? "bottom" : "top") + "</YOrigin></DataWindow>" //
 				+ "<Projection>EPSG:3857</Projection><BlockSizeX>256</BlockSizeX><BlockSizeY>256</BlockSizeY><BandsCount>3</BandsCount>" //
 				+ "<MaxConnections>2</MaxConnections><UserAgent>Bio7 simulation map</UserAgent><ZeroBlockHttpCodes>204,404</ZeroBlockHttpCodes>" //
 				+ "<Cache><Path>" + cache.getAbsolutePath().replace("&", "&amp;") + "</Path></Cache></GDAL_WMS>";
@@ -103,9 +142,8 @@ final class MapBackgrounds {
 
 	/** A web map warped to an extent of the model (the tiles are cached; an error without a connection). */
 	static GridDisplay.Background web(String source, String attribution, String crs, double minX, double minY, double maxX, double maxY, int bw, int bh, boolean flip) {
-		String text = attribution != null ? attribution : webAttribution(source);
-		try (GdalDataset d = Gdal.open(webDataset(source))) {
-			GridDisplay.Background b = warp(d, crs, minX, minY, maxX, maxY, bw, bh, flip, text);
+		try (WebMap m = WebMap.open(source, attribution, crs, minX, minY, maxX, maxY)) {
+			GridDisplay.Background b = warp(m.dataset(), crs, minX, minY, maxX, maxY, bw, bh, flip, m.attribution());
 			boolean empty = true;
 			for (int v : b.rgb()) {
 				if (v != 0) {
@@ -170,7 +208,12 @@ final class MapBackgrounds {
 		}
 	}
 
-	private static String num(double v) {
+	/** The size of a pixel of the tiles (256 pixels) at a zoom level in Web Mercator meters. */
+	public static double tileResolution(int zoom) {
+		return 2 * HALF / 256 / Math.pow(2, zoom);
+	}
+
+	static String num(double v) {
 		return String.format(Locale.ROOT, "%.10f", v);
 	}
 }

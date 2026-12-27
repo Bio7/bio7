@@ -123,10 +123,10 @@ final class GeoLandscape {
 			ImagePlus labelImage = labels;
 			String title = imp.getTitle();
 			Display.getDefault().syncExec(() -> {
-				ct.show("Class metrics of " + title);
-				lt.show("Landscape metrics of " + title);
+				GeoTable.show(ct, "Class metrics of " + title);
+				GeoTable.show(lt, "Landscape metrics of " + title);
 				if (patchTable != null) {
-					patchTable.show("Patch metrics of " + title);
+					GeoTable.show(patchTable, "Patch metrics of " + title);
 				}
 			});
 			if (labelImage != null) {

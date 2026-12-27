@@ -338,7 +338,7 @@ public abstract class GeoAgentModel<A extends GeoAgent> extends Simulation {
 	/**
 	 * A web map under the agents (call it in load(); the tiles are loaded from the
 	 * internet once and cached): "topo" (OpenTopoMap), "osm" (OpenStreetMap),
-	 * "satellite" (Sentinel-2 cloudless of EOX) or a tile address with {z}, {x}
+	 * "satellite" (Sentinel-2 cloudless of EOX), the name of a web map of the GDAL preferences ("custom": the first) or a tile address with {z}, {x}
 	 * and {y} (256 pixels, Web Mercator). The attribution of the map is shown in
 	 * the image. Use web maps by the terms of their providers.
 	 */

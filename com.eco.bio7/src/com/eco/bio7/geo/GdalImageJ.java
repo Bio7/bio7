@@ -55,7 +55,7 @@ public final class GdalImageJ {
 	public static final String GEOTRANSFORM = "GDAL.GeoTransform", PROJECTION = "GDAL.Projection", NODATA = "GDAL.NoData", SOURCE = "GDAL.Source";
 
 	/* Larger rasters are read as overview (pixels per image) */
-	private static final long MAX_PIXELS = 120_000_000L;
+	static final long MAX_PIXELS = 120_000_000L;
 
 	private GdalImageJ() {
 	}
@@ -91,6 +91,9 @@ public final class GdalImageJ {
 			}
 			georeference(imp, ds, (double) w / bw, (double) h / bh);
 			imp.setProperty(SOURCE, file.toString());
+			if (factor > 1) {
+				imp.setProperty(GeoPyramid.DOWNSAMPLE, (double) w / bw + " " + (double) h / bh);
+			}
 			imp.setProperty("Info", ds.info() + (factor > 1 ? "\nRead as overview: " + bw + " x " + bh + " of " + w + " x " + h + " pixels\n" : ""));
 			return imp;
 		}
@@ -270,8 +273,23 @@ public final class GdalImageJ {
 	 * units) is written.
 	 */
 	public static void exportGeoTiff(ImagePlus imp, Path file) {
+		exportGeoTiff(imp, file, null);
+	}
+
+	/**
+	 * Writes an ImageJ image as GeoTIFF (see exportGeoTiff(imp, file)) with
+	 * metadata items, e.g. TIFFTAG_COPYRIGHT for the licence of a map.
+	 *
+	 * @param metadata the items (may be null)
+	 */
+	public static void exportGeoTiff(ImagePlus imp, Path file, java.util.Map<String, String> metadata) {
 		try (GdalDataset ds = write(imp, 0, GdalExport.geoTransform(imp), GdalExport.projection(imp), null, file.toString(), "GTiff", "COMPRESS=DEFLATE",
 				"BIGTIFF=IF_SAFER")) {
+			if (metadata != null) {
+				for (java.util.Map.Entry<String, String> e : metadata.entrySet()) {
+					ds.setMetadataItem(e.getKey(), e.getValue(), null);
+				}
+			}
 			ds.flush();
 		}
 	}
@@ -384,6 +402,14 @@ public final class GdalImageJ {
 						ct = from.transformTo(to);
 					}
 					int layerGroup = -1;
+					/* The types of the fields (from the values) and the ROIs of the layer: the declared fields for editing (GeoVectorLayer) */
+					Map<String, String> fieldTypes = new java.util.LinkedHashMap<String, String>();
+					for (String fn : layer.fieldNames()) {
+						if (!GeoVectorLayer.isFixed(fn)) {
+							fieldTypes.put(fn.replace(' ', '_'), null);
+						}
+					}
+					List<Integer> added = new java.util.ArrayList<Integer>();
 					for (Feature f : layer.features()) {
 						Geometry g = f.geometry();
 						if (g == null) {
@@ -434,11 +460,27 @@ public final class GdalImageJ {
 						if (c > 0 || z > 0 || t > 0) {
 							roi.setPosition(c, z, t);
 						}
+						for (Map.Entry<String, Object> e : at.entrySet()) {
+							String k = e.getKey().replace(' ', '_');
+							if (fieldTypes.containsKey(k) && fieldTypes.get(k) == null && e.getValue() != null) {
+								fieldTypes.put(k, e.getValue() instanceof Integer || e.getValue() instanceof Long ? "integer" : e.getValue() instanceof Number ? "real" : "text");
+							}
+						}
 						manager.addRoi(roi);
+						added.add(manager.getCount() - 1);
 						if (layers != null) {
 							layers.add(file + "\n" + layer.name());
 						}
 						count++;
+					}
+					/* The declared fields (a field without values: text) */
+					fieldTypes.replaceAll((k, v) -> v == null ? "text" : v);
+					for (int index : added) {
+						GeoVectorLayer.declare(manager.getRoi(index), layer.name(), fieldTypes);
+						if (file.toString().toLowerCase(Locale.ROOT).endsWith(".gpkg")) {
+							/* Saved again to the same GeoPackage */
+							manager.getRoi(index).setProperty("geo_file", file.toAbsolutePath().toString());
+						}
 					}
 				} finally {
 					if (ct != null) {

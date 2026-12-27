@@ -33,6 +33,8 @@
     <Layer className="com.eco.bio7.worldwind.NaturalEarthBoundariesLayer" actuate="onRequest"/>
     <!--Changed for Bio7: the place names of NASA (WFS of worldwind22.arc.nasa.gov) are not available, Natural Earth-->
     <Layer className="com.eco.bio7.worldwind.NaturalEarthPlaceNamesLayer" actuate="onRequest"/>
+    <!--Changed for Bio7: the coordinates of the cursor and the extent of the view (lower left corner)-->
+    <Layer className="com.eco.bio7.worldwind.CoordinatesLayer"/>
     <Layer className="gov.nasa.worldwind.layers.WorldMapLayer"/>
     <Layer className="gov.nasa.worldwind.layers.ScalebarLayer"/>
     <!--Changed for Bio7: the compass with the colors of the theme-->

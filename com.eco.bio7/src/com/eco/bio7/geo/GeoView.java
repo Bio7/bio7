@@ -455,13 +455,30 @@ public class GeoView extends ViewPart {
 		if (ix < 0 || iy < 0 || ix >= imp.getWidth() || iy >= imp.getHeight()) {
 			return "outside of the image";
 		}
-		if (imp.getType() == ImagePlus.COLOR_RGB) {
-			int[] v = imp.getPixel(ix, iy);
-			return "RGB " + v[0] + ", " + v[1] + ", " + v[2];
-		}
-		float v = imp.getProcessor().getPixelValue(ix, iy);
+		float v = imp.getType() == ImagePlus.COLOR_RGB ? 0 : imp.getProcessor().getPixelValue(ix, iy);
 		/* Of which slice (stacks) */
 		String slice = imp.getStackSize() > 1 ? " (slice " + imp.getCurrentSlice() + " of " + imp.getStackSize() + ")" : "";
+		/* A pyramid view: the value of the finest pixels it has loaded (the full resolution when zoomed in) */
+		ij.gui.ViewportProvider provider = imp.getViewportProvider();
+		if (provider != null) {
+			int[] pos = imp.convertIndexToPosition(imp.getCurrentSlice());
+			double[] pv = provider.getPixelValue(pos[0] - 1, pos[1] - 1, pos[2] - 1, x, y);
+			if (pv != null) {
+				String detail = pv[3] >= provider.getMaxDetail() - 1e-6 ? " (full resolution)" : " (" + (pv[3] == Math.rint(pv[3]) ? String.valueOf((long) pv[3]) : String.format(java.util.Locale.ROOT, "%.2g", pv[3])) + " x the image)";
+				if (imp.getType() == ImagePlus.COLOR_RGB) {
+					int c = (int) pv[0];
+					return "RGB " + ((c >> 16) & 255) + ", " + ((c >> 8) & 255) + ", " + (c & 255) + detail;
+				}
+				if (Double.isNaN(pv[0])) {
+					return "no data" + slice + detail;
+				}
+				return (pv[0] == Math.rint(pv[0]) && Math.abs(pv[0]) < 1e9 ? String.valueOf((long) pv[0]) : String.format(java.util.Locale.ROOT, "%.6g", pv[0])) + slice + detail;
+			}
+		}
+		if (imp.getType() == ImagePlus.COLOR_RGB) {
+			int[] rgb = imp.getPixel(ix, iy);
+			return "RGB " + rgb[0] + ", " + rgb[1] + ", " + rgb[2];
+		}
 		if (Float.isNaN(v)) {
 			return "no data" + slice;
 		}

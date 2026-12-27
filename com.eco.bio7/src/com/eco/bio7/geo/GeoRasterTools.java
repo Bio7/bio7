@@ -19,7 +19,6 @@ import java.util.List;
 import java.util.Locale;
 
 import org.eclipse.jface.window.Window;
-import org.eclipse.swt.widgets.Display;
 import org.eclipse.swt.widgets.Shell;
 
 import com.eco.bio7.gdal.Gdal;
@@ -330,46 +329,60 @@ final class GeoRasterTools {
 
 	/**
 	 * A raster on the grid of the image interpolated from points (point ROIs or a
-	 * vector file) with gdal_grid, or by ordinary kriging in R (gstat: the
-	 * variogram fitted to the points; the prediction and the kriging variance).
+	 * vector file) with gdal_grid: inverse distance, nearest point, moving average
+	 * or linear.
 	 */
 	static void interpolate(Shell shell) {
-		ImagePlus imp = GeoAnalysis.image(shell, "Interpolate Points");
+		interpolate(shell, false);
+	}
+
+	/**
+	 * A raster on the grid of the image by kriging in R (gstat: the variogram
+	 * fitted to the points, optionally with a trend; the prediction and the
+	 * kriging variance).
+	 */
+	static void kriging(Shell shell) {
+		interpolate(shell, true);
+	}
+
+	/* The interpolation of points with gdal_grid or (kriging) in R; each with its own dialog and remembered options */
+	private static void interpolate(Shell shell, boolean kriging) {
+		final String T = kriging ? "Kriging" : "Interpolate Points";
+		ImagePlus imp = GeoAnalysis.image(shell, T);
 		if (imp == null || !GdalActivation.ensureLoaded(shell)) {
 			return;
 		}
 		GeoReference g = GeoReference.of(imp);
 		if (g.gt[2] != 0 || g.gt[4] != 0) {
-			GeoAnalysis.info(shell, "Interpolate Points", "The image is rotated: please use a north-up raster as grid.");
+			GeoAnalysis.info(shell, T, "The image is rotated: please use a north-up raster as grid.");
 			return;
 		}
 		List<Roi> rois = GeoAnalysis.rois(imp);
-		GeoOptionsDialog d = new GeoOptionsDialog(shell, "Interpolate Points", "A raster with the grid of " + imp.getTitle()
-				+ " (extent, pixel size, coordinate system) interpolated from points (gdal_grid; kriging: R with the package gstat).", "Interpolate");
+		GeoOptionsDialog d = new GeoOptionsDialog(shell, T, "A raster with the grid of " + imp.getTitle() + " (extent, pixel size, coordinate system) "
+				+ (kriging ? "by kriging of points in R (packages terra and gstat): the variogram fitted to the points." : "interpolated from points (gdal_grid)."), kriging ? "Krige" : "Interpolate");
 		/* Point ROIs on the image: they are used (else the vector file) */
 		boolean pointRois = rois.stream().anyMatch(r -> r.getType() == Roi.POINT);
 		int source = d.choice("Points:", new String[] { "Point ROIs (ROI Manager or selection)", "Vector file" }, pointRois ? 0 : 1, null);
 		d.fix(source);
 		int file = d.file("Vector file:", "Points of a vector file of GDAL (reprojected to the image)");
 		int field = d.text("Value:", "value", "The attribute with the values (ROIs: an attribute of \"Vector as ROIs\", or \"name\" for the names of the ROIs)");
-		int algorithm = d.choice("Method:", ALGORITHMS, 0, null);
-		int power = d.text("Power:", "2", "The weight of the distance (inverse distance)");
-		int radius = d.text("Search radius:", "0", "In map units" + unit(g) + " (0: all points; linear: the nearest point within it outside the triangulation, 0: no value there)");
-		int maxPoints = d.text("Maximum points:", "12", "The nearest points used (inverse distance with radius; kriging: 0 all points)");
-		int minPoints = d.text("Minimum points:", "1", "Fewer points in the radius: no value");
-		int trend = d.choice("Trend:", TRENDS, 0, "Kriging: a trend of the coordinates fitted with the variogram of the residuals (universal kriging; with a search radius or maximum points: the trend of all points and the residuals kriged locally, regression kriging)");
-		int variogram = d.choice("Variogram model:", VARIOGRAMS, 0, "Kriging: fitted to the sample variogram of the points (with a nugget; with a trend: of the residuals)");
-		int variance = d.check("Kriging variance as second raster", true, "The uncertainty of the prediction (low near the points)");
+		int algorithm = kriging ? -1 : d.choice("Method:", java.util.Arrays.copyOf(ALGORITHMS, KRIGING), 0, null);
+		int power = kriging ? -1 : d.text("Power:", "2", "The weight of the distance (inverse distance)");
+		int radius = d.text("Search radius:", "0", "In map units" + unit(g) + (kriging ? " (0: all points)" : " (0: all points; linear: the nearest point within it outside the triangulation, 0: no value there)"));
+		int maxPoints = d.text("Maximum points:", kriging ? "0" : "12", kriging ? "The nearest points used (0: all points)" : "The nearest points used (inverse distance with radius)");
+		int minPoints = kriging ? -1 : d.text("Minimum points:", "1", "Fewer points in the radius: no value");
+		int trend = !kriging ? -1 : d.choice("Trend:", TRENDS, 0, "Kriging: a trend of the coordinates fitted with the variogram of the residuals (universal kriging; with a search radius or maximum points: the trend of all points and the residuals kriged locally, regression kriging)");
+		int variogram = !kriging ? -1 : d.choice("Variogram model:", VARIOGRAMS, 0, "Kriging: fitted to the sample variogram of the points (with a nugget; with a trend: of the residuals)");
+		int variance = !kriging ? -1 : d.check("Kriging variance as second raster", true, "The uncertainty of the prediction (low near the points)");
 		d.onChange(x -> {
 			boolean f = x.live(source).startsWith("Vector file");
-			int a = indexOf(ALGORITHMS, x.live(algorithm));
 			x.enable(file, f);
-			x.enable(power, a <= 1);
-			x.enable(maxPoints, a == 1 || a == KRIGING);
-			x.enable(variogram, a == KRIGING);
-			x.enable(trend, a == KRIGING);
-			x.enable(variance, a == KRIGING);
-			x.enable(minPoints, a == 1 || a == 3);
+			if (!kriging) {
+				int a = indexOf(ALGORITHMS, x.live(algorithm));
+				x.enable(power, a <= 1);
+				x.enable(maxPoints, a == 1);
+				x.enable(minPoints, a == 1 || a == 3);
+			}
 			x.setStatus(!f && rois.isEmpty() ? "No ROIs." : null);
 		});
 		if (d.open() != Window.OK) {
@@ -377,21 +390,21 @@ final class GeoRasterTools {
 		}
 		boolean fromFile = d.index(source) == 1;
 		String attr = d.get(field);
-		int a = d.index(algorithm);
+		int a = kriging ? KRIGING : d.index(algorithm);
 		int w = imp.getWidth(), h = imp.getHeight();
 		double[] gt = g.gt;
 		double x0 = gt[0], x1 = gt[0] + w * gt[1], y0 = gt[3], y1 = gt[3] + h * gt[5];
 		double r = d.number(radius, 0);
 		if (a == KRIGING && !com.eco.bio7.rbridge.RUtil.isAlive()) {
-			GeoAnalysis.info(shell, "Interpolate Points", "Kriging is computed in R: please start R first (with the packages terra and gstat).");
+			GeoAnalysis.info(shell, T, "Kriging is computed in R: please start R first (with the packages terra and gstat).");
 			return;
 		}
 		if (r <= 0 && (a == 1 || a == 2 || a == 3)) {
 			/* All points: the diagonal of the grid */
 			r = Math.hypot(x1 - x0, y1 - y0);
 		}
-		double p = d.number(power, 2);
-		int maxN = (int) d.number(maxPoints, 12), minN = (int) Math.max(0, d.number(minPoints, 1));
+		double p = kriging ? 2 : d.number(power, 2);
+		int maxN = (int) d.number(maxPoints, kriging ? 0 : 12), minN = kriging ? 1 : (int) Math.max(0, d.number(minPoints, 1));
 		String alg = switch (a) {
 		case 0 -> "invdist:power=" + p + (r > 0 ? ":radius1=" + r + ":radius2=" + r : "") + ":nodata=-3.4e38";
 		case 1 -> "invdistnn:power=" + p + ":radius=" + r + ":max_points=" + maxN + ":min_points=" + minN + ":nodata=-3.4e38";
@@ -407,7 +420,7 @@ final class GeoRasterTools {
 		if (fromFile) {
 			vectorFile = Path.of(d.get(file));
 			if (!Files.isRegularFile(vectorFile)) {
-				GeoAnalysis.info(shell, "Interpolate Points", "Please choose a vector file with points.");
+				GeoAnalysis.info(shell, T, "Please choose a vector file with points.");
 				return;
 			}
 		} else {
@@ -426,7 +439,7 @@ final class GeoRasterTools {
 				}
 			}
 			if (geoms.size() < (a == 4 || a == KRIGING ? 3 : 1)) {
-				GeoAnalysis.info(shell, "Interpolate Points", geoms.size() + " points with a value (" + skipped + " ROIs without the value \"" + attr
+				GeoAnalysis.info(shell, T, geoms.size() + " points with a value (" + skipped + " ROIs without the value \"" + attr
 						+ "\" or no points). Please use point ROIs with the attribute (e.g., of \"Vector as ROIs of the Image\") or numbers as names (Value: name).");
 				return;
 			}
@@ -655,9 +668,14 @@ final class GeoRasterTools {
 		int which = d.choice("Rasters:", new String[] { "This image", "All open georeferenced images (" + (others.size() + 1) + ")" }, others.isEmpty() ? 0 : 1, null);
 		int bilinear = d.check("Bilinear interpolation (else the value of the pixel)", false, null);
 		int attrs = d.check("Attributes of the ROIs (of \"Vector as ROIs\")", true, null);
+		GeoFullRes full = GeoFullRes.of(imp);
+		int fullRes = full == null ? -1
+				: d.check("Full resolution of the raster of this image (read from the file: " + full.pyramid.width + " x " + full.pyramid.height + ")", true,
+						"The image holds a lower resolution (a level of a large raster): the values of the full resolution, read from the file");
 		if (d.open() != Window.OK) {
 			return;
 		}
+		GeoFullRes fr = fullRes >= 0 && d.bool(fullRes) ? full : null;
 		List<ImagePlus> rasters = new ArrayList<>(List.of(imp));
 		if (d.index(which) == 1) {
 			rasters.addAll(others);
@@ -725,13 +743,24 @@ final class GeoRasterTools {
 					List<String> names = GeoAnalysis.channelNames(r);
 					for (int c = 0; c < ips.size(); c++) {
 						String col = (rasters.size() > 1 ? r.getTitle() + (ips.size() > 1 ? " " + names.get(c) : "") : names.get(c));
-						double v = q == null ? Double.NaN : value(ips.get(c), q[0], q[1], interp);
+						double v;
+						if (q == null) {
+							v = Double.NaN;
+						} else if (r == imp && fr != null) {
+							double[] q0 = fr.toLevel0(q[0], q[1]);
+							v = fr.value(fr.band(c), q0[0], q0[1], interp);
+						} else {
+							v = value(ips.get(c), q[0], q[1], interp);
+						}
 						rt.addValue(col, v);
 					}
 				}
 			}
 		}
-		Display.getDefault().asyncExec(() -> rt.show("Values at points of " + imp.getTitle()));
+		if (fr != null) {
+			fr.close();
+		}
+		GeoTable.show(rt, "Values at points of " + imp.getTitle() + (fr != null ? " (full resolution)" : ""));
 		if (!notSame.isEmpty()) {
 			System.out.println("Values at points: no coordinate system for " + String.join(", ", notSame) + " (the same map coordinates are assumed)");
 		}

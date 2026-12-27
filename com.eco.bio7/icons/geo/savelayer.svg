@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Bio7 icon: save the vector layer as GeoPackage (a disk with a polygon) -->
+<svg xmlns="http://www.w3.org/2000/svg" version="1.1" width="16" height="16" viewBox="0 0 16 16">
+<path d="M1.5 1.5 H11.5 L14.5 4.5 V14.5 H1.5 Z" fill="#638d43" fill-opacity="0.25" stroke="#638d43" stroke-width="1.2" stroke-linejoin="round"/>
+<rect x="4" y="1.5" width="6" height="3.5" fill="#638d43"/>
+<path d="M4.5 13 L5.5 8 L9 7 L11.5 10.5 L9.5 13 Z" fill="#638d43" fill-opacity="0.5" stroke="#638d43" stroke-width="1" stroke-linejoin="round"/>
+</svg>

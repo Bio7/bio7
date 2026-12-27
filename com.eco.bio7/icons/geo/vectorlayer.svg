@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Bio7 icon: a vector layer for digitizing (a polygon with handles and a pencil) -->
+<svg xmlns="http://www.w3.org/2000/svg" version="1.1" width="16" height="16" viewBox="0 0 16 16">
+<path d="M2 12.5 L3 4 L9 2.5 L11.5 7" fill="#638d43" fill-opacity="0.25" stroke="#638d43" stroke-width="1" stroke-linejoin="round"/>
+<path d="M2 12.5 L6.5 13.5" fill="none" stroke="#638d43" stroke-width="1"/>
+<rect x="1.1" y="11.6" width="1.8" height="1.8" fill="#638d43"/><rect x="2.1" y="3.1" width="1.8" height="1.8" fill="#638d43"/><rect x="8.1" y="1.6" width="1.8" height="1.8" fill="#638d43"/>
+<path d="M8 14.6 L8.5 12.3 L13.6 7.2 L15.4 9 L10.3 14.1 Z" fill="#638d43"/>
+<path d="M8 14.6 L8.5 12.3 L10.3 14.1 Z" fill="#ffffff" fill-opacity="0.8"/>
+</svg>

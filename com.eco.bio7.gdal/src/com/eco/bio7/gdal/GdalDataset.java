@@ -12,15 +12,22 @@
  *******************************************************************************/
 package com.eco.bio7.gdal;
 
+import static java.lang.foreign.ValueLayout.ADDRESS;
 import static java.lang.foreign.ValueLayout.JAVA_DOUBLE;
+import static java.lang.foreign.ValueLayout.JAVA_INT;
 
 import java.lang.foreign.Arena;
+import java.lang.foreign.FunctionDescriptor;
 import java.lang.foreign.MemorySegment;
+import java.lang.invoke.MethodHandle;
+import java.lang.invoke.MethodHandles;
+import java.lang.invoke.MethodType;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.DoublePredicate;
 
 import com.eco.bio7.gdal.internal.GdalNative;
 
@@ -223,6 +230,26 @@ public final class GdalDataset implements AutoCloseable {
 		return out;
 	}
 
+	/**
+	 * Sets a metadata item (e.g., a tag of a GeoTIFF such as TIFFTAG_COPYRIGHT or
+	 * TIFFTAG_IMAGEDESCRIPTION, or any NAME=VALUE item).
+	 *
+	 * @param domain null or "" for the default domain
+	 */
+	public void setMetadataItem(String name, String value, String domain) {
+		try (Arena a = Arena.ofConfined()) {
+			int err = (int) Gdal.native_().GDALSetMetadataItem.invokeExact(handle(), GdalNative.cstring(a, name),
+					GdalNative.cstring(a, value == null ? "" : value), GdalNative.cstringOrNull(a, domain));
+			if (err != 0) {
+				throw Gdal.error("The metadata item " + name + " could not be set");
+			}
+		} catch (GdalException e) {
+			throw e;
+		} catch (Throwable t) {
+			throw Gdal.wrap(t);
+		}
+	}
+
 	/** The files of the dataset (e.g., a shapefile: .shp, .shx, .dbf, .prj). */
 	public List<String> files() {
 		try {
@@ -341,6 +368,58 @@ public final class GdalDataset implements AutoCloseable {
 			out.add(layer(i));
 		}
 		return out;
+	}
+
+	/* ---------------- Overviews ---------------- */
+
+	/**
+	 * Builds overviews (pyramids) of all bands (GDALBuildOverviews): the factors
+	 * (e.g. 2, 4, 8), the resampling (NEAREST, AVERAGE, BILINEAR, CUBIC, MODE,
+	 * ...). A dataset opened for reading writes them to an external .ovr file, a
+	 * dataset opened for update (GeoTIFF) into the file. No factors: removes the
+	 * overviews. progress: the completed fraction (0-1), false cancels (may be
+	 * null).
+	 */
+	public void buildOverviews(String resampling, int[] factors, DoublePredicate progress) {
+		GdalNative g = Gdal.native_();
+		try (Arena a = Arena.ofShared()) {
+			MemorySegment list = factors.length == 0 ? MemorySegment.NULL : a.allocateFrom(JAVA_INT, factors);
+			MemorySegment stub = MemorySegment.NULL;
+			if (progress != null) {
+				MethodHandle h = MethodHandles.insertArguments(PROGRESS, 0, progress);
+				stub = GdalNative.LINKER.upcallStub(h, PROGRESS_DESCRIPTOR, a);
+			}
+			int err = (int) g.GDALBuildOverviews.invokeExact(handle(), GdalNative.cstring(a, resampling == null ? "NEAREST" : resampling), factors.length, list, 0,
+					MemorySegment.NULL, stub, MemorySegment.NULL);
+			if (err >= 3) {
+				throw Gdal.error("The overviews of " + path + " could not be built");
+			}
+		} catch (GdalException e) {
+			throw e;
+		} catch (Throwable t) {
+			throw Gdal.wrap(t);
+		}
+	}
+
+	/* int GDALProgressFunc(double complete, const char *message, void *arg) */
+	private static final FunctionDescriptor PROGRESS_DESCRIPTOR = FunctionDescriptor.of(JAVA_INT, JAVA_DOUBLE, ADDRESS, ADDRESS);
+	private static final MethodHandle PROGRESS;
+	static {
+		try {
+			PROGRESS = MethodHandles.lookup().findStatic(GdalDataset.class, "progress",
+					MethodType.methodType(int.class, DoublePredicate.class, double.class, MemorySegment.class, MemorySegment.class));
+		} catch (ReflectiveOperationException e) {
+			throw new ExceptionInInitializerError(e);
+		}
+	}
+
+	private static int progress(DoublePredicate p, double complete, MemorySegment message, MemorySegment arg) {
+		try {
+			return p.test(complete) ? 1 : 0;
+		} catch (Throwable t) {
+			/* An exception must not leave the upcall: cancel */
+			return 0;
+		}
 	}
 
 	/* ---------------- Closing ---------------- */

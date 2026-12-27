@@ -214,6 +214,53 @@ public final class GdalBand {
 		return (float[]) read(x, y, w, h, bufferWidth, bufferHeight, GdalDataType.FLOAT32, ValueLayout.JAVA_FLOAT, new float[count(bufferWidth, bufferHeight)]);
 	}
 
+	/** As {@link #readFloats(int, int, int, int, int, int)}, 8 bit values. */
+	public byte[] readBytes(int x, int y, int w, int h, int bufferWidth, int bufferHeight) {
+		return (byte[]) read(x, y, w, h, bufferWidth, bufferHeight, GdalDataType.BYTE, ValueLayout.JAVA_BYTE, new byte[count(bufferWidth, bufferHeight)]);
+	}
+
+	/** As {@link #readFloats(int, int, int, int, int, int)}, 16 bit values (unsigned: & 0xffff). */
+	public short[] readShorts(int x, int y, int w, int h, int bufferWidth, int bufferHeight) {
+		GdalDataType t = dataType() == GdalDataType.INT16 ? GdalDataType.INT16 : GdalDataType.UINT16;
+		return (short[]) read(x, y, w, h, bufferWidth, bufferHeight, t, JAVA_SHORT, new short[count(bufferWidth, bufferHeight)]);
+	}
+
+	/** The number of overviews (reduced resolutions) of the band. */
+	public int overviewCount() {
+		try {
+			return (int) Gdal.native_().GDALGetOverviewCount.invokeExact(h());
+		} catch (Throwable t) {
+			throw Gdal.wrap(t);
+		}
+	}
+
+	/** The width and height of an overview (0: the first, the finest). */
+	public int[] overviewSize(int i) {
+		try {
+			GdalNative g = Gdal.native_();
+			MemorySegment o = (MemorySegment) g.GDALGetOverview.invokeExact(h(), i);
+			if (o.address() == 0) {
+				throw new GdalException("No overview " + i + " (band " + index + ")");
+			}
+			return new int[] { (int) g.GDALGetRasterBandXSize.invokeExact(o), (int) g.GDALGetRasterBandYSize.invokeExact(o) };
+		} catch (GdalException e) {
+			throw e;
+		} catch (Throwable t) {
+			throw Gdal.wrap(t);
+		}
+	}
+
+	/** The width and height of the blocks (tiles or strips) of the band in the file. */
+	public int[] blockSize() {
+		try (Arena a = Arena.ofConfined()) {
+			MemorySegment bx = a.allocate(JAVA_INT), by = a.allocate(JAVA_INT);
+			Gdal.native_().GDALGetBlockSize.invokeExact(h(), bx, by);
+			return new int[] { bx.get(JAVA_INT, 0), by.get(JAVA_INT, 0) };
+		} catch (Throwable t) {
+			throw Gdal.wrap(t);
+		}
+	}
+
 	private static int count(int w, int h) {
 		long n = (long) w * h;
 		if (w < 0 || h < 0 || n > Integer.MAX_VALUE - 8) {

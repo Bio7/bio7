@@ -30,6 +30,9 @@ import org.eclipse.swt.layout.GridLayout;
 import org.eclipse.swt.widgets.Button;
 import org.eclipse.swt.widgets.Composite;
 import org.eclipse.swt.widgets.Label;
+import org.eclipse.swt.widgets.Table;
+import org.eclipse.swt.widgets.TableColumn;
+import org.eclipse.swt.widgets.TableItem;
 import org.eclipse.ui.IWorkbench;
 import org.eclipse.ui.IWorkbenchPreferencePage;
 import org.eclipse.ui.dialogs.ListDialog;
@@ -73,6 +76,198 @@ public class GdalPreferencePage extends FieldEditorPreferencePage implements IWo
 		status = new Label(parent, SWT.WRAP);
 		status.setLayoutData(new GridData(SWT.FILL, SWT.TOP, true, false, 3, 1));
 		updateStatus();
+
+		/* Additional web maps for the georeferenced images (New Georeferenced Image) and the simulation API (by their name) */
+		Label separator = new Label(parent, SWT.SEPARATOR | SWT.HORIZONTAL);
+		separator.setLayoutData(new GridData(SWT.FILL, SWT.TOP, true, false, 3, 1));
+		Label title = new Label(parent, SWT.WRAP);
+		title.setText("Additional web maps (XYZ tiles of 256 pixels in Web Mercator, a WMS or a WMTS, e.g., of a map server of your institution or an open service): "
+				+ "offered in New Georeferenced Image and in the simulation API by their name. Use a map only by the terms of its provider.");
+		GridData td = new GridData(SWT.FILL, SWT.TOP, true, false, 3, 1);
+		td.widthHint = 300;
+		title.setLayoutData(td);
+		Composite maps = new Composite(parent, SWT.NONE);
+		maps.setLayoutData(new GridData(SWT.FILL, SWT.FILL, true, true, 3, 1));
+		GridLayout ml = new GridLayout(2, false);
+		ml.marginWidth = 0;
+		maps.setLayout(ml);
+		webTable = new Table(maps, SWT.BORDER | SWT.FULL_SELECTION | SWT.SINGLE);
+		webTable.setHeaderVisible(true);
+		webTable.setLinesVisible(true);
+		GridData tg = new GridData(SWT.FILL, SWT.FILL, true, true);
+		tg.heightHint = webTable.getItemHeight() * 5;
+		tg.widthHint = 300;
+		webTable.setLayoutData(tg);
+		for (String c : new String[] { "Name", "Zoom", "Address", "Attribution" }) {
+			new TableColumn(webTable, SWT.NONE).setText(c);
+		}
+		Composite mb = new Composite(maps, SWT.NONE);
+		mb.setLayoutData(new GridData(SWT.FILL, SWT.TOP, false, false));
+		GridLayout bl = new GridLayout(1, true);
+		bl.marginWidth = 0;
+		bl.marginHeight = 0;
+		mb.setLayout(bl);
+		mapButton(mb, "Add...", () -> editMap(-1));
+		mapButton(mb, "Edit...", () -> editMap(webTable.getSelectionIndex()));
+		mapButton(mb, "Remove", () -> {
+			int k = webTable.getSelectionIndex();
+			if (k >= 0) {
+				webMaps.remove(k);
+				fillWebTable();
+			}
+		});
+		webTable.addListener(SWT.DefaultSelection, _ -> editMap(webTable.getSelectionIndex()));
+		webMaps = new ArrayList<>(GdalPreferences.webMaps());
+		fillWebTable();
+	}
+
+	private Table webTable;
+	private List<String[]> webMaps;
+
+	private static void mapButton(Composite parent, String text, Runnable action) {
+		Button b = new Button(parent, SWT.PUSH);
+		b.setText(text);
+		b.setLayoutData(new GridData(SWT.FILL, SWT.TOP, true, false));
+		b.addListener(SWT.Selection, _ -> action.run());
+	}
+
+	private void fillWebTable() {
+		webTable.removeAll();
+		for (String[] m : webMaps) {
+			new TableItem(webTable, SWT.NONE).setText(new String[] { m[0], m[3], m[1], m[2] });
+		}
+		for (TableColumn c : webTable.getColumns()) {
+			c.pack();
+			c.setWidth(Math.min(c.getWidth(), 260));
+		}
+	}
+
+	/* The names of the built-in web maps: not for an additional one */
+	private static final java.util.Set<String> RESERVED = java.util.Set.of("topo", "osm", "satellite", "custom");
+
+	/* Adds (index -1) or edits a web map */
+	private void editMap(int index) {
+		if (index < -1 || index >= webMaps.size()) {
+			return;
+		}
+		String[] m = index < 0 ? new String[] { "", "", "", "18" } : webMaps.get(index);
+		org.eclipse.jface.dialogs.Dialog d = new org.eclipse.jface.dialogs.Dialog(getShell()) {
+			private org.eclipse.swt.widgets.Text[] fields = new org.eclipse.swt.widgets.Text[4];
+			private Label error;
+
+			@Override
+			protected void configureShell(org.eclipse.swt.widgets.Shell shell) {
+				super.configureShell(shell);
+				shell.setText(index < 0 ? "Add Web Map" : "Edit Web Map");
+			}
+
+			@Override
+			protected org.eclipse.swt.widgets.Control createDialogArea(Composite p) {
+				Composite c = (Composite) super.createDialogArea(p);
+				c.setLayout(new GridLayout(2, false));
+				String[] labels = { "Name:", "Address:", "Attribution:", "Finest zoom level (0 - 24):" };
+				String[] tips = { "Used in the list of the maps and in the simulation API (backgroundWeb(name, \"<name>\"))",
+						"XYZ tiles: https://tile.example.org/{z}/{x}/{y}.png ({-y}: the rows from the bottom, TMS)\n"
+								+ "WMS: https://server.example.org/wms?SERVICE=WMS&LAYERS=<layer>&CRS=EPSG:3857 (VERSION, FORMAT and STYLES are optional)\n"
+								+ "WMTS: https://server.example.org/WMTSCapabilities.xml (,layer=<layer> if it has several layers)",
+						"Shown on the images and maps (required by most licences)",
+						"XYZ: the finest zoom level of the tiles; WMS: the finest pixel size as zoom level of Web Mercator (18: about 0.4 m, 20: about 0.1 m in Central Europe); "
+								+ "WMTS: not used (the levels of the service)" };
+				for (int i = 0; i < 4; i++) {
+					new Label(c, SWT.NONE).setText(labels[i]);
+					fields[i] = new org.eclipse.swt.widgets.Text(c, SWT.BORDER);
+					GridData g = new GridData(SWT.FILL, SWT.CENTER, true, false);
+					g.widthHint = 420;
+					fields[i].setLayoutData(g);
+					fields[i].setText(m[i]);
+					fields[i].setToolTipText(tips[i]);
+					fields[i].addListener(SWT.Modify, _ -> check());
+				}
+				error = new Label(c, SWT.WRAP);
+				error.setLayoutData(new GridData(SWT.FILL, SWT.TOP, true, false, 2, 1));
+				return c;
+			}
+
+			@Override
+			protected void createButtonsForButtonBar(Composite p) {
+				super.createButtonsForButtonBar(p);
+				check();
+			}
+
+			private void check() {
+				String msg = problem(fields[0].getText().strip(), fields[1].getText().strip(), fields[3].getText().strip(), index);
+				if (error != null && !error.isDisposed()) {
+					error.setText(msg == null ? "" : msg);
+					error.getParent().layout(true);
+				}
+				if (getButton(OK) != null) {
+					getButton(OK).setEnabled(msg == null);
+				}
+			}
+
+			@Override
+			protected void okPressed() {
+				String[] v = new String[4];
+				for (int i = 0; i < 4; i++) {
+					v[i] = fields[i].getText().strip();
+				}
+				if (index < 0) {
+					webMaps.add(v);
+				} else {
+					webMaps.set(index, v);
+				}
+				super.okPressed();
+			}
+		};
+		if (d.open() == Window.OK) {
+			fillWebTable();
+		}
+	}
+
+	/* The problem of the fields of a web map, null if none */
+	private String problem(String name, String url, String zoom, int index) {
+		if (name.isEmpty()) {
+			return "Enter a name.";
+		}
+		if (RESERVED.contains(name.toLowerCase(java.util.Locale.ROOT))) {
+			return "The name \"" + name + "\" is used by a built-in map.";
+		}
+		for (int i = 0; i < webMaps.size(); i++) {
+			if (i != index && webMaps.get(i)[0].equalsIgnoreCase(name)) {
+				return "A web map with the name \"" + name + "\" exists.";
+			}
+		}
+		String u = url.toUpperCase(java.util.Locale.ROOT);
+		boolean wmts = u.startsWith("WMTS:") || u.contains("WMTSCAPABILITIES") || u.contains("SERVICE=WMTS");
+		boolean wms = !wmts && (u.startsWith("WMS:") || u.contains("SERVICE=WMS"));
+		String plain = u.replaceFirst("^WMTS?:", "");
+		if (!plain.startsWith("HTTP://") && !plain.startsWith("HTTPS://") && !plain.startsWith("FILE:")) {
+			return "The address must start with https://, http:// or file:";
+		}
+		if (wms && !u.contains("LAYERS=")) {
+			return "The address of a WMS needs LAYERS=<name> (see its GetCapabilities).";
+		}
+		if (!wms && !wmts && (!url.contains("{z}") || !url.contains("{x}") || !(url.contains("{y}") || url.contains("{-y}")))) {
+			return "XYZ tiles need {z}, {x} and {y} ({-y}: rows from the bottom); a WMS needs SERVICE=WMS and LAYERS=...; a WMTS the address of its WMTSCapabilities.xml.";
+		}
+		try {
+			int z = Integer.parseInt(zoom);
+			if (z < 0 || z > 24) {
+				return "The zoom level must be within 0 to 24.";
+			}
+		} catch (NumberFormatException e) {
+			return "The zoom level must be a number (0 to 24).";
+		}
+		return null;
+	}
+
+	@Override
+	protected void performDefaults() {
+		super.performDefaults();
+		if (webMaps != null) {
+			webMaps.clear();
+			fillWebTable();
+		}
 	}
 
 	private static void button(Composite parent, String text, String tip, Runnable action) {
@@ -179,6 +374,9 @@ public class GdalPreferencePage extends FieldEditorPreferencePage implements IWo
 	public boolean performOk() {
 		String before = GdalPreferences.store().getString(GdalPreferences.LIBRARY);
 		boolean ok = super.performOk();
+		if (webMaps != null) {
+			GdalPreferences.store().setValue(GdalPreferences.WEBMAPS, GdalPreferences.formatWebMaps(webMaps));
+		}
 		GdalPreferences.save();
 		String after = GdalPreferences.store().getString(GdalPreferences.LIBRARY);
 		if (Gdal.isLoaded() && !before.equals(after)) {

@@ -318,6 +318,13 @@ public class AddRemoveAction extends Action implements IMenuCreator {
 			remove.accept(rows);
 			return;
 		}
+		/* A sheet linked to other data (e.g., ROI attributes): the owner deletes the data of the rows and updates the sheet */
+		if (grid.getData(RTable.ROWS_DELETED) instanceof java.util.function.Consumer<?> owner) {
+			@SuppressWarnings("unchecked")
+			java.util.function.Consumer<int[]> delete = (java.util.function.Consumer<int[]>) owner;
+			delete.accept(rows);
+			return;
+		}
 		GridHistory.of(grid).recordGrid("Delete Rows", () -> grid.remove(rows));
 	}
 

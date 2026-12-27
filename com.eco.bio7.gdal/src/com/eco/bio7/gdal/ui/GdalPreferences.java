@@ -37,6 +37,13 @@ public final class GdalPreferences {
 	/** The library which passed the test in a separate process (loaded without a new test). */
 	public static final String TESTED = "GDAL_TESTED_LIBRARY";
 
+	/*
+	 * Additional web maps (tiles of 256 pixels in Web Mercator) for the
+	 * georeferenced images and the simulation API: one map per line, its name, tile
+	 * address, attribution and finest zoom level separated by tabs
+	 */
+	public static final String WEBMAPS = "GDAL_WEBMAPS";
+
 	private static ScopedPreferenceStore store;
 
 	private GdalPreferences() {
@@ -49,6 +56,7 @@ public final class GdalPreferences {
 			store.setDefault(LOAD_AT_STARTUP, false);
 			store.setDefault(LIBRARY, "");
 			store.setDefault(TESTED, "");
+			store.setDefault(WEBMAPS, "");
 		}
 		return store;
 	}
@@ -61,6 +69,50 @@ public final class GdalPreferences {
 	public static Path library() {
 		String s = store().getString(LIBRARY).strip();
 		return s.isEmpty() ? null : Path.of(s);
+	}
+
+	/**
+	 * The additional web maps of the preferences: {name, tile address, attribution,
+	 * finest zoom level} each. The tile address has {z}, {x} and {y} ({-y}: the rows
+	 * from the bottom, TMS).
+	 */
+	public static java.util.List<String[]> webMaps() {
+		return parseWebMaps(store().getString(WEBMAPS));
+	}
+
+	/** The web maps of the text of the preferences (see webMaps()). */
+	public static java.util.List<String[]> parseWebMaps(String text) {
+		java.util.List<String[]> maps = new java.util.ArrayList<>();
+		for (String line : text.split("\n")) {
+			String[] f = line.split("\t", -1);
+			if (f.length >= 2 && !f[0].isBlank() && !f[1].isBlank()) {
+				String zoom = f.length > 3 ? f[3].strip() : "18";
+				try {
+					zoom = String.valueOf(Math.max(0, Math.min(24, Integer.parseInt(zoom))));
+				} catch (NumberFormatException e) {
+					zoom = "18";
+				}
+				maps.add(new String[] { f[0].strip(), f[1].strip(), f.length > 2 ? f[2].strip() : "", zoom });
+			}
+		}
+		return maps;
+	}
+
+	/** The text of the preferences of web maps (tabs and line breaks in the fields are replaced by spaces). */
+	public static String formatWebMaps(java.util.List<String[]> maps) {
+		StringBuilder b = new StringBuilder();
+		for (String[] m : maps) {
+			if (!b.isEmpty()) {
+				b.append('\n');
+			}
+			for (int i = 0; i < 4; i++) {
+				if (i > 0) {
+					b.append('\t');
+				}
+				b.append(m[i].replaceAll("[\\t\\r\\n]", " ").strip());
+			}
+		}
+		return b.toString();
 	}
 
 	static void save() {

@@ -113,6 +113,46 @@ public class WorldWindView extends ViewPart {
 	private static Earth roundEarthModel;
 	private static EarthFlat flatEarthModel;
 
+	/* The area of the screen on the globe while the view was shown last (W, S, E, N in degrees) */
+	private static volatile double[] shownArea;
+
+	/**
+	 * The area on the globe of the view as shown last (longitude and latitude in
+	 * degrees: west, south, east, north), also when the view is hidden (its
+	 * canvas may then have another size); null if unknown (e.g., the sky in a
+	 * corner of the view or across the date line).
+	 */
+	public static double[] getShownArea() {
+		double[] a = shownArea;
+		return a == null ? null : a.clone();
+	}
+
+	/* The bounding box of the points of the edges of the viewport on the globe, null if one is in the sky */
+	static double[] screenArea(gov.nasa.worldwind.View view) {
+		java.awt.Rectangle vp = view == null ? null : view.getViewport();
+		if (vp == null || vp.width <= 0 || vp.height <= 0) {
+			return null;
+		}
+		double[] e = { Double.POSITIVE_INFINITY, Double.POSITIVE_INFINITY, Double.NEGATIVE_INFINITY, Double.NEGATIVE_INFINITY };
+		int n = 8;
+		for (int i = 0; i <= n; i++) {
+			double f = i / (double) n;
+			double[][] pts = { { vp.x + f * vp.width, vp.y }, { vp.x + f * vp.width, vp.y + vp.height - 1 }, { vp.x, vp.y + f * vp.height }, { vp.x + vp.width - 1, vp.y + f * vp.height } };
+			for (double[] pt : pts) {
+				gov.nasa.worldwind.geom.Position pos = view.computePositionFromScreenPoint(pt[0], pt[1]);
+				if (pos == null) {
+					return null;
+				}
+				e[0] = Math.min(e[0], pos.getLongitude().degrees);
+				e[1] = Math.min(e[1], pos.getLatitude().degrees);
+				e[2] = Math.max(e[2], pos.getLongitude().degrees);
+				e[3] = Math.max(e[3], pos.getLatitude().degrees);
+			}
+		}
+		/* Not across the date line */
+		return e[2] > e[0] && e[3] > e[1] && e[2] - e[0] < 180 ? e : null;
+	}
+
 	public static WorldWindowNewtCanvasSWT getWwd() {
 		WorldWindowNewtCanvasSWT canvas;
 		if (worldCanvas != null) {
@@ -175,6 +215,16 @@ public class WorldWindView extends ViewPart {
 		// worldCanvas = new WorldWindowGLCanvas();
 
 		initWorldWindLayerModel();
+		/* The area on the globe while the view is shown (a hidden view may get another size) */
+		worldCanvas.addRenderingListener(event -> {
+			if (partShown && gov.nasa.worldwind.event.RenderingEvent.AFTER_BUFFER_SWAP.equals(event.getStage())) {
+				try {
+					shownArea = screenArea(worldCanvas.getView());
+				} catch (RuntimeException ex) {
+					shownArea = null;
+				}
+			}
+		});
 
 		parent.addControlListener(new ControlAdapter() {
 			@Override

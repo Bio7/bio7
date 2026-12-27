@@ -37,6 +37,7 @@ import org.eclipse.swt.widgets.Composite;
 import org.eclipse.swt.widgets.Group;
 import org.eclipse.swt.widgets.Label;
 import org.eclipse.swt.widgets.Shell;
+import org.eclipse.ui.IWorkbenchPage;
 import org.eclipse.ui.PartInitException;
 import org.eclipse.ui.commands.ICommandService;
 import org.eclipse.ui.handlers.IHandlerService;
@@ -69,10 +70,21 @@ public class GdalView extends ViewPart {
 	 * GeoAnalysis)
 	 */
 	private static final String[][] GROUPS = {
-			{ "Open", "Open Raster in ImageJ", "icons/geo/raster.svg", "com.eco.bio7.gdal.openImageJ", //
-					"Open Point Cloud (LAS/LAZ) as Raster", "icons/geo/pointcloud.svg", "com.eco.bio7.las.openRaster", //
-					"Open Vector as Map", "icons/geo/vectormap.svg", "com.eco.bio7.gdal.vectorMap", //
-					"Vector as ROIs of the Image", "icons/geo/vectorrois.svg", "com.eco.bio7.gdal.vectorRois" },
+			{ "Open", "Open Raster in ImageJ", "icons/geo/openraster.svg", "com.eco.bio7.gdal.openImageJ", //
+					"Open Point Cloud (LAS/LAZ) as Raster", "icons/geo/openpointcloud.svg", "com.eco.bio7.las.openRaster", //
+					"Open Vector as Map", "icons/geo/openvector.svg", "com.eco.bio7.gdal.vectorMap", //
+					"Vector as ROIs of the Image", "icons/geo/openvectorrois.svg", "com.eco.bio7.gdal.vectorRois", //
+					"Extract Region at Full Resolution (Large Rasters)", "icons/geo/extractregion.svg", "tool:extract", //
+					"Build Overviews of a Raster File (Large Rasters)", "icons/geo/buildoverviews.svg", "tool:overviews", //
+					"New Georeferenced Image (Empty Area)", "icons/geo/newraster.svg", "tool:newimage" },
+			{ "Export", "Save Georeferenced Image (GeoTIFF, COG, PNG, ...)", "icons/geo/saveraster.svg", "com.eco.bio7.gdal.exportGeoTiff", //
+					"Export ROIs as Vector Layers", "icons/geo/saverois.svg", EXPORT_ROIS },
+			{ "ROI Attributes", "ROI Attributes to the Table (Edit, Measurements)", "icons/geo/attributestotable.svg", "tool:attrtable", //
+					"Table to ROI Attributes", "icons/geo/tabletoattributes.svg", "tool:tableattr" },
+			{ "Vector Layer", "New or Continued Vector Layer (Digitize)", "icons/geo/vectorlayer.svg", "tool:vectorlayer", //
+					"Add Selection to the Layer", "icons/geo/addfeature.svg", "tool:addfeature", //
+					"Save the Vector Layer (GeoPackage)", "icons/geo/savelayer.svg", "tool:savelayer", //
+					"ROIs to a Vector Layer (Particles, Wand, ...)", "icons/geo/roislayer.svg", "tool:roislayer" },
 			{ "Analysis", "Profile along a Line", "icons/geo/profile.svg", "tool:profile", //
 					"Zonal Statistics and Class Areas", "icons/geo/zonal.svg", "tool:zonal", //
 					"Measure ROIs (Geodesic Area)", "icons/geo/measure.svg", "tool:measure", //
@@ -82,9 +94,10 @@ public class GdalView extends ViewPart {
 					"Vector to Raster", "icons/geo/rasterize.svg", "tool:rasterize", //
 					"Distance to Features", "icons/geo/distance.svg", "tool:distance", //
 					"Remove Small Areas (Sieve)", "icons/geo/sieve.svg", "tool:sieve", //
-					"Fill Gaps (No Data)", "icons/geo/fillgaps.svg", "tool:fill", //
-					"Interpolate Points to a Raster", "icons/geo/interpolate.svg", "tool:interpolate", //
 					"Values of Rasters at Points", "icons/geo/pointvalues.svg", "tool:points" },
+			{ "Interpolation", "Interpolate Points to a Raster", "icons/geo/interpolate.svg", "tool:interpolate", //
+					"Kriging (R: gstat)", "icons/geo/kriging.svg", "tool:kriging", //
+					"Fill Gaps (No Data)", "icons/geo/fillgaps.svg", "tool:fill" },
 			{ "Landscape", "Landscape Metrics (Classes, Landscape, Patches)", "icons/geo/landscape.svg", "tool:landscape", //
 					"Metrics in a Moving Window", "icons/geo/movingwindow.svg", "tool:window" },
 			{ "Georeference and Rectify", "Georeference with Control Points", "icons/geo/georeference.svg", "view:" + GeoreferenceView.ID, //
@@ -92,14 +105,10 @@ public class GdalView extends ViewPart {
 					"Rectify Camera Photo (Lens, Position, View)", "icons/geo/camerarectify.svg", "camera", //
 					"Georeference from Image (Duplicate, Crop, Scale)", "icons/geo/georeffromimage.svg", "tool:fromimage", //
 					"Extend Canvas (Margin, Coordinates, File)", "icons/geo/extendcanvas.svg", "tool:extend" },
-			{ "Export", "Save Georeferenced Image (GeoTIFF, COG, PNG, ...)", "icons/geo/exportgeotiff.svg", "com.eco.bio7.gdal.exportGeoTiff", //
-					"Export ROIs as Vector Layers", "icons/geo/exportrois.svg", EXPORT_ROIS },
 			{ "R and Python", "Image and ROIs to R", "icons/views/raction.svg", "com.eco.bio7.gdal.toR", //
 					"Image and ROIs to Python", "icons/views/pythonaction.svg", "com.eco.bio7.gdal.toPython", //
 					"Raster from R or Python", "icons/geo/rasterfromscript.svg", "com.eco.bio7.gdal.rasterFromScript", //
-					"Vector Layers from R or Python as ROIs", "icons/geo/vectorfromscript.svg", "com.eco.bio7.gdal.vectorsFromScript", //
-					"ROI Attributes to the Table (Edit, Measurements)", "icons/geo/attributestotable.svg", "tool:attrtable", //
-					"Table to ROI Attributes", "icons/geo/tabletoattributes.svg", "tool:tableattr" },
+					"Vector Layers from R or Python as ROIs", "icons/geo/vectorfromscript.svg", "com.eco.bio7.gdal.vectorsFromScript" },
 			{ "WorldWind", "Add Raster to WorldWind", "icons/geo/worldwindraster.svg", "com.eco.bio7.gdal.rasterWorldWind", //
 					"Add Vector to WorldWind", "icons/geo/worldwindvector.svg", "com.eco.bio7.gdal.vectorWorldWind", //
 					"Show Image and ROIs in WorldWind", "icons/geo/worldwindimage.svg", "com.eco.bio7.gdal.toWorldWind" },
@@ -112,6 +121,10 @@ public class GdalView extends ViewPart {
 			"camera", "Corrects the lens distortion of a photo (e.g., of a quadcopter: DJI calibration from the XMP) and orthorectifies it with the position, the view direction and a flat ground or a terrain model", //
 			"com.eco.bio7.gdal.exportGeoTiff", "Saves the current image with its georeference: GeoTIFF, Cloud Optimized GeoTIFF, GeoPackage, PNG or JPEG with a world file, ERDAS Imagine, ENVI, ASCII Grid or NetCDF; the values or the image as shown", //
 			"tool:attrtable", "The attributes of the ROIs (the properties, e.g. of an imported layer) as a sheet of the Table view, optionally with measurements: edits are written to the ROIs, a row selects its ROI; the exports (vector files, R, Python) write them as columns", //
+			"tool:vectorlayer", "Digitizes features on a georeferenced image (e.g., over a background map): a new layer with fields (text, integer, real) or a layer of the ROI Manager to continue; completed polygons and lines are added, the fields are edited in the Table view", //
+			"tool:addfeature", "Adds the selection of the image (e.g., a rectangle, an oval or points) to the layer being digitized, with the fields of the layer", //
+			"tool:roislayer", "The ROIs of the ROI Manager without a layer (e.g., of Analyze Particles, the Wand tool, a segmentation or ROI Manager operations) or the selected ones as a new vector layer: measured, with the columns of the Results table as fields, the attributes in the table", //
+			"tool:savelayer", "Saves the layer being digitized as GeoPackage with the declared field types (again to the same file; open it with \"Vector as ROIs\" to continue)", //
 			"tool:tableattr", "Writes the current sheet to the attributes of the ROIs: a sheet of \"ROI Attributes to the Table\" (all columns), or a table with a column \"name\" (e.g. results of R) by the names of the ROIs", //
 			"tool:extend", "Extends the current georeferenced image by a margin, to an extent in map coordinates or to the extent of a raster or vector file: the new pixels get no data, the georeference and the ROIs move with the image", //
 			"tool:fromimage", "The georeference of an open image for the current image made from it with ImageJ: the same size, the selection of the image (a crop) or the same extent (scaled)", //
@@ -121,12 +134,16 @@ public class GdalView extends ViewPart {
 			"tool:measure", "Area, perimeter and length on the WGS84 ellipsoid (exact, geodesic), area and length in the projection, center of the ROIs (table)", //
 			"tool:terrain", "Hillshade, slope, aspect, TRI, TPI, roughness of an elevation model (gdaldem) or contour lines as ROIs", //
 			"tool:clip", "A new image clipped to the selection and/or reprojected into another coordinate system or pixel size (gdalwarp)", //
-			"tool:polygonize", "Polygons of thresholded pixels, a mask or the classes of the image as ROIs (with holes), exportable as vector layers", //
+			"tool:polygonize", "Polygons of thresholded pixels (also a color threshold of an RGB image), a mask or the classes of the image as ROIs (with holes), exportable as vector layers", //
 			"tool:rasterize", "ROIs or a vector file burned into a raster on the grid of the image (mask, number, group or attribute)", //
 			"tool:distance", "The distance of each pixel to the nearest feature (ROIs, a mask, thresholded pixels or values) in map units (gdal_proximity)", //
 			"tool:sieve", "Removes the areas of a classified raster smaller than a size: they get the class of their largest neighbour (gdal_sieve)", //
 			"tool:fill", "Fills the gaps (no data, a value or the ROIs) of a raster by interpolation from the pixels around them (gdal_fillnodata)", //
 			"tool:interpolate", "A raster on the grid of the image interpolated from point ROIs or a vector file: inverse distance, nearest, moving average, linear (gdal_grid)", //
+			"tool:extract", "The selection (or the whole image) of a raster opened as a level (a large raster, the pyramid view) read at the full resolution of the raster as new georeferenced image (a polygon selection is kept)", //
+			"tool:overviews", "Builds the overviews (pyramids) of a raster file as gdaladdo: an external .ovr file next to the raster (or inside a GeoTIFF) for fast zooming out of large rasters", //
+			"tool:newimage", "An empty image with a coordinate system (EPSG code, WKT, PROJ) and an extent (longitude/latitude or map coordinates): draw ROIs and export them as vector layers, paint, rasterize vectors or add a background map", //
+			"tool:kriging", "A raster on the grid of the image by kriging of point ROIs or a vector file in R (gstat): the variogram fitted to the points (automatic or a chosen model), ordinary or universal kriging with a trend, the prediction and the kriging variance", //
 			"tool:points", "The values of the open rasters (all channels) at the point ROIs as table, with the attributes of the points (e.g., for R)", //
 			"tool:landscape", "Landscape metrics of a classified raster (FRAGSTATS): area, patches, edges, shape, aggregation of the classes, diversity and contagion of the landscape, a table and image of the patches", //
 			"tool:window", "Diversity (Shannon, Simpson), richness, evenness, the proportion of a class or the majority in a moving window as image");
@@ -214,6 +231,7 @@ public class GdalView extends ViewPart {
 				return;
 			}
 			updateImage();
+			hideEmptyEditorArea();
 			content.getDisplay().timerExec(1000, tick);
 		};
 		content.getDisplay().timerExec(1000, tick);
@@ -221,8 +239,11 @@ public class GdalView extends ViewPart {
 
 	private void button(Composite group, String name, String icon, String action, ICommandService commands) {
 		Button b = new Button(group, SWT.PUSH);
-		ImageDescriptor d = Bio7Plugin.getImageDescriptor(icon);
-		Image img = d == null ? null : d.createImage(false);
+		Image img = largeIcon(icon);
+		if (img == null) {
+			ImageDescriptor d = Bio7Plugin.getImageDescriptor(icon);
+			img = d == null ? null : d.createImage(false);
+		}
 		if (img != null) {
 			images.add(img);
 			b.setImage(img);
@@ -230,8 +251,8 @@ public class GdalView extends ViewPart {
 			b.setText(name);
 		}
 		GridData bd = new GridData(SWT.FILL, SWT.CENTER, true, false);
-		bd.heightHint = 32;
-		bd.widthHint = 40;
+		bd.heightHint = 36;
+		bd.widthHint = 44;
 		b.setLayoutData(bd);
 		String description = DESCRIPTIONS.containsKey(action) ? DESCRIPTIONS.get(action) : description(commands, action);
 		b.setToolTipText(description == null || description.isBlank() ? name : name + "\n" + description);
@@ -242,6 +263,69 @@ public class GdalView extends ViewPart {
 			}
 		});
 		b.addListener(SWT.Selection, e -> run(action));
+	}
+
+	/*
+	 * The editor area of the Geo perspective only with editors: hidden again when
+	 * the last editor is closed or when a file opened from the Project Explorer
+	 * showed it without an editor (e.g., an image opened in ImageJ).
+	 */
+	private void hideEmptyEditorArea() {
+		try {
+			IWorkbenchPage page = getSite().getPage();
+			if (page == null || page.getPerspective() == null || !GeoPerspective.ID.equals(page.getPerspective().getId())) {
+				return;
+			}
+			if (page.isEditorAreaVisible() && page.getEditorReferences().length == 0) {
+				page.setEditorAreaVisible(false);
+			}
+		} catch (RuntimeException e) {
+			/* No page (the view is closing) */
+		}
+	}
+
+	/* The size of the icons of the buttons (the svg icons are drawn for 16 pixels) */
+	private static final int ICON_SIZE = 22;
+
+	/*
+	 * An svg icon (with the icon color of the theme) drawn larger: a copy with the
+	 * size ICON_SIZE in the state location (sharp at every zoom); null for other
+	 * icons or on an error (then the icon in its own size).
+	 */
+	private static Image largeIcon(String path) {
+		if (!path.endsWith(".svg")) {
+			return null;
+		}
+		try {
+			java.net.URL url = com.eco.bio7.util.IconColors.recolored(Bio7Plugin.PLUGIN_ID, path);
+			if (url == null) {
+				url = org.eclipse.core.runtime.FileLocator.find(Bio7Plugin.getDefault().getBundle(), org.eclipse.core.runtime.IPath.fromPortableString(path));
+			}
+			if (url == null) {
+				return null;
+			}
+			String svg;
+			try (java.io.InputStream in = url.openStream()) {
+				svg = new String(in.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
+			}
+			int start = svg.indexOf("<svg"), end = start < 0 ? -1 : svg.indexOf('>', start);
+			if (end < 0) {
+				return null;
+			}
+			String tag = svg.substring(start, end).replaceFirst("\\swidth=\"[^\"]*\"", " width=\"" + ICON_SIZE + "\"").replaceFirst("\\sheight=\"[^\"]*\"",
+					" height=\"" + ICON_SIZE + "\"");
+			String large = svg.substring(0, start) + tag + svg.substring(end);
+			/* The name of the copy changes with the content (the icon color of the theme, a new version of the icon) */
+			String name = path.replaceAll("^.*/", "").replace(".svg", "") + "_" + Integer.toHexString(large.hashCode()) + ".svg";
+			java.nio.file.Path file = Bio7Plugin.getDefault().getStateLocation().append("icons_large").append(name).toFile().toPath();
+			if (!java.nio.file.Files.exists(file)) {
+				java.nio.file.Files.createDirectories(file.getParent());
+				java.nio.file.Files.writeString(file, large, java.nio.charset.StandardCharsets.UTF_8);
+			}
+			return ImageDescriptor.createFromURL(file.toUri().toURL()).createImage(false);
+		} catch (java.io.IOException | RuntimeException e) {
+			return null;
+		}
 	}
 
 	/* The description of a command (plugin.xml) as tooltip */
@@ -291,6 +375,10 @@ public class GdalView extends ViewPart {
 				case "sieve" -> GeoRasterTools.sieve(shell);
 				case "fill" -> GeoRasterTools.fillGaps(shell);
 				case "interpolate" -> GeoRasterTools.interpolate(shell);
+				case "kriging" -> GeoRasterTools.kriging(shell);
+				case "extract" -> GeoLargeRaster.extract(shell);
+				case "overviews" -> GeoOverviews.build(shell);
+				case "newimage" -> GeoNewImage.create(shell);
 				case "points" -> GeoRasterTools.valuesAtPoints(shell);
 				case "landscape" -> GeoLandscape.metrics(shell);
 				case "window" -> GeoLandscape.movingWindow(shell);
@@ -298,6 +386,10 @@ public class GdalView extends ViewPart {
 				case "extend" -> GeoExtend.open(shell);
 				case "attrtable" -> GeoAttributes.toTable(shell);
 				case "tableattr" -> GeoAttributes.fromTable(shell);
+				case "vectorlayer" -> GeoVectorLayer.edit(shell);
+				case "addfeature" -> GeoVectorLayer.addSelection(shell);
+				case "savelayer" -> GeoVectorLayer.save(shell, false);
+				case "roislayer" -> GeoVectorLayer.fromRois(shell);
 				default -> {
 				}
 				}

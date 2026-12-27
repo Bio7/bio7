@@ -1363,7 +1363,7 @@ class GeoGridModel(GridModel):
 
     def background_web(self, name, source, attribution=None):
         """A web map under the grid in Bio7 (in load(); loaded from the internet once and cached): "topo"
-        (OpenTopoMap), "osm" (OpenStreetMap), "satellite" (Sentinel-2 cloudless of EOX) or a tile address with
+        (OpenTopoMap), "osm" (OpenStreetMap), "satellite" (Sentinel-2 cloudless of EOX), the name of a web map of the GDAL preferences ("custom": the first) or a tile address with
         {z}, {x} and {y}. Its attribution is shown in the image; use web maps by the terms of their providers."""
         if not BROWSER:
             _java("background_web", name, source, attribution or "")
@@ -1604,7 +1604,7 @@ class GeoAgentModel(Simulation):
 
     def background_web(self, name, source, attribution=None):
         """A web map under the agents in Bio7 (in load(); loaded from the internet once and cached): "topo"
-        (OpenTopoMap), "osm" (OpenStreetMap), "satellite" (Sentinel-2 cloudless of EOX) or a tile address with
+        (OpenTopoMap), "osm" (OpenStreetMap), "satellite" (Sentinel-2 cloudless of EOX), the name of a web map of the GDAL preferences ("custom": the first) or a tile address with
         {z}, {x} and {y}. Its attribution is shown in the image; use web maps by the terms of their providers."""
         if not BROWSER:
             _java("background_web", name, source, attribution or "")

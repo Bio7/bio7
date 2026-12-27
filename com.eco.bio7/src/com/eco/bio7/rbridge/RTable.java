@@ -73,6 +73,13 @@ public class RTable extends ViewPart {
 	 * the 3D measurements of the rows (the owner of the sheet updates it).
 	 */
 	public static final String ROWS_REMOVED = "bio7.rowsRemoved";
+	/**
+	 * The data key of a sheet (Grid) for a java.util.function.Consumer of int[]
+	 * which deletes the selected rows (the indices) instead of the table, e.g., the
+	 * ROIs of a sheet of ROI attributes (the owner updates the sheet). Unlike
+	 * ROWS_REMOVED the columns can be deleted and cut cuts the texts.
+	 */
+	public static final String ROWS_DELETED = "bio7.rowsDeleted";
 	private static Grid grid;
 	private Action getValues;
 	private FileAction fi = new FileAction();
