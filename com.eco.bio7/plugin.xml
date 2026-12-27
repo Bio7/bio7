@@ -2132,6 +2132,14 @@
             name="Pdf Editor"
             symbolicFontName="com.eco.bio7.pdf.editor">
       </editor>
+      <editor
+            class="com.eco.bio7.geo.GdalOpenEditor"
+            default="false"
+            extensions="tif,tiff,TIF,TIFF,img,jp2,j2k,vrt,asc,dem,hgt,nc,bil,grd,ers,dt0,dt1,dt2,bt,ter,hf2,sigdem,xyz,grb,grb2,grib2,h5,hdf5,fits,sdat,rst,pix,rsw,mpr,rel,mrf,lcp,gpkg,mbtiles,ntf,cub,lbl,kap,gtx,gsb,byn,jpg,jpeg,png,gif,bmp,webp,jxl,avif,heic,exr"
+            icon="icons/geo/raster.svg"
+            id="com.eco.bio7.geo.gdalOpenEditor"
+            name="GDAL Raster (georeferenced)">
+      </editor>
    </extension>
    
   
