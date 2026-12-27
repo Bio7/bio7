@@ -608,7 +608,7 @@ public class SectorSelector extends WWObjectImpl
 
     protected void setCursor(Cursor cursor)
     {
-        ((Component) this.getWwd()).setCursor(cursor != null ? cursor : Cursor.getDefaultCursor());
+        com.eco.bio7.worldwind.swt.WorldWindowNewtCanvasSWT.setCursor(this.getWwd(), cursor != null ? cursor : Cursor.getDefaultCursor());
     }
 
     protected static class RegionShape extends SurfaceSector

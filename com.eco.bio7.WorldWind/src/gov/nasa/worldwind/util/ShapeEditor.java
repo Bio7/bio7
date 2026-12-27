@@ -699,7 +699,7 @@ public class ShapeEditor implements SelectListener, PropertyChangeListener
         getWwd().removeSelectListener(this);
         getWwd().getSceneController().removePropertyChangeListener(this);
 
-        ((Component) this.getWwd()).setCursor(null);
+        com.eco.bio7.worldwind.swt.WorldWindowNewtCanvasSWT.setCursor(this.getWwd(), null);
     }
 
     /**
@@ -744,7 +744,7 @@ public class ShapeEditor implements SelectListener, PropertyChangeListener
             this.active = false;
             this.activeOperation = NONE;
             this.previousPosition = null;
-            ((Component) this.getWwd()).setCursor(null);
+            com.eco.bio7.worldwind.swt.WorldWindowNewtCanvasSWT.setCursor(this.getWwd(), null);
             this.removeShadowShape();
             this.updateAnnotation(null);
         }
@@ -764,7 +764,7 @@ public class ShapeEditor implements SelectListener, PropertyChangeListener
             else if (event.getTopObject() != null && event.getTopObject() instanceof Marker)
                 cursor = Cursor.getPredefinedCursor(Cursor.CROSSHAIR_CURSOR);
 
-            ((Component) this.getWwd()).setCursor(cursor);
+            com.eco.bio7.worldwind.swt.WorldWindowNewtCanvasSWT.setCursor(this.getWwd(), cursor);
 
             // Update the shape or control point annotation.
             if (this.getActiveOperation() == MOVING && event.getTopObject() == this.getShape())

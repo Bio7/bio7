@@ -58,6 +58,49 @@ import com.jogamp.newt.swt.NewtCanvasSWT;
 public class WorldWindowNewtCanvasSWT extends NewtCanvasSWT implements WorldWindow, PropertyChangeListener
 {
 	/**
+	 * Sets the cursor of a WorldWindow given as AWT cursor (null: the default):
+	 * on an AWT component directly, on this SWT canvas as the matching SWT
+	 * system cursor (the cursor of the measure tool and the shape editor).
+	 */
+	public static void setCursor(WorldWindow wwd, java.awt.Cursor cursor)
+	{
+		if (wwd instanceof java.awt.Component c)
+		{
+			c.setCursor(cursor);
+			return;
+		}
+		if (!(wwd instanceof WorldWindowNewtCanvasSWT canvas) || canvas.isDisposed())
+		{
+			return;
+		}
+		int type = cursor == null ? java.awt.Cursor.DEFAULT_CURSOR : cursor.getType();
+		int swt = switch (type)
+		{
+			case java.awt.Cursor.CROSSHAIR_CURSOR -> org.eclipse.swt.SWT.CURSOR_CROSS;
+			case java.awt.Cursor.MOVE_CURSOR -> org.eclipse.swt.SWT.CURSOR_SIZEALL;
+			case java.awt.Cursor.N_RESIZE_CURSOR -> org.eclipse.swt.SWT.CURSOR_SIZEN;
+			case java.awt.Cursor.NE_RESIZE_CURSOR -> org.eclipse.swt.SWT.CURSOR_SIZENE;
+			case java.awt.Cursor.E_RESIZE_CURSOR -> org.eclipse.swt.SWT.CURSOR_SIZEE;
+			case java.awt.Cursor.SE_RESIZE_CURSOR -> org.eclipse.swt.SWT.CURSOR_SIZESE;
+			case java.awt.Cursor.S_RESIZE_CURSOR -> org.eclipse.swt.SWT.CURSOR_SIZES;
+			case java.awt.Cursor.SW_RESIZE_CURSOR -> org.eclipse.swt.SWT.CURSOR_SIZESW;
+			case java.awt.Cursor.W_RESIZE_CURSOR -> org.eclipse.swt.SWT.CURSOR_SIZEW;
+			case java.awt.Cursor.NW_RESIZE_CURSOR -> org.eclipse.swt.SWT.CURSOR_SIZENW;
+			case java.awt.Cursor.HAND_CURSOR -> org.eclipse.swt.SWT.CURSOR_HAND;
+			case java.awt.Cursor.WAIT_CURSOR -> org.eclipse.swt.SWT.CURSOR_WAIT;
+			case java.awt.Cursor.TEXT_CURSOR -> org.eclipse.swt.SWT.CURSOR_IBEAM;
+			default -> -1;
+		};
+		/* Called on the AWT event thread: the SWT cursor on the SWT thread (system cursors are not disposed) */
+		canvas.getDisplay().asyncExec(() -> {
+			if (!canvas.isDisposed())
+			{
+				canvas.setCursor(swt < 0 ? null : canvas.getDisplay().getSystemCursor(swt));
+			}
+		});
+	}
+
+	/**
 	 * Returns a {@link GLCapabilities} identifying default graphics features to
 	 * request. The capabilities instance returned requests a frame buffer with
 	 * 8 bits each of red, green, blue and alpha, a 24-bit depth buffer, double

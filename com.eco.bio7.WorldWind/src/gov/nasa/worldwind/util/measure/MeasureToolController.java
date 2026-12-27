@@ -549,7 +549,8 @@ public class MeasureToolController extends MouseAdapter
 
     protected void setComponentCursor(Cursor cursor)
     {
-        ((Component) this.measureTool.getWwd()).setCursor(cursor != null ? cursor : Cursor.getDefaultCursor());
+        /* Bio7: also the SWT WorldWindow (no AWT component) */
+        com.eco.bio7.worldwind.swt.WorldWindowNewtCanvasSWT.setCursor(this.measureTool.getWwd(), cursor != null ? cursor : Cursor.getDefaultCursor());
     }
 
 
