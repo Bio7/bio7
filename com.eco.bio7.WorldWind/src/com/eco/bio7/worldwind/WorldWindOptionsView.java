@@ -1860,6 +1860,25 @@ public class WorldWindOptionsView extends ViewPart {
 		// Set the focus
 	}
 
+	/**
+	 * Rebuilds the list of the layers of the tab "Default Layers" (e.g., after the
+	 * web maps of the preferences have changed).
+	 */
+	public static void refreshLayerList() {
+		WorldWindOptionsView v = optionsInstance;
+		if (v == null || v.composite == null || v.composite.isDisposed()) {
+			return;
+		}
+		Control[] children = v.composite.getChildren();
+		/* The first child is the button of the sources */
+		for (int i = 1; i < children.length; i++) {
+			children[i].dispose();
+		}
+		v.checkBoxes.clear();
+		v.addLayerControls();
+		v.composite.layout(true, true);
+	}
+
 	public void createLayers() {
 
 		int ystart = 38;
@@ -1879,6 +1898,17 @@ public class WorldWindOptionsView extends ViewPart {
 			insertBeforePlacenames(WorldWindView.getWwd(), mgrsLayer);
 
 			wC.addSelectListener(new ViewControlsSelectListener(wC, viewControlsLayer));
+			addLayerControls();
+		}
+	}
+
+	/* If the states of the layers at startup were applied (not again in a rebuilt list) */
+	private boolean layerDefaultsApplied;
+
+	/* A check box (and an opacity slider for the maps) for each layer */
+	private void addLayerControls() {
+		if (wC != null) {
+			layers = wC.getModel().getLayers();
 			for (int i = 0; i < layers.size(); i++) {
 				final Layer layer = layers.get(i);
 				// System.out.println(layer.getName());
@@ -1888,7 +1918,10 @@ public class WorldWindOptionsView extends ViewPart {
 				gd_btnCheckButton.heightHint = 40;
 				b.setLayoutData(gd_btnCheckButton);
 				b.setText(layer.getName());
-				if (layer.getName().equals("Lat-Lon Graticule")) {
+				if (layerDefaultsApplied) {
+					/* A rebuilt list: the current state of the layers */
+					b.setSelection(layer.isEnabled());
+				} else if (layer.getName().equals("Lat-Lon Graticule")) {
 					b.setSelection(false);
 				} else if (layer.getName().equals("MGRS Graticule")) {
 					b.setSelection(false);
@@ -1938,7 +1971,7 @@ public class WorldWindOptionsView extends ViewPart {
 					b.setSelection(layer.isEnabled());
 				}
 				/* The source of the data (to cite) */
-				String credit = LayerSources.credit(layer.getName());
+				String credit = LayerSources.credit(layer);
 				if (credit != null) {
 					b.setToolTipText(credit);
 				}
@@ -1965,13 +1998,14 @@ public class WorldWindOptionsView extends ViewPart {
 						|| layer.getName().equals("i-cubed Landsat") || layer.getName().equals("Blue Marble (WMS) 2004")
 						|| layer.getName().equals("NASA Blue Marble Image")
 						|| layer.getName().equals("Sentinel-2 cloudless 2016 (EOX)")
-						|| layer.getName().equals("USGS Urban Area Ortho")) {
+						|| layer.getName().equals("USGS Urban Area Ortho") || layer.getValue(WebMapLayers.WEB_MAP) != null) {
 
 					final Scale scale = new Scale(composite, SWT.NONE);
 					scale.setLayoutData(new GridData(SWT.FILL, SWT.CENTER, true, false, 1, 1));
 					scale.setMinimum(1);
 					scale.setMaximum(100);
-					scale.setSelection(100);
+					/* The opacity of the layer (also in a rebuilt list) */
+					scale.setSelection(Math.max(1, (int) Math.round(layer.getOpacity() * 100)));
 					scale.addSelectionListener(new SelectionAdapter() {
 						public void widgetSelected(final SelectionEvent e) {
 							layer.setOpacity(((double) scale.getSelection()) / 100);
@@ -1986,6 +2020,7 @@ public class WorldWindOptionsView extends ViewPart {
 				// b.setBounds(10, ystart, 200, 40);
 				// ystart = ystart + 65;
 			}
+			layerDefaultsApplied = true;
 		}
 	}
 

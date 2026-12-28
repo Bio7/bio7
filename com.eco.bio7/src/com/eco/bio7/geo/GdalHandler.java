@@ -356,7 +356,7 @@ public class GdalHandler extends AbstractHandler {
 	 * If the layers reach beyond the image: asks to extend the image (in a job;
 	 * the dialog and the extension in the UI thread). False: canceled.
 	 */
-	private static boolean extendIfNeeded(Shell shell, ImagePlus imp, java.util.List<Path> files) {
+	static boolean extendIfNeeded(Shell shell, ImagePlus imp, java.util.List<Path> files) {
 		java.awt.Rectangle area = GdalVectorMap.extendedArea(imp, files);
 		if (area == null) {
 			return true;
@@ -392,7 +392,7 @@ public class GdalHandler extends AbstractHandler {
 	 * WorldWind, by default), else opens the WorldWind view if it is not open (UI
 	 * thread)
 	 */
-	private static boolean openWorldWind(Shell shell) {
+	static boolean openWorldWind(Shell shell) {
 		try {
 			org.eclipse.ui.IWorkbench wb = org.eclipse.ui.PlatformUI.getWorkbench();
 			org.eclipse.ui.IWorkbenchWindow window = wb.getActiveWorkbenchWindow();
@@ -409,9 +409,14 @@ public class GdalHandler extends AbstractHandler {
 	}
 
 	/* Waits (in a job) until the globe of the opened WorldWind view exists (at most 15 s) */
-	private static void waitForWorldWind() throws InterruptedException {
+	static void waitForWorldWind() throws InterruptedException {
+		boolean opened = com.eco.bio7.worldwind.WorldWindView.getWwd() == null;
 		for (int i = 0; i < 150 && com.eco.bio7.worldwind.WorldWindView.getWwd() == null; i++) {
 			Thread.sleep(100);
+		}
+		if (opened) {
+			/* A new view sets its first position when it is drawn: a flight to a layer before would be lost */
+			Thread.sleep(1500);
 		}
 	}
 

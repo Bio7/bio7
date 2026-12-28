@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Bio7 icon: map layout (a page with a map frame, a title and a north arrow) -->
+<svg xmlns="http://www.w3.org/2000/svg" version="1.1" width="16" height="16" viewBox="0 0 16 16">
+<rect x="1.5" y="1.5" width="13" height="13" rx="1" fill="#638d43" fill-opacity="0.12" stroke="#638d43" stroke-width="1"/>
+<rect x="3.5" y="3" width="6" height="1.4" fill="#638d43"/>
+<rect x="3.5" y="5.6" width="9" height="7" fill="#638d43" fill-opacity="0.3" stroke="#638d43" stroke-width="0.8"/>
+<path d="M3.9 11.2 C5.5 9.2 7 10.6 8.4 8.6 C9.6 7 11 7.6 12.1 6.6" fill="none" stroke="#638d43" stroke-width="0.9"/>
+<path d="M11.2 7.3 L12.6 10.9 L11.2 10.1 L9.8 10.9 Z" fill="#638d43" transform="translate(0 -1.2)"/>
+</svg>

@@ -41,6 +41,7 @@ import org.eclipse.swt.widgets.Text;
 
 import com.eco.bio7.gdal.CoordinateTransform;
 import com.eco.bio7.gdal.Gdal;
+import com.eco.bio7.gdal.GdalDataset;
 import com.eco.bio7.gdal.GdalException;
 import com.eco.bio7.gdal.SpatialReference;
 
@@ -71,6 +72,12 @@ public class CameraDialog extends Dialog {
 	private Combo mode, crs, resampling, model;
 	private Label info;
 	private Map<String, String> meta;
+	/* Lensfun, Calibration and Paste: enabled with a photo (they need its camera, focal length and size) */
+	private Button[] lensButtonsWithPhoto = new Button[0];
+	private Label lensHint;
+	/* The image of the canvas as the photo (instead of a file): its pixels are corrected, the EXIF/XMP is read from its file if it has one */
+	private ImagePlus canvas;
+	private static final String CURRENT = "Current image: ";
 
 	public CameraDialog(Shell shell) {
 		super(shell);
@@ -88,11 +95,45 @@ public class CameraDialog extends Dialog {
 		Composite c = (Composite) super.createDialogArea(parent);
 		c.setLayout(new GridLayout(3, false));
 		Label intro = new Label(c, SWT.WRAP);
-		intro.setText("Corrects the lens distortion of a photo (e.g., of a quadcopter) and projects it to the ground with the position and view direction of the camera. "
+		intro.setText("Corrects the lens distortion of a photo or of the image of the canvas (e.g., of a quadcopter) and projects it to the ground with the position and view direction of the camera. "
 				+ "The values are read from the EXIF and XMP of the photo (DJI with lens calibration, Parrot) and can be changed.");
 		intro.setLayoutData(wide(3, 520));
 
-		image = fileRow(c, "Photo:", "The photo (JPEG or TIFF with EXIF/XMP)", false);
+		new Label(c, SWT.NONE).setText("Photo:");
+		image = new Text(c, SWT.BORDER);
+		image.setToolTipText("The photo (JPEG or TIFF with EXIF/XMP) or the image of the canvas (Current Image)");
+		GridData id = new GridData(SWT.FILL, SWT.CENTER, true, false);
+		id.widthHint = 340;
+		image.setLayoutData(id);
+		Composite photoButtons = new Composite(c, SWT.NONE);
+		GridLayout pl = new GridLayout(2, true);
+		pl.marginWidth = 0;
+		pl.marginHeight = 0;
+		photoButtons.setLayout(pl);
+		photoButtons.setLayoutData(new GridData(SWT.FILL, SWT.CENTER, false, false));
+		Button browse = new Button(photoButtons, SWT.PUSH);
+		browse.setText("Browse...");
+		browse.setLayoutData(new GridData(SWT.FILL, SWT.CENTER, true, false));
+		browse.addListener(SWT.Selection, e -> {
+			String f = new FileDialog(getShell(), SWT.OPEN).open();
+			if (f != null) {
+				image.setText(f);
+			}
+		});
+		Button useCurrent = new Button(photoButtons, SWT.PUSH);
+		useCurrent.setText("Current Image");
+		useCurrent.setToolTipText("Corrects the image of the canvas (also an edited, cropped or unsaved one); the camera values are read from its photo file if it has one, "
+				+ "otherwise enter them");
+		useCurrent.setLayoutData(new GridData(SWT.FILL, SWT.CENTER, true, false));
+		useCurrent.addListener(SWT.Selection, e -> {
+			ImagePlus imp = WindowManager.getCurrentImage();
+			if (imp == null) {
+				info.setText("There is no image in the canvas.");
+				info.getParent().layout(true, true);
+			} else {
+				useCanvas(imp);
+			}
+		});
 		info = new Label(c, SWT.WRAP);
 		info.setLayoutData(wide(3, 520));
 		new Label(c, SWT.NONE).setText("Task:");
@@ -110,7 +151,7 @@ public class CameraDialog extends Dialog {
 		model.setLayoutData(new GridData(SWT.FILL, SWT.CENTER, true, false, 2, 1));
 		model.addListener(SWT.Selection, e -> update());
 		Composite lensButtons = new Composite(lens, SWT.NONE);
-		GridLayout bl = new GridLayout(3, false);
+		GridLayout bl = new GridLayout(4, false);
 		bl.marginWidth = 0;
 		bl.marginHeight = 0;
 		lensButtons.setLayout(bl);
@@ -129,6 +170,19 @@ public class CameraDialog extends Dialog {
 		paste.setToolTipText("A camera calibration in the YAML format of OpenCV from the clipboard (e.g., copied by the BoofCV lens calibration)");
 		paste.setLayoutData(new GridData(SWT.FILL, SWT.CENTER, true, false));
 		paste.addListener(SWT.Selection, e -> pasteCalibration());
+		Button lines = new Button(lensButtons, SWT.PUSH);
+		lines.setText("Lines...");
+		lines.setToolTipText("The distortion from segmented lines drawn on the image along edges that are straight in the scene (selection and ROI Manager)");
+		lines.setLayoutData(new GridData(SWT.FILL, SWT.CENTER, true, false));
+		lines.addListener(SWT.Selection, e -> fromLines());
+		lensButtonsWithPhoto = new Button[] { lensfun, calibration, paste, lines };
+		lensHint = new Label(lens, SWT.WRAP);
+		lensHint.setLayoutData(wide(4, 480));
+		for (Button b : lensButtonsWithPhoto) {
+			b.setToolTipText(b.getToolTipText() + " (after choosing a photo: it needs the camera, the focal length and the size of the photo)");
+			b.setEnabled(false);
+		}
+		enableLensButtons(false);
 		lensfun.addListener(SWT.Selection, e -> {
 			if (meta == null) {
 				info.setText("Please choose a photo first.");
@@ -182,18 +236,35 @@ public class CameraDialog extends Dialog {
 		output = fileRow(c, "Orthoimage:", "The GeoTIFF to write", true);
 
 		image.addListener(SWT.Modify, e -> readPhoto());
+		ImagePlus currentImage = WindowManager.getCurrentImage();
 		String current = currentFile();
-		if (current != null) {
+		if (current != null && !currentImage.changes && sameSize(currentImage, current)) {
 			image.setText(current);
+		} else if (currentImage != null) {
+			useCanvas(currentImage);
 		} else {
 			readPhoto();
 		}
 		return c;
 	}
 
-	/* The file of the current image (if it is a photo) */
-	private static String currentFile() {
-		ImagePlus imp = WindowManager.getCurrentImage();
+	private void useCanvas(ImagePlus imp) {
+		canvas = imp;
+		image.setText(CURRENT + imp.getTitle());
+	}
+
+	/* The canvas image has the size of its photo file (not cropped or scaled) */
+	private static boolean sameSize(ImagePlus imp, String file) {
+		try {
+			Map<String, String> m = CameraModel.readMetadata(Path.of(file));
+			return Integer.parseInt(m.get("width")) == imp.getWidth() && Integer.parseInt(m.get("height")) == imp.getHeight();
+		} catch (IOException | RuntimeException e) {
+			return false;
+		}
+	}
+
+	/* The file of the photo of an image (JPEG, TIFF, DNG) */
+	private static String photoFile(ImagePlus imp) {
 		FileInfo fi = imp == null ? null : imp.getOriginalFileInfo();
 		if (fi == null || fi.directory == null || fi.fileName == null) {
 			return null;
@@ -203,9 +274,20 @@ public class CameraDialog extends Dialog {
 		return Files.isRegularFile(p) && (n.endsWith(".jpg") || n.endsWith(".jpeg") || n.endsWith(".tif") || n.endsWith(".tiff") || n.endsWith(".dng")) ? p.toString() : null;
 	}
 
+	/* The file of the current image (if it is a photo) */
+	private static String currentFile() {
+		return photoFile(WindowManager.getCurrentImage());
+	}
+
 	private void readPhoto() {
 		meta = null;
+		enableLensButtons(false);
 		String f = image.getText().trim();
+		if (canvas != null && f.equals(CURRENT + canvas.getTitle())) {
+			readCanvas();
+			return;
+		}
+		canvas = null;
 		if (f.isEmpty() || !Files.isRegularFile(Path.of(f))) {
 			info.setText(f.isEmpty() ? "Please choose a photo." : "The photo does not exist.");
 			update();
@@ -218,6 +300,47 @@ public class CameraDialog extends Dialog {
 			update();
 			return;
 		}
+		showPhoto(f.replaceAll("\\.[A-Za-z0-9]+$", "") + "_ortho.tif", "");
+	}
+
+	/* The canvas image as the photo: the camera values of its file (if any), the size of the canvas image */
+	private void readCanvas() {
+		if (WindowManager.getImage(canvas.getID()) == null) {
+			canvas = null;
+			info.setText("The image is closed. Please choose a photo.");
+			update();
+			return;
+		}
+		String file = photoFile(canvas);
+		meta = new java.util.LinkedHashMap<>();
+		String note = "";
+		if (file != null) {
+			try {
+				meta = CameraModel.readMetadata(Path.of(file));
+			} catch (IOException | GdalException e) {
+				note = " (the camera values of " + Path.of(file).getFileName() + " could not be read)";
+			}
+		} else {
+			note = " (no photo file with EXIF: please enter the camera values)";
+		}
+		boolean resized = meta.containsKey("width") && (Integer.parseInt(meta.get("width")) != canvas.getWidth() || Integer.parseInt(meta.get("height")) != canvas.getHeight());
+		if (resized) {
+			/* The calibration in pixels and the principal point belong to the full photo */
+			for (String k : new String[] { "fx", "fy", "cx", "cy", "k1", "k2", "k3", "p1", "p2" }) {
+				meta.remove(k);
+			}
+			note = " (cropped or scaled: the lens calibration of the photo is not used, please check the focal length and the principal point)";
+		}
+		meta.put("width", Integer.toString(canvas.getWidth()));
+		meta.put("height", Integer.toString(canvas.getHeight()));
+		String base = file != null ? file.replaceAll("\\.[A-Za-z0-9]+$", "")
+				: Path.of(System.getProperty("user.home"), canvas.getTitle().replaceAll("\\.[A-Za-z0-9]+$", "").replaceAll("[\\\\/:*?\"<>|]", "_")).toString();
+		showPhoto(base + "_ortho.tif", note);
+	}
+
+	/* Fills the fields with the values of the photo (meta) */
+	private void showPhoto(String ortho, String note) {
+		enableLensButtons(true);
 		double w = Double.parseDouble(meta.get("width")), h = Double.parseDouble(meta.get("height"));
 		StringBuilder s = new StringBuilder(meta.getOrDefault("model", "Camera") + ": " + meta.get("width") + " x " + meta.get("height") + " pixels");
 		boolean dewarped = "1".equals(meta.get("dewarped"));
@@ -257,6 +380,7 @@ public class CameraDialog extends Dialog {
 				set(text(k), "0");
 			}
 		}
+		s.append(note);
 		set(lon, meta.get("lon"));
 		set(lat, meta.get("lat"));
 		set(height, meta.get("relativeAltitude"));
@@ -271,8 +395,115 @@ public class CameraDialog extends Dialog {
 		}
 		/* "&" is a mnemonic of a label (e.g., "& compatibles" of Lensfun) */
 		info.setText(s.toString().replace("&", "&&"));
-		output.setText(f.replaceAll("\\.[A-Za-z0-9]+$", "") + "_ortho.tif");
+		output.setText(ortho);
 		update();
+	}
+
+	private void enableLensButtons(boolean on) {
+		if (lensHint != null && !lensHint.isDisposed()) {
+			lensHint.setText(on ? "Lensfun: the lens of the camera from the Lensfun database. Calibration: an OpenCV YAML file (e.g., from checkerboard photos "
+					+ "with BoofCV), scaled to the size of the photo. Paste: the same from the clipboard. Lines: fitted to segmented lines drawn on the image "
+					+ "along edges that are straight in the scene."
+					: "Choose a photo first: Lensfun needs its camera and focal length, a calibration (OpenCV YAML) is scaled to its size.");
+			lensHint.getParent().layout(true, true);
+		}
+		for (Button b : lensButtonsWithPhoto) {
+			if (!b.isDisposed()) {
+				b.setEnabled(on);
+			}
+		}
+	}
+
+	/* The distortion from segmented lines on the image along edges that are straight in the scene (plumb line method) */
+	private void fromLines() {
+		if (meta == null) {
+			info.setText("Please choose a photo first.");
+			return;
+		}
+		int w = Integer.parseInt(meta.get("width")), h = Integer.parseInt(meta.get("height"));
+		/* The lines are drawn on the canvas image (the chosen one, else the current image of the size of the photo) */
+		ImagePlus imp = canvas != null ? canvas : WindowManager.getCurrentImage();
+		if (imp == null || imp.getWidth() != w || imp.getHeight() != h) {
+			GeoAnalysis.info(getShell(), "Lens from Lines", "Please open the photo in the canvas (" + w + " x " + h
+					+ " pixels) and draw segmented lines (at least 3 points each) along edges that are straight in the scene, e.g., field borders, roads, walls. "
+					+ "Lines near the image corners determine the distortion best; add several lines to the ROI Manager.");
+			return;
+		}
+		java.util.List<double[][]> lines = LensLines.polylines(imp);
+		int points = lines.stream().mapToInt(l -> l.length).sum();
+		GeoOptionsDialog d = new GeoOptionsDialog(getShell(), "Lens from Lines",
+				lines.size() + " segmented line(s) with " + points + " points on " + imp.getTitle() + " (selection and ROI Manager). The lines follow edges that are straight "
+						+ "in the scene; the radial distortion is fitted so that they become straight. Lines do not determine the focal length: the coefficients are "
+						+ "converted to the focal length of the dialog (half of the image diagonal if it is empty).",
+				"Fit");
+		int coeffs = d.choice("Distortion:", new String[] { "k1 (moderate)", "k1, k2 (strong, wide angle)", "k1, k2, k3 (fisheye-like)" }, PREFS.getInt("linesCoeffs", 1),
+				"The number of radial coefficients: more need more and longer lines reaching the image corners");
+		int center = d.check("Fit the distortion center (else the image center)", PREFS.getBoolean("linesCenter", false),
+				"Needs lines all over the image; a cropped photo has its distortion center away from the image center");
+		int correct = d.check("Show the corrected image (a new image)", PREFS.getBoolean("linesCorrect", true),
+				"Besides filling the lens values: the photo without the distortion as a new image");
+		int straighten = d.check("Make the lines horizontal and vertical (perspective)", PREFS.getBoolean("linesPerspective", true),
+				"The corrected image looks straight down on the plane of the lines: at least two lines closer to the horizontal or two closer to the vertical");
+		int extent = d.choice("Extent:", LensLines.EXTENTS, PREFS.getInt("linesExtent", 0), "Rectilinear: the largest rectangle without empty corners");
+		int showLines = d.check("Show the corrected lines on the image", PREFS.getBoolean("linesShow", true), "The lines as an overlay (cyan) to check the straightness");
+		d.onChange(o -> {
+			boolean on = Boolean.parseBoolean(o.live(correct));
+			o.enable(straighten, on);
+			o.enable(extent, on);
+			o.enable(showLines, on);
+		});
+		if (d.open() != OK) {
+			return;
+		}
+		boolean doCorrect = Boolean.parseBoolean(d.get(correct)), doPerspective = Boolean.parseBoolean(d.get(straighten)), doShow = Boolean.parseBoolean(d.get(showLines));
+		int ext = d.index(extent);
+		PREFS.putBoolean("linesCorrect", doCorrect);
+		PREFS.putBoolean("linesPerspective", doPerspective);
+		PREFS.putInt("linesExtent", ext);
+		PREFS.putBoolean("linesShow", doShow);
+		int radial = d.index(coeffs) + 1;
+		boolean fitCenter = Boolean.parseBoolean(d.get(center));
+		PREFS.putInt("linesCoeffs", radial - 1);
+		PREFS.putBoolean("linesCenter", fitCenter);
+		LensLines.Result r;
+		try {
+			r = LensLines.calibrate(lines, w, h, radial, fitCenter);
+		} catch (IllegalArgumentException ex) {
+			GeoAnalysis.info(getShell(), "Lens from Lines", ex.getMessage());
+			return;
+		}
+		double focal;
+		try {
+			focal = fx.getText().isBlank() ? Double.NaN : Double.parseDouble(fx.getText().trim());
+		} catch (NumberFormatException ex) {
+			focal = Double.NaN;
+		}
+		setLens(r.lens(focal));
+		info.setText(withoutLens(info.getText()) + String.format(Locale.ROOT, " Lens: from %d lines (%d points), distance to straight lines %.2f px before, %.2f px after.",
+				lines.size(), points, r.rmsBefore(), r.rmsAfter()));
+		info.getParent().layout(true, true);
+		if (doCorrect) {
+			LensLines.Result fit = r;
+			GdalHandler.run("Lens from lines " + imp.getTitle(), getParentShell(), () -> {
+				LensLines.Homography hom = null;
+				String note = "";
+				if (doPerspective) {
+					try {
+						hom = LensLines.perspective(fit, lines, w, h);
+						if (hom == null) {
+							note = ", perspective not corrected (two lines closer to the horizontal or to the vertical are needed)";
+						}
+					} catch (IllegalArgumentException ex) {
+						note = ", perspective not corrected: " + ex.getMessage();
+					}
+				}
+				int[] b = LensLines.bounds(fit, ext, w, h, hom);
+				ImagePlus out = LensLines.render(imp, fit, b, hom, doShow ? lines : null);
+				Display.getDefault().syncExec(out::show);
+				System.out.println(String.format(Locale.ROOT, "Lens from %d lines of %s: straightness %.2f px before, %.2f px after, %d x %d pixels%s", lines.size(), imp.getTitle(),
+						fit.rmsBefore(), fit.rmsAfter(), b[2], b[3], note));
+			});
+		}
 	}
 
 	/* A camera calibration of OpenCV (YAML text) from the clipboard for the lens */
@@ -429,15 +660,17 @@ public class CameraDialog extends Dialog {
 			return;
 		}
 		String src = image.getText().trim();
+		ImagePlus source = canvas;
+		String name = source != null ? source.getTitle() : Path.of(src).getFileName().toString();
 		PREFS.putInt("mode", mode.getSelectionIndex());
 		Shell shell = getParentShell();
 		if (mode.getSelectionIndex() == 1) {
 			String summary = String.format(Locale.ROOT, "%s, f %.1f px, k1 %s, k2 %s, k3 %s, p1 %s, p2 %s", model.getText(), lens.fx(), CameraModel.num(lens.k1()),
 					CameraModel.num(lens.k2()), CameraModel.num(lens.k3()), CameraModel.num(lens.p1()), CameraModel.num(lens.p2()));
-			GdalHandler.run("Lens correction " + Path.of(src).getFileName(), shell, () -> {
-				ImagePlus imp = CameraModel.undistort(GdalImageJ.open(Path.of(src)), lens);
+			GdalHandler.run("Lens correction " + name, shell, () -> {
+				ImagePlus imp = CameraModel.undistort(source != null ? source : GdalImageJ.open(Path.of(src)), lens);
 				Display.getDefault().syncExec(imp::show);
-				System.out.println("Lens correction of " + src + ": " + summary);
+				System.out.println("Lens correction of " + (source != null ? name : src) + ": " + summary);
 			});
 			super.okPressed();
 			return;
@@ -476,14 +709,28 @@ public class CameraDialog extends Dialog {
 		PREFS.put("crs", crs.getText().trim());
 		String target = srs, method = resampling.getText();
 		int w = Integer.parseInt(meta.get("width")), h = Integer.parseInt(meta.get("height"));
-		GdalHandler.run("Rectify " + Path.of(src).getFileName(), shell, () -> {
+		GdalHandler.run("Rectify " + name, shell, () -> {
 			Path dir = Files.createTempDirectory("camerarect");
 			try {
-				Result r = rectify(src, w, h, lens, lo, la, z, ya, pi, ro, demFile, target, px, method, Path.of(out), dir);
+				String photo = src;
+				if (source != null) {
+					/* The pixels of the canvas image as a TIFF for GDAL (a copy: saving would rename the image) */
+					Path tif = dir.resolve("canvas.tif");
+					ImagePlus copy = source.crop("whole-slice");
+					if (copy.getBitDepth() == 8 && copy.getProcessor().isColorLut() && !copy.getProcessor().isPseudoColorLut()) {
+						/* Indexed colors (e.g., a PNG with a palette): GDAL would interpolate the indices of the palette */
+						copy.setProcessor(copy.getProcessor().convertToRGB());
+					}
+					if (!new ij.io.FileSaver(copy).saveAsTiff(tif.toString())) {
+						throw new IOException("The image could not be written for the rectification: " + tif);
+					}
+					photo = tif.toString();
+				}
+				Result r = rectify(photo, w, h, lens, lo, la, z, ya, pi, ro, demFile, target, px, method, Path.of(out), dir);
 				ImagePlus imp = GdalImageJ.open(Path.of(out));
 				Display.getDefault().syncExec(imp::show);
 				GeoView.showFor(imp);
-				System.out.println(String.format(Locale.ROOT, "Rectified %s: %s, %d control points, pixel size %.3g m%s%s", src, target, r.gcps(), r.pixelSize(),
+				System.out.println(String.format(Locale.ROOT, "Rectified %s: %s, %d control points, pixel size %.3g m%s%s", source != null ? name : src, target, r.gcps(), r.pixelSize(),
 						demFile.isEmpty() ? ", flat ground " + z + " m below the camera" : ", terrain model " + demFile, r.firstRow() > 0 ? ", rows above " + r.firstRow() + " left out (horizon)" : ""));
 			} finally {
 				try (var s = Files.list(dir)) {
@@ -510,6 +757,10 @@ public class CameraDialog extends Dialog {
 	 */
 	static Result rectify(String src, int w, int h, CameraModel.Lens lens, double lon, double lat, double z, double yaw, double pitch, double roll, String demFile, String srs,
 			double pixelSize, String method, Path out, Path dir) throws IOException {
+		if (!lens.covers(w, h)) {
+			throw new GdalException("The lens values give no viewing direction for the edges of the image (the distortion model folds back): "
+					+ "check the focal length and k1, k2, k3 (e.g., with a calibration or Lensfun).");
+		}
 		double[] c, north;
 		try (SpatialReference wgs = SpatialReference.fromEpsg(4326); SpatialReference t = SpatialReference.fromUserInput(srs); CoordinateTransform ct = wgs.transformTo(t)) {
 			c = ct.transform(lon, lat);
@@ -563,6 +814,12 @@ public class CameraDialog extends Dialog {
 			}
 		}
 		List<String> t = new ArrayList<>(List.of("-of", "VRT", "-a_srs", srs));
+		try (GdalDataset ds = Gdal.open(src)) {
+			if (ds.bandCount() == 1 && ds.band(1).colorTable() != null) {
+				/* Indexed colors (e.g., a PNG with a palette): the warp would interpolate the indices of the palette */
+				t.addAll(List.of("-expand", "rgb"));
+			}
+		}
 		if (firstRow > 0) {
 			t.addAll(List.of("-srcwin", "0", Integer.toString(firstRow), Integer.toString(w), Integer.toString(h - firstRow)));
 		}

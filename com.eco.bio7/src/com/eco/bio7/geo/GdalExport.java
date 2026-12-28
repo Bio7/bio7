@@ -74,7 +74,9 @@ public final class GdalExport {
 		SPATIALITE("SpatiaLite (*.sqlite, all layers in one file)", "SQLite", ".sqlite", true, new String[] { "SPATIALITE=YES" }, null), //
 		MAPINFO("MapInfo TAB (*.tab, a file for each layer)", "MapInfo File", ".tab"), //
 		DXF("DXF for CAD (*.dxf, a file for each layer, without attributes)", "DXF", ".dxf"), //
-		CSV("CSV with the geometries as WKT (*.csv, a file for each layer)", "CSV", ".csv", false, null, new String[] { "GEOMETRY=AS_WKT" });
+		CSV("CSV with the geometries as WKT (*.csv, a file for each layer)", "CSV", ".csv", false, null, new String[] { "GEOMETRY=AS_WKT" }),
+		/* Points as waypoints, lines and the outlines of polygons as tracks (in longitude/latitude) */
+		GPX("GPX for GPS devices and apps (*.gpx, waypoints and tracks)", "GPX", ".gpx", true, new String[] { "GPX_USE_EXTENSIONS=YES" }, null);
 
 		public final String label, driver, extension;
 		final boolean oneFile;
@@ -308,6 +310,20 @@ public final class GdalExport {
 					}
 					rasterFiles(imp, gt, wkt, images, withImage, dir, base + "_", files, rasters, warnings);
 				}
+				case GPX -> {
+					if (srs == null) {
+						throw new GdalException("GPX needs the coordinate system of the image (it is written in longitude/latitude)");
+					}
+					Path file = withExtension(target, ".gpx");
+					Files.deleteIfExists(file);
+					if (!layers.isEmpty()) {
+						writeGpx(layers, srs, file, written, warnings, null, 0);
+						files.add(file);
+					}
+					if (withImage || !images.isEmpty()) {
+						warnings.add("GPX has no rasters: only the waypoints and tracks are written");
+					}
+				}
 				case KML -> {
 					if (srs == null) {
 						throw new GdalException("KML needs the coordinate system of the image (it is written in longitude/latitude)");
@@ -359,6 +375,225 @@ public final class GdalExport {
 				Files.deleteIfExists(tmp);
 			}
 		}
+	}
+
+	/* The GPX fields of the waypoints and tracks (the others are written as extensions) */
+	private static final Set<String> GPX_WAYPOINT = Set.of("ele", "time", "magvar", "geoidheight", "name", "cmt", "desc", "src", "link1_href", "link1_text", "link1_type",
+			"link2_href", "link2_text", "link2_type", "sym", "type", "fix", "sat", "hdop", "vdop", "pdop", "ageofdgpsdata", "dgpsid");
+	private static final Set<String> GPX_TRACK = Set.of("name", "cmt", "desc", "src", "link1_href", "link1_text", "link1_type", "link2_href", "link2_text", "link2_type",
+			"number", "type");
+
+	/*
+	 * GPX: the points as waypoints (a point of a multi point ROI each), the lines
+	 * and the outlines of the polygons as tracks (a segment for each ring),
+	 * transformed to longitude/latitude (the GPX driver doesn't reproject); the
+	 * name of the ROI, its text as description and its attributes (GPX fields,
+	 * the others as extensions)
+	 */
+	/**
+	 * The ROIs of a georeferenced image as GPX (see {@link Format#GPX}); ele: the
+	 * terrain model for the elevations of the waypoints and track points (null:
+	 * the ele attributes of the ROIs); spacing: the largest distance of the track
+	 * points in map units (0: only the vertices of the ROIs).
+	 */
+	static Result exportGpx(ImagePlus imp, Roi[] rois, Path target, GeoElevation ele, double spacing) throws IOException {
+		double[] gt = geoTransform(imp);
+		String wkt = projection(imp);
+		if (gt == null || wkt == null) {
+			throw new GdalException("GPX needs a georeferenced image with a coordinate system (it is written in longitude/latitude)");
+		}
+		Path file = withExtension(target, ".gpx");
+		Files.deleteIfExists(file);
+		Map<String, List<Item>> layers = layers(rois, gt, false);
+		Map<String, Integer> written = new LinkedHashMap<String, Integer>();
+		List<String> warnings = new ArrayList<String>();
+		try (SpatialReference srs = SpatialReference.fromWkt(wkt)) {
+			if (!layers.isEmpty()) {
+				writeGpx(layers, srs, file, written, warnings, ele, spacing);
+			}
+		}
+		return new Result(layers.isEmpty() ? List.of() : List.of(file), written, List.of(), warnings);
+	}
+
+	static void writeGpx(Map<String, List<Item>> layers, SpatialReference srs, Path file, Map<String, Integer> written, List<String> warnings, GeoElevation ele,
+			double spacing) {
+		int[] noElevation = new int[1];
+		List<Item> points = new ArrayList<Item>(), tracks = new ArrayList<Item>();
+		int polygons = 0;
+		for (List<Item> items : layers.values()) {
+			for (Item i : items) {
+				/* Not the attribution of a background map (a text of the overlay) */
+				if ("Map attribution".equals(i.roi.getName())) {
+					continue;
+				}
+				if (i.kind.equals(POINTS)) {
+					points.add(i);
+				} else {
+					tracks.add(i);
+					if (i.kind.equals(POLYGONS)) {
+						polygons++;
+					}
+				}
+			}
+		}
+		try (SpatialReference wgs = SpatialReference.fromEpsg(4326); com.eco.bio7.gdal.CoordinateTransform ct = srs.transformTo(wgs);
+				GdalDataset ds = Gdal.createVector(file.toString(), Format.GPX.driver, Format.GPX.datasetOptions)) {
+			if (!points.isEmpty()) {
+				VectorLayer layer = ds.createLayer("waypoints", wgs, GeometryType.POINT);
+				Map<String, String> fields = gpxFields(layer, points, GPX_WAYPOINT);
+				int n = 0;
+				for (Item i : points) {
+					List<double[]> pts = com.eco.bio7.gdal.Geometry.parse(i.wkt).allPoints();
+					for (int k = 0; k < pts.size(); k++) {
+						double[] ll = ct.transform(pts.get(k)[0], pts.get(k)[1]);
+						Map<String, Object> a = gpxAttributes(i.roi, fields);
+						if (ele != null) {
+							double z = ele.at(pts.get(k)[0], pts.get(k)[1]);
+							if (Double.isNaN(z)) {
+								noElevation[0]++;
+							} else {
+								a.put("ele", Math.round(z * 100) / 100.0);
+							}
+						}
+						String name = i.roi.getName();
+						if (name != null && pts.size() > 1) {
+							a.put("name", name + " " + (k + 1));
+						}
+						layer.addFeature(a, "POINT (" + ll[0] + " " + ll[1] + ")");
+						n++;
+					}
+				}
+				written.put("waypoints", n);
+			}
+			if (!tracks.isEmpty()) {
+				VectorLayer layer = ds.createLayer("tracks", wgs, GeometryType.MULTILINESTRING);
+				Map<String, String> fields = gpxFields(layer, tracks, GPX_TRACK);
+				int n = 0;
+				for (Item i : tracks) {
+					StringBuilder w = new StringBuilder("MULTILINESTRING (");
+					int segments = 0;
+					for (List<double[][]> part : com.eco.bio7.gdal.Geometry.parse(i.wkt).parts()) {
+						for (double[][] vertices : part) {
+							double[][] path = spacing > 0 ? densify(vertices, spacing) : vertices;
+							double[] z = ele == null ? null : elevations(path, ele, noElevation);
+							w.append(segments++ > 0 ? ", (" : "(");
+							for (int k = 0; k < path.length; k++) {
+								double[] ll = ct.transform(path[k][0], path[k][1]);
+								w.append(k > 0 ? ", " : "").append(ll[0]).append(' ').append(ll[1]);
+								if (z != null) {
+									w.append(' ').append(Math.round(z[k] * 100) / 100.0);
+								}
+							}
+							w.append(')');
+						}
+					}
+					if (segments > 0) {
+						String geometry = w.append(')').toString();
+						/* With elevations: 3D (the ele of each track point) */
+						layer.addFeature(gpxAttributes(i.roi, fields), ele != null ? geometry.replaceFirst("MULTILINESTRING", "MULTILINESTRING Z") : geometry);
+						n++;
+					}
+				}
+				written.put("tracks", n);
+			}
+		}
+		if (noElevation[0] > 0) {
+			warnings.add(noElevation[0] + (noElevation[0] == 1 ? " point is" : " points are") + " outside of the terrain model or at no data: "
+					+ "waypoints without elevation, track points with the elevation of the nearest point");
+		}
+		if (polygons > 0) {
+			warnings.add("GPX has no polygons: the outlines of " + polygons + (polygons == 1 ? " area ROI were" : " area ROIs were") + " written as tracks");
+		}
+	}
+
+	/* The points of a path with at most spacing between them (map units) */
+	private static double[][] densify(double[][] path, double spacing) {
+		List<double[]> out = new ArrayList<double[]>();
+		for (int k = 0; k < path.length; k++) {
+			if (k > 0) {
+				double dx = path[k][0] - path[k - 1][0], dy = path[k][1] - path[k - 1][1];
+				int n = (int) Math.min(100_000, Math.ceil(Math.hypot(dx, dy) / spacing));
+				for (int j = 1; j < n; j++) {
+					out.add(new double[] { path[k - 1][0] + dx * j / n, path[k - 1][1] + dy * j / n });
+				}
+			}
+			out.add(path[k]);
+		}
+		return out.toArray(new double[0][]);
+	}
+
+	/* The elevations of the points of a path: a point outside of the model gets the one of the nearest point inside (all NaN: 0) */
+	private static double[] elevations(double[][] path, GeoElevation ele, int[] missing) {
+		double[] z = new double[path.length];
+		for (int k = 0; k < path.length; k++) {
+			z[k] = ele.at(path[k][0], path[k][1]);
+			if (Double.isNaN(z[k])) {
+				missing[0]++;
+			}
+		}
+		double[] measured = z.clone();
+		for (int k = 0; k < z.length; k++) {
+			if (Double.isNaN(measured[k])) {
+				double best = Double.NaN;
+				for (int d = 1; d < z.length && Double.isNaN(best); d++) {
+					if (k - d >= 0 && !Double.isNaN(measured[k - d])) {
+						best = measured[k - d];
+					} else if (k + d < z.length && !Double.isNaN(measured[k + d])) {
+						best = measured[k + d];
+					}
+				}
+				z[k] = Double.isNaN(best) ? 0 : best;
+			}
+		}
+		return z;
+	}
+
+	/* The fields of a GPX layer: the GPX fields by name, the other attributes as extensions (key: attribute, value: field) */
+	private static Map<String, String> gpxFields(VectorLayer layer, List<Item> items, Set<String> standard) {
+		Map<String, String> fields = new LinkedHashMap<String, String>();
+		Set<String> used = new HashSet<String>(standard);
+		for (Item i : items) {
+			for (String k : attributes(i.roi).keySet()) {
+				if (fields.containsKey(k)) {
+					continue;
+				}
+				String lower = k.toLowerCase(Locale.ROOT);
+				if (standard.contains(lower)) {
+					fields.put(k, lower);
+				} else {
+					/* An extension imported from a GPX file comes back as ogr_name */
+					String f = (lower.startsWith("ogr_") ? k.substring(4) : k).replaceAll("[^A-Za-z0-9_]", "_");
+					if (f.isEmpty() || Character.isDigit(f.charAt(0))) {
+						f = "a_" + f;
+					}
+					String name = f;
+					for (int n = 2; used.contains(name.toLowerCase(Locale.ROOT)); n++) {
+						name = f + "_" + n;
+					}
+					used.add(name.toLowerCase(Locale.ROOT));
+					layer.createField(name, FieldType.STRING);
+					fields.put(k, name);
+				}
+			}
+		}
+		return fields;
+	}
+
+	private static Map<String, Object> gpxAttributes(Roi r, Map<String, String> fields) {
+		Map<String, Object> a = new LinkedHashMap<String, Object>();
+		if (r.getName() != null) {
+			a.put("name", r.getName());
+		}
+		if (r instanceof TextRoi t && t.getText() != null && !t.getText().isBlank()) {
+			a.put("desc", t.getText().trim());
+		}
+		for (Map.Entry<String, String> e : attributes(r).entrySet()) {
+			String v = e.getValue();
+			if (v != null && !v.isBlank()) {
+				a.put(fields.get(e.getKey()), v);
+			}
+		}
+		return a;
 	}
 
 	private static String kmlDriver() {

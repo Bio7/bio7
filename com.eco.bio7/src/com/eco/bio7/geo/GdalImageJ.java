@@ -394,6 +394,9 @@ public final class GdalImageJ {
 		int count = 0;
 		try (GdalDataset ds = Gdal.open(file.toString())) {
 			for (VectorLayer layer : ds.layers()) {
+				if (GeoGpx.skipLayer(file, layer.name())) {
+					continue;
+				}
 				CoordinateTransform ct = null;
 				SpatialReference from = layer.spatialReference();
 				SpatialReference to = wkt != null ? SpatialReference.fromWkt(wkt) : null;

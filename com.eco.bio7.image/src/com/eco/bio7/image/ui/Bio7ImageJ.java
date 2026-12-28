@@ -98,11 +98,29 @@ public class Bio7ImageJ implements ImageJHost, ImageListener {
 			/* The ImageJ shell is never shown. Bio7 displays toolbar and menus! */
 			new ImageJ(ImageJ.NO_SHOW);
 		}
+		/* The defaults of the image view in Bio7 (once: a choice of the options is kept) */
+		applyViewDefaults();
 		if (Util.isThemeBlack()) {
 			/* Until the ImageJ-Toolbar view sets the colors of the theme! */
 			setTextColors(new RGB(30, 30, 30), new RGB(220, 220, 220));
 		}
 		setCompilerTarget();
+	}
+
+	/*
+	 * Smooth zoom and scrolling (trackpad, pinch) and the overview (navigator) for
+	 * all zoomed-in images are on in Bio7, if they were never set in the ImageJ
+	 * preferences (Edit > Options > Appearance, Image > Zoom > Navigator).
+	 */
+	private static void applyViewDefaults() {
+		if (ij.Prefs.get(ij.gui.ImageCanvas.SMOOTH_ZOOM_KEY, null) == null) {
+			ij.gui.ImageCanvas.smoothZoom = true;
+			ij.Prefs.set(ij.gui.ImageCanvas.SMOOTH_ZOOM_KEY, true);
+			ij.gui.ImageCanvas.installSmoothGestures();
+		}
+		if (ij.Prefs.get("canvas.navigator", null) == null) {
+			ij.gui.ImageCanvas.setNavigatorMode(ij.gui.ImageCanvas.NAVIGATOR_ALL);
+		}
 	}
 
 	/**

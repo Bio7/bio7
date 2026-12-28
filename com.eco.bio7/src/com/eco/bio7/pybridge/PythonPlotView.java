@@ -66,6 +66,11 @@ public final class PythonPlotView {
 	private static volatile int[] open = new int[0];
 	private static volatile int current;
 
+	/** The number of the figure shown in the view (0: none). */
+	public static int currentFigure() {
+		return current;
+	}
+
 	private static Composite root;
 	private static Canvas canvas;
 	private static Label figureLabel;

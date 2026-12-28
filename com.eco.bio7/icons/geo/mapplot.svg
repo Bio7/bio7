@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Bio7 icon: add a plot to the map preview (a page with a small chart and a plus) -->
+<svg xmlns="http://www.w3.org/2000/svg" version="1.1" width="16" height="16" viewBox="0 0 16 16">
+<defs><mask id="m"><rect width="16" height="16" fill="#fff"/><circle cx="12.3" cy="12.3" r="4.2" fill="#000"/></mask></defs>
+<g mask="url(#m)"><rect x="1.5" y="1.5" width="12" height="12" rx="1" fill="#638d43" fill-opacity="0.12" stroke="#638d43" stroke-width="1"/>
+<rect x="4" y="8" width="1.8" height="3.5" fill="#638d43"/><rect x="6.8" y="5.5" width="1.8" height="6" fill="#638d43"/><rect x="9.6" y="7" width="1.8" height="4.5" fill="#638d43"/></g>
+<path d="M12.3 9.6 V15 M9.6 12.3 H15" stroke="#638d43" stroke-width="1.5" stroke-linecap="round"/>
+</svg>

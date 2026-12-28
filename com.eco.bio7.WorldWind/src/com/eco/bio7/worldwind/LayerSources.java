@@ -74,6 +74,16 @@ public final class LayerSources {
 	}
 
 	/** The citation of the source of the layer (e.g., for a tooltip) or null. */
+	/** The source of a layer (to cite): also of the web maps of the preferences; null if unknown. */
+	public static String credit(gov.nasa.worldwind.layers.Layer layer) {
+		Object attribution = layer.getValue(WebMapLayers.WEB_MAP) != null ? layer.getValue(WebMapLayers.ATTRIBUTION) : null;
+		if (layer.getValue(WebMapLayers.WEB_MAP) != null) {
+			return "Source: " + (attribution != null ? attribution : "no attribution in the preferences") + "\n(a web map of the GDAL preferences: "
+					+ layer.getValue(gov.nasa.worldwind.avlist.AVKey.SERVICE) + ")";
+		}
+		return credit(layer.getName());
+	}
+
 	public static String credit(String layerName) {
 		for (Source source : SOURCES) {
 			if (source.layers() == null) {
@@ -122,6 +132,20 @@ public final class LayerSources {
 					+ source.url() + "\">" + source.url() + "</a>");
 			link.setLayoutData(width(new GridData(SWT.FILL, SWT.TOP, true, false)));
 			link.addListener(SWT.Selection, e -> Program.launch(e.text));
+		}
+		/* The web maps of the GDAL preferences (Additional web maps) */
+		for (gov.nasa.worldwind.layers.Layer layer : WebMapLayers.layers(WorldWindView.getWwd())) {
+			Label title = new Label(content, SWT.NONE);
+			title.setText(layer.getName() + " (web map of the GDAL preferences)");
+			title.setFont(bold);
+			GridData gd = new GridData(SWT.FILL, SWT.TOP, true, false);
+			gd.verticalIndent = 10;
+			title.setLayoutData(gd);
+			Object attribution = layer.getValue(WebMapLayers.ATTRIBUTION);
+			Label text = new Label(content, SWT.WRAP);
+			text.setText((attribution != null ? attribution : "No attribution in the preferences: see the terms of the provider.") + "\n"
+					+ layer.getValue(gov.nasa.worldwind.avlist.AVKey.SERVICE));
+			text.setLayoutData(width(new GridData(SWT.FILL, SWT.TOP, true, false)));
 		}
 		scroll.setContent(content);
 		scroll.setExpandHorizontal(true);

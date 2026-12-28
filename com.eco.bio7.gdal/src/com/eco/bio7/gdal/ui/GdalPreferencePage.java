@@ -82,7 +82,7 @@ public class GdalPreferencePage extends FieldEditorPreferencePage implements IWo
 		separator.setLayoutData(new GridData(SWT.FILL, SWT.TOP, true, false, 3, 1));
 		Label title = new Label(parent, SWT.WRAP);
 		title.setText("Additional web maps (XYZ tiles of 256 pixels in Web Mercator, a WMS or a WMTS, e.g., of a map server of your institution or an open service): "
-				+ "offered in New Georeferenced Image and in the simulation API by their name. Use a map only by the terms of its provider.");
+				+ "offered in New Georeferenced Image, as layers of WorldWind (XYZ and WMS) and in the simulation API by their name. Use a map only by the terms of its provider.");
 		GridData td = new GridData(SWT.FILL, SWT.TOP, true, false, 3, 1);
 		td.widthHint = 300;
 		title.setLayoutData(td);
@@ -109,6 +109,13 @@ public class GdalPreferencePage extends FieldEditorPreferencePage implements IWo
 		mb.setLayout(bl);
 		mapButton(mb, "Add...", () -> editMap(-1));
 		mapButton(mb, "Edit...", () -> editMap(webTable.getSelectionIndex()));
+		mapButton(mb, "Test...", () -> {
+			int k = webTable.getSelectionIndex();
+			if (k >= 0) {
+				String[] m = webMaps.get(k);
+				testMap(m[0], m[1], m[2], m[3]);
+			}
+		});
 		mapButton(mb, "Remove", () -> {
 			int k = webTable.getSelectionIndex();
 			if (k >= 0) {
@@ -183,6 +190,24 @@ public class GdalPreferencePage extends FieldEditorPreferencePage implements IWo
 					fields[i].setToolTipText(tips[i]);
 					fields[i].addListener(SWT.Modify, _ -> check());
 				}
+				Composite row = new Composite(c, SWT.NONE);
+				row.setLayoutData(new GridData(SWT.FILL, SWT.CENTER, true, false, 2, 1));
+				GridLayout rl = new GridLayout(3, false);
+				rl.marginWidth = 0;
+				row.setLayout(rl);
+				Button layersButton = new Button(row, SWT.PUSH);
+				layersButton.setText("Layers of the WMS...");
+				layersButton.setToolTipText("Reads the layers of the WMS of the address (GetCapabilities, e.g., https://server.example.org/wms) and sets the chosen one");
+				layersButton.addListener(SWT.Selection, _ -> chooseWmsLayer(getShell(), fields));
+				Button testButton = new Button(row, SWT.PUSH);
+				testButton.setText("Test...");
+				testButton.setToolTipText("Shows the map in a zoomable preview");
+				testButton.addListener(SWT.Selection, _ -> testMap(fields[0].getText().strip(), fields[1].getText().strip(), fields[2].getText().strip(), fields[3].getText().strip()));
+				Label hint = new Label(row, SWT.WRAP);
+				hint.setText("For a WMS: enter the address of the server and choose a layer. Enter the attribution of its terms of use.");
+				GridData hg = new GridData(SWT.FILL, SWT.CENTER, true, false);
+				hg.widthHint = 300;
+				hint.setLayoutData(hg);
 				error = new Label(c, SWT.WRAP);
 				error.setLayoutData(new GridData(SWT.FILL, SWT.TOP, true, false, 2, 1));
 				return c;
@@ -222,6 +247,130 @@ public class GdalPreferencePage extends FieldEditorPreferencePage implements IWo
 		if (d.open() == Window.OK) {
 			fillWebTable();
 		}
+	}
+
+	/* Shows a web map in the zoomable preview of the Geo perspective (by reflection: the plugin doesn't depend on it) */
+	private void testMap(String name, String address, String attribution, String zoom) {
+		if (address.isEmpty()) {
+			return;
+		}
+		int z;
+		try {
+			z = Math.max(0, Math.min(24, Integer.parseInt(zoom)));
+		} catch (NumberFormatException e) {
+			z = 18;
+		}
+		if (!GdalActivation.ensureLoaded(getShell())) {
+			return;
+		}
+		try {
+			org.osgi.framework.Bundle b = org.eclipse.core.runtime.Platform.getBundle("com.eco.bio7");
+			Class<?> c = b.loadClass("com.eco.bio7.geo.MapPreview");
+			c.getMethod("test", org.eclipse.swt.widgets.Shell.class, String.class, String.class, String.class, int.class).invoke(null, getShell(), name, address,
+					attribution, z);
+		} catch (Throwable e) {
+			Throwable t = e instanceof java.lang.reflect.InvocationTargetException i && i.getCause() != null ? i.getCause() : e;
+			org.eclipse.jface.dialogs.MessageDialog.openError(getShell(), "Test of the Web Map", "The preview can't be opened (GDAL must be loaded): " + t);
+		}
+	}
+
+	/* Reads the layers of the WMS of the address field and sets the chosen layer (and an empty attribution) */
+	private static void chooseWmsLayer(org.eclipse.swt.widgets.Shell parent, org.eclipse.swt.widgets.Text[] fields) {
+		String address = fields[1].getText().strip();
+		String plain = address.replaceFirst("(?i)^WMS:", "").toLowerCase(java.util.Locale.ROOT);
+		if (!plain.startsWith("http://") && !plain.startsWith("https://")) {
+			org.eclipse.jface.dialogs.MessageDialog.openInformation(parent, "Layers of the WMS", "Enter the address of the WMS first (https://...).");
+			return;
+		}
+		org.eclipse.swt.widgets.Shell shell = new org.eclipse.swt.widgets.Shell(parent, SWT.DIALOG_TRIM | SWT.RESIZE | SWT.APPLICATION_MODAL);
+		shell.setText("Layers of the WMS");
+		shell.setLayout(new GridLayout(1, false));
+		Label info = new Label(shell, SWT.WRAP);
+		info.setText("Reading the layers of " + WmsCapabilities.base(address) + " ...");
+		GridData ig = new GridData(SWT.FILL, SWT.TOP, true, false);
+		ig.widthHint = 620;
+		info.setLayoutData(ig);
+		Table table = new Table(shell, SWT.BORDER | SWT.FULL_SELECTION | SWT.SINGLE);
+		table.setHeaderVisible(true);
+		table.setLinesVisible(true);
+		GridData tg = new GridData(SWT.FILL, SWT.FILL, true, true);
+		tg.heightHint = table.getItemHeight() * 14;
+		table.setLayoutData(tg);
+		for (String c : new String[] { "Title", "Name", "WorldWind", "Web Mercator" }) {
+			new TableColumn(table, SWT.NONE).setText(c);
+		}
+		Composite buttons = new Composite(shell, SWT.NONE);
+		buttons.setLayoutData(new GridData(SWT.END, SWT.CENTER, false, false));
+		buttons.setLayout(new GridLayout(2, true));
+		Button cancel = new Button(buttons, SWT.PUSH);
+		cancel.setText("Cancel");
+		cancel.setLayoutData(new GridData(SWT.FILL, SWT.CENTER, true, false));
+		Button ok = new Button(buttons, SWT.PUSH);
+		ok.setText("Use the Layer");
+		ok.setLayoutData(new GridData(SWT.FILL, SWT.CENTER, true, false));
+		ok.setEnabled(false);
+		shell.setDefaultButton(ok);
+		WmsCapabilities.Service[] service = new WmsCapabilities.Service[1];
+		Runnable use = () -> {
+			int k = table.getSelectionIndex();
+			if (k < 0 || service[0] == null) {
+				return;
+			}
+			WmsCapabilities.Layer l = service[0].layers().get(k);
+			fields[1].setText(WmsCapabilities.address(address, service[0], l));
+			if (fields[0].getText().isBlank()) {
+				fields[0].setText(l.title().isEmpty() ? l.name() : l.title());
+			}
+			/* Only the attribution of the service (not its title): else the user enters it from its terms */
+			if (fields[2].getText().isBlank() && !l.attribution().isEmpty()) {
+				fields[2].setText(l.attribution().startsWith("\u00a9") ? l.attribution() : "\u00a9 " + l.attribution());
+			}
+			shell.close();
+		};
+		ok.addListener(SWT.Selection, _ -> use.run());
+		table.addListener(SWT.DefaultSelection, _ -> use.run());
+		table.addListener(SWT.Selection, _ -> ok.setEnabled(table.getSelectionIndex() >= 0));
+		cancel.addListener(SWT.Selection, _ -> shell.close());
+		shell.pack();
+		org.eclipse.swt.graphics.Rectangle b = parent.getBounds(), sb = shell.getBounds();
+		shell.setLocation(b.x + (b.width - sb.width) / 2, b.y + (b.height - sb.height) / 3);
+		shell.open();
+		org.eclipse.swt.widgets.Display display = shell.getDisplay();
+		Thread t = new Thread(() -> {
+			String message;
+			WmsCapabilities.Service s = null;
+			try {
+				s = WmsCapabilities.read(address);
+				message = null;
+			} catch (Exception e) {
+				message = e.getMessage() == null ? e.toString() : e.getMessage();
+			}
+			WmsCapabilities.Service result = s;
+			String error = message;
+			display.asyncExec(() -> {
+				if (shell.isDisposed()) {
+					return;
+				}
+				if (result == null) {
+					info.setText("The layers can't be read: " + error);
+				} else {
+					service[0] = result;
+					for (WmsCapabilities.Layer l : result.layers()) {
+						new TableItem(table, SWT.NONE).setText(new String[] { l.title(), l.name(), l.lonLat() ? "yes" : "no (no longitude/latitude)", l.webMercator() ? "yes" : "no" });
+					}
+					for (TableColumn c : table.getColumns()) {
+						c.pack();
+						c.setWidth(Math.min(c.getWidth(), 300));
+					}
+					info.setText((result.title().isEmpty() ? "" : result.title() + ": ") + result.layers().size() + " layers. "
+							+ "WorldWind shows a layer only if it is offered in longitude/latitude; the images use Web Mercator if offered. "
+							+ "Check the terms of use of the service.");
+				}
+				info.getParent().layout(true);
+			});
+		}, "WMS capabilities");
+		t.setDaemon(true);
+		t.start();
 	}
 
 	/* The problem of the fields of a web map, null if none */

@@ -73,36 +73,43 @@ public class GdalView extends ViewPart {
 			{ "Open", "Open Raster in ImageJ", "icons/geo/openraster.svg", "com.eco.bio7.gdal.openImageJ", //
 					"Open Point Cloud (LAS/LAZ) as Raster", "icons/geo/openpointcloud.svg", "com.eco.bio7.las.openRaster", //
 					"Open Vector as Map", "icons/geo/openvector.svg", "com.eco.bio7.gdal.vectorMap", //
-					"Vector as ROIs of the Image", "icons/geo/openvectorrois.svg", "com.eco.bio7.gdal.vectorRois", //
+					"Open GPS Track (GPX)", "icons/geo/opengpx.svg", "tool:opengpx", //
+					"New Georeferenced Image (Area, Background Map)", "icons/geo/newraster.svg", "tool:newimage", //
+					"Image of the WorldWind View (What You See)", "icons/geo/worldwindimage.svg", "tool:worldwindimage" },
+			{ "Export", "Save Georeferenced Image (GeoTIFF, COG, PNG, ...)", "icons/geo/saveraster.svg", "com.eco.bio7.gdal.exportGeoTiff", //
+					"Export ROIs as Vector Layers", "icons/geo/saverois.svg", EXPORT_ROIS, //
+					"Export ROIs as GPX (Waypoints, Tracks)", "icons/geo/savegpx.svg", "tool:savegpx" },
+			{ "Map", "Map Layout (PDF, SVG, PNG)", "icons/geo/maplayout.svg", "tool:maplayout", //
+					"Last Map Layout Again", "icons/geo/maplayoutagain.svg", "tool:maplayoutagain", //
+					"Add a Plot or Image to the Map Preview (R, Python, SVG, ...)", "icons/geo/mapplot.svg", "tool:mapplot" },
+			{ "Raster Layer", "Clip and Reproject", "icons/geo/clip.svg", "tool:clip", //
 					"Extract Region at Full Resolution (Large Rasters)", "icons/geo/extractregion.svg", "tool:extract", //
 					"Build Overviews of a Raster File (Large Rasters)", "icons/geo/buildoverviews.svg", "tool:overviews", //
-					"New Georeferenced Image (Empty Area)", "icons/geo/newraster.svg", "tool:newimage" },
-			{ "Export", "Save Georeferenced Image (GeoTIFF, COG, PNG, ...)", "icons/geo/saveraster.svg", "com.eco.bio7.gdal.exportGeoTiff", //
-					"Export ROIs as Vector Layers", "icons/geo/saverois.svg", EXPORT_ROIS },
-			{ "ROI Attributes", "ROI Attributes to the Table (Edit, Measurements)", "icons/geo/attributestotable.svg", "tool:attrtable", //
-					"Table to ROI Attributes", "icons/geo/tabletoattributes.svg", "tool:tableattr" },
+					"Raster to Vector (Polygons)", "icons/geo/polygonize.svg", "tool:polygonize", //
+					"Remove Small Areas (Sieve)", "icons/geo/sieve.svg", "tool:sieve", //
+					"Fill Gaps (No Data)", "icons/geo/fillgaps.svg", "tool:fill" },
 			{ "Vector Layer", "New or Continued Vector Layer (Digitize)", "icons/geo/vectorlayer.svg", "tool:vectorlayer", //
+					"Vector as ROIs of the Image", "icons/geo/openvectorrois.svg", "com.eco.bio7.gdal.vectorRois", //
 					"Add Selection to the Layer", "icons/geo/addfeature.svg", "tool:addfeature", //
 					"Save the Vector Layer (GeoPackage)", "icons/geo/savelayer.svg", "tool:savelayer", //
-					"ROIs to a Vector Layer (Particles, Wand, ...)", "icons/geo/roislayer.svg", "tool:roislayer" },
+					"ROIs to a Vector Layer (Particles, Wand, ...)", "icons/geo/roislayer.svg", "tool:roislayer", //
+					"Vector to Raster", "icons/geo/rasterize.svg", "tool:rasterize", //
+					"Distance to Features", "icons/geo/distance.svg", "tool:distance" },
+			{ "ROI Attributes", "ROI Attributes to the Table (Edit, Measurements)", "icons/geo/attributestotable.svg", "tool:attrtable", //
+					"Table to ROI Attributes", "icons/geo/tabletoattributes.svg", "tool:tableattr" },
 			{ "Analysis", "Profile along a Line", "icons/geo/profile.svg", "tool:profile", //
 					"Zonal Statistics and Class Areas", "icons/geo/zonal.svg", "tool:zonal", //
 					"Measure ROIs (Geodesic Area)", "icons/geo/measure.svg", "tool:measure", //
 					"Terrain and Contour Lines", "icons/geo/terrain.svg", "tool:terrain", //
-					"Clip and Reproject", "icons/geo/clip.svg", "tool:clip", //
-					"Raster to Vector (Polygons)", "icons/geo/polygonize.svg", "tool:polygonize", //
-					"Vector to Raster", "icons/geo/rasterize.svg", "tool:rasterize", //
-					"Distance to Features", "icons/geo/distance.svg", "tool:distance", //
-					"Remove Small Areas (Sieve)", "icons/geo/sieve.svg", "tool:sieve", //
 					"Values of Rasters at Points", "icons/geo/pointvalues.svg", "tool:points" },
 			{ "Interpolation", "Interpolate Points to a Raster", "icons/geo/interpolate.svg", "tool:interpolate", //
-					"Kriging (R: gstat)", "icons/geo/kriging.svg", "tool:kriging", //
-					"Fill Gaps (No Data)", "icons/geo/fillgaps.svg", "tool:fill" },
+					"Kriging (R: gstat)", "icons/geo/kriging.svg", "tool:kriging" },
 			{ "Landscape", "Landscape Metrics (Classes, Landscape, Patches)", "icons/geo/landscape.svg", "tool:landscape", //
 					"Metrics in a Moving Window", "icons/geo/movingwindow.svg", "tool:window" },
 			{ "Georeference and Rectify", "Georeference with Control Points", "icons/geo/georeference.svg", "view:" + GeoreferenceView.ID, //
 					"Orthorectify (RPC + DEM)", "icons/geo/orthorectify.svg", "ortho", //
 					"Rectify Camera Photo (Lens, Position, View)", "icons/geo/camerarectify.svg", "camera", //
+					"Auto Upright (Perspective of Straight Edges)", "icons/geo/autoupright.svg", "tool:upright", //
 					"Georeference from Image (Duplicate, Crop, Scale)", "icons/geo/georeffromimage.svg", "tool:fromimage", //
 					"Extend Canvas (Margin, Coordinates, File)", "icons/geo/extendcanvas.svg", "tool:extend" },
 			{ "R and Python", "Image and ROIs to R", "icons/views/raction.svg", "com.eco.bio7.gdal.toR", //
@@ -118,12 +125,16 @@ public class GdalView extends ViewPart {
 	/* The descriptions of the actions which are no commands */
 	private static final Map<String, String> DESCRIPTIONS = pairs( //
 			"view:" + GeoreferenceView.ID, "Georeferences or rectifies an image (scanned map, aerial or oblique photo, plot photo) with control points: polynomial, thin plate spline or projective", //
+			"tool:upright", "Corrects the perspective of a photo automatically (buildings, facades, documents, boards): straight edges are detected, and the near-vertical and near-horizontal ones are made vertical and horizontal", //
 			"camera", "Corrects the lens distortion of a photo (e.g., of a quadcopter: DJI calibration from the XMP) and orthorectifies it with the position, the view direction and a flat ground or a terrain model", //
 			"com.eco.bio7.gdal.exportGeoTiff", "Saves the current image with its georeference: GeoTIFF, Cloud Optimized GeoTIFF, GeoPackage, PNG or JPEG with a world file, ERDAS Imagine, ENVI, ASCII Grid or NetCDF; the values or the image as shown", //
 			"tool:attrtable", "The attributes of the ROIs (the properties, e.g. of an imported layer) as a sheet of the Table view, optionally with measurements: edits are written to the ROIs, a row selects its ROI; the exports (vector files, R, Python) write them as columns", //
 			"tool:vectorlayer", "Digitizes features on a georeferenced image (e.g., over a background map): a new layer with fields (text, integer, real) or a layer of the ROI Manager to continue; completed polygons and lines are added, the fields are edited in the Table view", //
 			"tool:addfeature", "Adds the selection of the image (e.g., a rectangle, an oval or points) to the layer being digitized, with the fields of the layer", //
 			"tool:roislayer", "The ROIs of the ROI Manager without a layer (e.g., of Analyze Particles, the Wand tool, a segmentation or ROI Manager operations) or the selected ones as a new vector layer: measured, with the columns of the Results table as fields, the attributes in the table", //
+			"tool:maplayout", "A printable map of the current image as PDF, SVG or PNG (or a preview): modern or classic styles with a title, a description, a grid (longitude/latitude or map coordinates), a north arrow or compass rose, a scale bar with the map scale, a legend (vector layers, raster classes or values), a calibration bar, an overview map, a text box, a logo and the credits with the coordinate system and the attribution of a background map; in the preview the elements can be moved and resized (double-click, drag), then Map Layout exports the preview", //
+			"tool:mapplot", "Adds the current plot of R or figure of Python (transferred as SVG: vectors in the SVG export), an image of ImageJ or a file to the map preview, to move and resize it; texts, arrows and shapes added to the preview overlay are exported too", //
+			"tool:maplayoutagain", "Writes the last map layout again with the same options (e.g., after editing the ROIs or the display range)", //
 			"tool:savelayer", "Saves the layer being digitized as GeoPackage with the declared field types (again to the same file; open it with \"Vector as ROIs\" to continue)", //
 			"tool:tableattr", "Writes the current sheet to the attributes of the ROIs: a sheet of \"ROI Attributes to the Table\" (all columns), or a table with a column \"name\" (e.g. results of R) by the names of the ROIs", //
 			"tool:extend", "Extends the current georeferenced image by a margin, to an extent in map coordinates or to the extent of a raster or vector file: the new pixels get no data, the georeference and the ROIs move with the image", //
@@ -142,7 +153,10 @@ public class GdalView extends ViewPart {
 			"tool:interpolate", "A raster on the grid of the image interpolated from point ROIs or a vector file: inverse distance, nearest, moving average, linear (gdal_grid)", //
 			"tool:extract", "The selection (or the whole image) of a raster opened as a level (a large raster, the pyramid view) read at the full resolution of the raster as new georeferenced image (a polygon selection is kept)", //
 			"tool:overviews", "Builds the overviews (pyramids) of a raster file as gdaladdo: an external .ovr file next to the raster (or inside a GeoTIFF) for fast zooming out of large rasters", //
-			"tool:newimage", "An empty image with a coordinate system (EPSG code, WKT, PROJ) and an extent (longitude/latitude or map coordinates): draw ROIs and export them as vector layers, paint, rasterize vectors or add a background map", //
+			"tool:opengpx", "Opens a GPS track (GPX): the waypoints, routes and tracks as ROIs of the current image or of a new image with a background map of their area (with the GPX fields as attributes), optionally as a layer in WorldWind", //
+			"tool:savegpx", "Writes the ROIs (ROI Manager, else the overlay) of the current georeferenced image as GPX for GPS devices and apps: points as waypoints, lines and the outlines of areas as tracks in longitude/latitude, with the names and attributes", //
+			"tool:newimage", "A georeferenced image of an area with a background map (OpenStreetMap, OpenTopoMap, Sentinel-2 satellite, WorldWind layers) or empty: choose the area in a zoomable map preview or take what the WorldWind view shows; draw ROIs and export them as vector layers, paint or rasterize vectors", //
+			"tool:worldwindimage", "One click: a georeferenced image (Web Mercator) of what the WorldWind view shows, with its area, its topmost map layer with an open licence and its pixels", //
 			"tool:kriging", "A raster on the grid of the image by kriging of point ROIs or a vector file in R (gstat): the variogram fitted to the points (automatic or a chosen model), ordinary or universal kriging with a trend, the prediction and the kriging variance", //
 			"tool:points", "The values of the open rasters (all channels) at the point ROIs as table, with the attributes of the points (e.g., for R)", //
 			"tool:landscape", "Landscape metrics of a classified raster (FRAGSTATS): area, patches, edges, shape, aggregation of the classes, diversity and contagion of the landscape, a table and image of the patches", //
@@ -361,6 +375,7 @@ public class GdalView extends ViewPart {
 			try {
 				switch (action.substring(5)) {
 				case "profile" -> GeoAnalysis.profile(shell);
+				case "upright" -> GeoUpright.run(shell);
 				case "zonal" -> GeoAnalysis.zonalStatistics(shell);
 				case "measure" -> GeoAnalysis.measure(shell);
 				case "terrain" -> GeoAnalysis.terrain(shell);
@@ -379,6 +394,7 @@ public class GdalView extends ViewPart {
 				case "extract" -> GeoLargeRaster.extract(shell);
 				case "overviews" -> GeoOverviews.build(shell);
 				case "newimage" -> GeoNewImage.create(shell);
+				case "worldwindimage" -> GeoNewImage.fromWorldWind(shell);
 				case "points" -> GeoRasterTools.valuesAtPoints(shell);
 				case "landscape" -> GeoLandscape.metrics(shell);
 				case "window" -> GeoLandscape.movingWindow(shell);
@@ -390,6 +406,11 @@ public class GdalView extends ViewPart {
 				case "addfeature" -> GeoVectorLayer.addSelection(shell);
 				case "savelayer" -> GeoVectorLayer.save(shell, false);
 				case "roislayer" -> GeoVectorLayer.fromRois(shell);
+				case "maplayout" -> GeoMapLayout.export(shell);
+				case "maplayoutagain" -> GeoMapLayout.again(shell);
+				case "mapplot" -> GeoMapLayout.addPlot(shell);
+				case "opengpx" -> GeoGpx.open(shell);
+				case "savegpx" -> GeoGpx.export(shell);
 				default -> {
 				}
 				}

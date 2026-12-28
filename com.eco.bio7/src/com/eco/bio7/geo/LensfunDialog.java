@@ -214,7 +214,8 @@ public class LensfunDialog extends Dialog {
 				db = database(Path.of(f));
 				camera = db.camera(meta.get("make"), meta.get("cameraModel"));
 				status.setText(String.format(Locale.ROOT, "%d cameras, %d lenses. Camera of the photo: %s", db.cameras().size(), db.lenses().size(),
-						camera != null ? camera.name() + " (crop factor " + camera.crop() + ")" : meta.containsKey("model") ? meta.get("model") + " is not in the database" : "unknown")
+						camera != null ? camera.name() + " (crop factor " + camera.crop() + ")"
+								: (meta.containsKey("model") ? meta.get("model") + " is not in the database" : "unknown") + ": search a lens by its maker or model (e.g., DJI)")
 						.replace("&", "&&"));
 				PREFS.put("folder", f);
 			} catch (IOException e) {

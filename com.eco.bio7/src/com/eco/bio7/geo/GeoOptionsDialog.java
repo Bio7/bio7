@@ -54,6 +54,8 @@ final class GeoOptionsDialog extends Dialog {
 	private final java.util.Set<Integer> fixed = new java.util.HashSet<>();
 	private Consumer<GeoOptionsDialog> onChange;
 	private Label status;
+	/* An area right of the fields (e.g., a map preview), null without */
+	private Consumer<Composite> side;
 
 	GeoOptionsDialog(Shell shell, String title, String message, String okLabel) {
 		super(shell);
@@ -90,6 +92,25 @@ final class GeoOptionsDialog extends Dialog {
 	}
 
 	/** Called when a value changes (e.g., to enable fields). */
+	/** An area right of the fields, built when the dialog opens (e.g., a map preview). */
+	void side(Consumer<Composite> builder) {
+		side = builder;
+	}
+
+	/** Sets the value of a text field or the item of a choice while the dialog is open. */
+	void set(int field, String value) {
+		Control c = controls.get(field);
+		if (c instanceof Text t && !t.getText().equals(value)) {
+			t.setText(value);
+		} else if (c instanceof Combo combo) {
+			int i = combo.indexOf(value);
+			if (i >= 0 && i != combo.getSelectionIndex()) {
+				combo.select(i);
+				changed();
+			}
+		}
+	}
+
 	void onChange(Consumer<GeoOptionsDialog> c) {
 		onChange = c;
 	}
@@ -107,7 +128,17 @@ final class GeoOptionsDialog extends Dialog {
 
 	@Override
 	protected Control createDialogArea(Composite parent) {
-		Composite c = (Composite) super.createDialogArea(parent);
+		Composite area = (Composite) super.createDialogArea(parent);
+		Composite c = area;
+		if (side != null) {
+			/* The fields left, the area right */
+			area.setLayout(new GridLayout(2, false));
+			c = new Composite(area, SWT.NONE);
+			c.setLayoutData(new GridData(SWT.FILL, SWT.TOP, false, true));
+			Composite right = new Composite(area, SWT.NONE);
+			right.setLayoutData(new GridData(SWT.FILL, SWT.FILL, true, true));
+			side.accept(right);
+		}
 		c.setLayout(new GridLayout(3, false));
 		if (message != null) {
 			Label m = new Label(c, SWT.WRAP);
@@ -179,7 +210,7 @@ final class GeoOptionsDialog extends Dialog {
 		d.widthHint = 440;
 		status.setLayoutData(d);
 		getShell().getDisplay().asyncExec(this::changed);
-		return c;
+		return area;
 	}
 
 	@Override

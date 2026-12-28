@@ -93,6 +93,24 @@ public final class CameraModel {
 			return new double[] { x, y };
 		}
 
+		/**
+		 * True if every pixel of an image of this size has a viewing direction: the
+		 * distortion is inverted at the corners and edges (strong or unsuitable
+		 * coefficients fold the model back, so the outer pixels have none).
+		 */
+		public boolean covers(int w, int h) {
+			for (int i = 0; i <= 8; i++) {
+				double t = i / 8.0;
+				for (double[] q : new double[][] { { t * w, 0 }, { t * w, h }, { 0, t * h }, { w, t * h } }) {
+					double[] n = toNormalized(q[0], q[1]), p = toPixel(n[0], n[1]);
+					if (!(Math.abs(p[0] - q[0]) < 0.01 && Math.abs(p[1] - q[1]) < 0.01)) {
+						return false;
+					}
+				}
+			}
+			return true;
+		}
+
 		/** True if the lens has a distortion. */
 		public boolean distorted() {
 			return k1 != 0 || k2 != 0 || k3 != 0 || p1 != 0 || p2 != 0;
@@ -272,7 +290,12 @@ public final class CameraModel {
 		}
 		ImageStack in = imp.getStack(), out = new ImageStack(w, h);
 		for (int s = 1; s <= in.getSize(); s++) {
-			ImageProcessor ip = in.getProcessor(s), op = ip.createProcessor(w, h);
+			ImageProcessor ip = in.getProcessor(s);
+			/* Indexed colors (e.g., a PNG with a palette): interpolating the indices would mix unrelated colors */
+			if (ip instanceof ij.process.ByteProcessor && ip.isColorLut() && !ip.isPseudoColorLut()) {
+				ip = ip.convertToRGB();
+			}
+			ImageProcessor op = ip.createProcessor(w, h);
 			ip.setInterpolationMethod(ImageProcessor.BILINEAR);
 			boolean rgb = ip instanceof ColorProcessor;
 			for (int i = 0; i < w * h; i++) {

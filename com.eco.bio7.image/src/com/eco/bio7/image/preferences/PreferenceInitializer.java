@@ -1,3 +1,15 @@
+/*******************************************************************************
+ * Copyright (c) 2007-2026 M. Austenfeld
+ *
+ * This program and the accompanying materials are made
+ * available under the terms of the Eclipse Public License 2.0
+ * which is available at https://www.eclipse.org/legal/epl-2.0/
+ *
+ * SPDX-License-Identifier: EPL-2.0
+ *
+ * Contributors:
+ *     M. Austenfeld
+ *******************************************************************************/
 package com.eco.bio7.image.preferences;
 
 import java.io.File;
@@ -35,7 +47,7 @@ public class PreferenceInitializer extends AbstractPreferenceInitializer {
 		store.setDefault("IMAGEJ_TOOLBAR_SIZE_Y", 150);// 130
 		
 		store.setDefault("OPEN_IMAGES_AS_VIEWS", false);
-		store.setDefault("ROI_MANAGER_AS_VIEW", false);
+		store.setDefault("ROI_MANAGER_AS_VIEW", true);
 		store.setDefault("ENABLE_DETACHED_VIEW_WINDOWS",true);
 		store.setDefault("DETACHED_IMAGE_POSITION_X", 100);
 		store.setDefault("DETACHED_IMAGE_POSITION_Y", 100);

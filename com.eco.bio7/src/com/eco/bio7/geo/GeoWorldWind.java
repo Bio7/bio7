@@ -72,6 +72,41 @@ final class GeoWorldWind {
 		}
 	}
 
+	/** The size of the WorldWind view in pixels of the screen ({width, height}), null if there is none. */
+	static int[] viewPixels() {
+		try {
+			var wwd = WorldWindView.getWwd();
+			java.awt.Rectangle vp = wwd == null || wwd.getView() == null ? null : wwd.getView().getViewport();
+			return vp == null || vp.width < 2 || vp.height < 2 ? null : new int[] { vp.width, vp.height };
+		} catch (Throwable e) {
+			return null;
+		}
+	}
+
+	/**
+	 * The name of the topmost enabled image layer of the view if it can't be
+	 * copied into an image (e.g., Bing imagery), else null.
+	 */
+	static String hiddenTopLayer() {
+		try {
+			var wwd = WorldWindView.getWwd();
+			if (wwd == null || wwd.getModel() == null) {
+				return null;
+			}
+			List<Layer> layers = new ArrayList<>(wwd.getModel().getLayers());
+			for (int i = layers.size() - 1; i >= 0; i--) {
+				Layer layer = layers.get(i);
+				if (!layer.isEnabled() || layer.getOpacity() <= 0 || !(layer instanceof gov.nasa.worldwind.layers.TiledImageLayer)) {
+					continue;
+				}
+				return map(layer) == null ? layer.getName() : null;
+			}
+		} catch (Throwable e) {
+			/* WorldWind not available */
+		}
+		return null;
+	}
+
 	/** The enabled layers of the WorldWind view with an open licence (the topmost first). */
 	static List<MapLayer> legalLayers() {
 		List<MapLayer> list = new ArrayList<>();
@@ -98,6 +133,12 @@ final class GeoWorldWind {
 	/* A layer with an open licence as web map, null for the others */
 	private static MapLayer map(Layer layer) {
 		String name = layer.getName();
+		/* A web map of the GDAL preferences (its address, attribution and zoom level as entered) */
+		if (layer.getValue(com.eco.bio7.worldwind.WebMapLayers.WEB_MAP) != null && layer.getValue(com.eco.bio7.worldwind.WebMapLayers.ADDRESS) instanceof String address) {
+			Object a = layer.getValue(com.eco.bio7.worldwind.WebMapLayers.ATTRIBUTION);
+			Object z = layer.getValue(com.eco.bio7.worldwind.WebMapLayers.ZOOM);
+			return new MapLayer("WorldWind: " + name, address, a != null ? a.toString() : "Source: " + name, z instanceof Integer zi ? zi : 18);
+		}
 		String credit = LayerSources.credit(name);
 		String label = "WorldWind: " + name;
 		return switch (name) {

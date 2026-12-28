@@ -675,6 +675,12 @@ public class WorldWindView extends ViewPart {
 		worldCanvas.setModel(m);
 		/* The compass and the scale bar with the scale of a high DPI display */
 		HiDpiLayers.install(worldCanvas);
+		/* The web maps of the GDAL preferences (Additional web maps) as layers */
+		try {
+			WebMapLayers.install(worldCanvas);
+		} catch (Throwable e) {
+			System.err.println("WorldWind: the web maps of the preferences can't be added: " + e);
+		}
 	}
 
 	/**
