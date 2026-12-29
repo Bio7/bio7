@@ -62,6 +62,10 @@ final class ThemeButtons {
 	static void apply(CustomTheme theme) {
 		Display display = Display.getDefault();
 		String newStyle = theme == null ? "native" : theme.getButtonStyle();
+		/* The styles of the icon preferences (soft, glass, ...) are painted by ButtonStyle (after a restart) */
+		if (com.eco.bio7.util.ButtonStyle.isStyle(newStyle)) {
+			newStyle = "native";
+		}
 		disposeColors();
 		if (!"native".equals(newStyle)) {
 			RGB bg = theme.getColor("widgetBackground");
@@ -108,6 +112,10 @@ final class ThemeButtons {
 		}
 		/* The push buttons and the toggle buttons (e.g., play/pause), not the check boxes, radio and arrow buttons */
 		if ((button.getStyle() & (SWT.PUSH | SWT.TOGGLE)) == 0) {
+			return false;
+		}
+		/* Painted with the button style of the icon preferences (in the colors of the theme) */
+		if (button.getData("com.eco.bio7.buttonstyle") != null && !com.eco.bio7.util.ButtonStyle.isNative()) {
 			return false;
 		}
 		return isWorkbenchShell(button.getShell());

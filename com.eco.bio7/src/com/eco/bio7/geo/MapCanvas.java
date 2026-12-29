@@ -173,6 +173,14 @@ abstract class MapCanvas {
 	/** Draws an image (ARGB pixels) into the rectangle; smooth: interpolated when scaled. */
 	abstract void image(int[] argb, int w, int h, double x, double y, double dw, double dh, boolean smooth) throws IOException;
 
+	/**
+	 * Draws an image (ARGB pixels) with an affine transform: its top left corner
+	 * at (e, f), its top edge to (e + a, f + b) and its left edge to (e + c, f + d)
+	 * (e.g., a tilted layer), with an opacity.
+	 */
+	abstract void image(int[] argb, int w, int h, double a, double b, double c, double d, double e, double f, double alpha, boolean smooth)
+			throws IOException;
+
 	/** The following drawings are clipped by the rectangle (until popClip). */
 	abstract void pushClip(double x, double y, double w, double h);
 
@@ -242,6 +250,13 @@ abstract class MapCanvas {
 		void image(int[] argb, int w, int h, double x, double y, double dw, double dh, boolean smooth) throws IOException {
 			if (target != null) {
 				target.image(argb, w, h, x, y, dw, dh, smooth);
+			}
+		}
+
+		@Override
+		void image(int[] argb, int w, int h, double a, double b, double c, double d, double e, double f, double alpha, boolean smooth) throws IOException {
+			if (target != null) {
+				target.image(argb, w, h, a, b, c, d, e, f, alpha, smooth);
 			}
 		}
 
@@ -424,6 +439,24 @@ abstract class MapCanvas {
 		}
 
 		@Override
+		void image(int[] argb, int w, int h, double a, double b, double c, double d, double e, double f, double alpha, boolean smooth) throws IOException {
+			BufferedImage bi = new BufferedImage(w, h, BufferedImage.TYPE_INT_ARGB);
+			bi.setRGB(0, 0, w, h, argb, 0, w);
+			ByteArrayOutputStream png = new ByteArrayOutputStream();
+			ImageIO.write(bi, "png", png);
+			body.append("<image x=\"0\" y=\"0\" width=\"").append(w).append("\" height=\"").append(h).append("\" preserveAspectRatio=\"none\" transform=\"matrix(")
+					.append(f(a / w)).append(' ').append(f(b / w)).append(' ').append(f(c / h)).append(' ').append(f(d / h)).append(' ').append(f(e)).append(' ')
+					.append(f(f)).append(")\"");
+			if (alpha < 1) {
+				body.append(" opacity=\"").append(f(alpha)).append('"');
+			}
+			if (!smooth) {
+				body.append(" style=\"image-rendering:pixelated\"");
+			}
+			body.append(" xlink:href=\"data:image/png;base64,").append(Base64.getEncoder().encodeToString(png.toByteArray())).append("\"/>\n");
+		}
+
+		@Override
 		void pushClip(double x, double y, double w, double h) {
 			int id = ++clips;
 			defs.append("<clipPath id=\"c").append(id).append("\"><rect x=\"").append(f(x)).append("\" y=\"").append(f(y)).append("\" width=\"")
@@ -531,6 +564,14 @@ abstract class MapCanvas {
 		void image(int[] argb, int w, int h, double x, double y, double dw, double dh, boolean smooth) {
 			add(x, y, 0);
 			add(x + dw, y + dh, 0);
+		}
+
+		@Override
+		void image(int[] argb, int w, int h, double a, double b, double c, double d, double e, double f, double alpha, boolean smooth) {
+			add(e, f, 0);
+			add(e + a, f + b, 0);
+			add(e + c, f + d, 0);
+			add(e + a + c, f + b + d, 0);
 		}
 
 		@Override
@@ -653,6 +694,20 @@ abstract class MapCanvas {
 		}
 
 		@Override
+		void image(int[] argb, int w, int h, double a, double b, double c, double d, double e, double f, double alpha, boolean smooth) {
+			BufferedImage bi = new BufferedImage(w, h, BufferedImage.TYPE_INT_ARGB);
+			bi.setRGB(0, 0, w, h, argb, 0, w);
+			g.setRenderingHint(java.awt.RenderingHints.KEY_INTERPOLATION,
+					smooth ? java.awt.RenderingHints.VALUE_INTERPOLATION_BILINEAR : java.awt.RenderingHints.VALUE_INTERPOLATION_NEAREST_NEIGHBOR);
+			java.awt.Composite old = g.getComposite();
+			if (alpha < 1) {
+				g.setComposite(java.awt.AlphaComposite.getInstance(java.awt.AlphaComposite.SRC_OVER, (float) Math.max(0, alpha)));
+			}
+			g.drawImage(bi, new java.awt.geom.AffineTransform(a / w, b / w, c / h, d / h, e, f), null);
+			g.setComposite(old);
+		}
+
+		@Override
 		void pushClip(double x, double y, double w, double h) {
 			clipsStack.push(g.getClip() == null ? new java.awt.geom.Rectangle2D.Double(-1e6, -1e6, 2e6, 2e6) : g.getClip());
 			g.clip(new java.awt.geom.Rectangle2D.Double(x, y, w, h));
@@ -705,6 +760,8 @@ abstract class MapCanvas {
 		private final Map<String, String> states = new LinkedHashMap<>();
 		private final List<byte[][]> images = new ArrayList<>();
 		private final List<int[]> imageInfo = new ArrayList<>();
+		/* The contents of the pages before the current one */
+		private final List<String> pages = new ArrayList<>();
 		private final String title;
 
 		Pdf(double width, double height, String title) {
@@ -774,6 +831,28 @@ abstract class MapCanvas {
 
 		@Override
 		void image(int[] argb, int w, int h, double x, double y, double dw, double dh, boolean smooth) throws IOException {
+			int id = addImage(argb, w, h, smooth);
+			content.append("q\n").append(f(dw)).append(" 0 0 ").append(f(-dh)).append(' ').append(f(x)).append(' ').append(f(y + dh)).append(" cm\n/Im")
+					.append(id + 1).append(" Do\nQ\n");
+		}
+
+		@Override
+		void image(int[] argb, int w, int h, double a, double b, double c, double d, double e, double f, double alpha, boolean smooth) throws IOException {
+			int id = addImage(argb, w, h, smooth);
+			/* The unit square of the image has its top at 1 (the page is drawn with y down) */
+			content.append("q\n").append(state(alpha, 1)).append(f(a)).append(' ').append(f(b)).append(' ').append(f(-c)).append(' ').append(f(-d)).append(' ')
+					.append(f(e + c)).append(' ').append(f(f + d)).append(" cm\n/Im").append(id + 1).append(" Do\nQ\n");
+		}
+
+		/** Ends the page: the next drawings are on a new page (of the same size). */
+		void nextPage() {
+			pages.add(content.toString());
+			content.setLength(0);
+			content.append("1 0 0 -1 0 ").append(f(height)).append(" cm\n");
+		}
+
+		/* An image as XObject (with a soft mask for transparent pixels): its index */
+		private int addImage(int[] argb, int w, int h, boolean smooth) throws IOException {
 			byte[] rgb = new byte[w * h * 3];
 			byte[] alpha = null;
 			for (int i = 0; i < argb.length; i++) {
@@ -795,8 +874,7 @@ abstract class MapCanvas {
 			int id = images.size();
 			images.add(new byte[][] { deflate(rgb), alpha == null ? null : deflate(alpha) });
 			imageInfo.add(new int[] { w, h, smooth ? 1 : 0 });
-			content.append("q\n").append(f(dw)).append(" 0 0 ").append(f(-dh)).append(' ').append(f(x)).append(' ').append(f(y + dh)).append(" cm\n/Im")
-					.append(id + 1).append(" Do\nQ\n");
+			return id;
 		}
 
 		@Override
@@ -822,8 +900,10 @@ abstract class MapCanvas {
 		@Override
 		void write(Path file) throws IOException {
 			List<byte[]> objects = new ArrayList<>();
-			/* 1 catalog, 2 pages, 3 page, 4 content, 5 info, then the fonts and the images */
-			int fontStart = 6;
+			List<String> all = new ArrayList<>(pages);
+			all.add(content.toString());
+			/* 1 catalog, 2 pages, 3 info, then the fonts, the images and a page and its content for each page */
+			int fontStart = 4;
 			int nFonts = FONT_NAMES.length;
 			int imageStart = fontStart + nFonts;
 			StringBuilder res = new StringBuilder("<< /ProcSet [/PDF /Text /ImageC /ImageB] /Font <<");
@@ -848,10 +928,16 @@ abstract class MapCanvas {
 				res.append(" >>");
 			}
 			res.append(" >>");
+			int pageStart = imageStart;
+			for (byte[][] im : images) {
+				pageStart += im[1] == null ? 1 : 2;
+			}
+			StringBuilder kids = new StringBuilder();
+			for (int i = 0; i < all.size(); i++) {
+				kids.append(i > 0 ? " " : "").append(pageStart + 2 * i).append(" 0 R");
+			}
 			objects.add(ascii("<< /Type /Catalog /Pages 2 0 R >>"));
-			objects.add(ascii("<< /Type /Pages /Kids [3 0 R] /Count 1 >>"));
-			objects.add(ascii("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 " + f(width) + " " + f(height) + "] /Resources " + res + " /Contents 4 0 R >>"));
-			objects.add(stream("", deflate(content.toString().getBytes(WIN_ANSI))));
+			objects.add(ascii("<< /Type /Pages /Kids [" + kids + "] /Count " + all.size() + " >>"));
 			String date = new java.text.SimpleDateFormat("yyyyMMddHHmmss").format(new java.util.Date());
 			objects.add(ascii("<< /Title (" + pdfString(title == null ? "Map" : title) + ") /Creator (Bio7 Geo map layout) /CreationDate (D:" + date + ") >>"));
 			for (String name : FONT_NAMES) {
@@ -869,6 +955,11 @@ abstract class MapCanvas {
 				}
 				obj += im[1] == null ? 1 : 2;
 			}
+			for (int i = 0; i < all.size(); i++) {
+				objects.add(ascii("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 " + f(width) + " " + f(height) + "] /Resources " + res + " /Contents "
+						+ (pageStart + 2 * i + 1) + " 0 R >>"));
+				objects.add(stream("", deflate(all.get(i).getBytes(WIN_ANSI))));
+			}
 			try (OutputStream out = Files.newOutputStream(file)) {
 				ByteArrayOutputStream pdf = new ByteArrayOutputStream();
 				pdf.write(ascii("%PDF-1.4\n%\u00e2\u00e3\u00cf\u00d3\n"));
@@ -884,7 +975,7 @@ abstract class MapCanvas {
 				for (long o : offsets) {
 					x.append(String.format(Locale.ROOT, "%010d 00000 n \n", o));
 				}
-				x.append("trailer\n<< /Size ").append(objects.size() + 1).append(" /Root 1 0 R /Info 5 0 R >>\nstartxref\n").append(xref).append("\n%%EOF\n");
+				x.append("trailer\n<< /Size ").append(objects.size() + 1).append(" /Root 1 0 R /Info 3 0 R >>\nstartxref\n").append(xref).append("\n%%EOF\n");
 				pdf.write(ascii(x.toString()));
 				pdf.writeTo(out);
 			}

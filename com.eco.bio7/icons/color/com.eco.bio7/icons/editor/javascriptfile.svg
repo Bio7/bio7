@@ -1,0 +1,3 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Bio7 icon (drawn in typical colors) for com.eco.bio7/icons/editor/javascriptfile.svg -->
+<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16"><defs><linearGradient id="js" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff07a"/><stop offset="1" stop-color="#e8c81e"/></linearGradient></defs><circle cx="8" cy="8" r="7" fill="url(#js)" stroke="#a88d00"/><text x="8" y="10.376" font-family="Helvetica, Arial, sans-serif" font-weight="bold" font-size="6.6" text-anchor="middle" fill="#323330">JS</text></svg>

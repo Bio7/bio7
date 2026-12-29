@@ -1,0 +1,3 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Bio7 icon (drawn in typical colors) for com.eco.bio7/icons/eclipse/word_wrap.svg -->
+<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0.80 1.74 14.40 14.40"><defs><linearGradient id="bl" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#8fc0ff"/><stop offset="1" stop-color="#2f6fd0"/></linearGradient></defs><path d="M2 3.5h12" stroke="#7b838e" stroke-width="1.4" stroke-linecap="round"/><path d="M2 7.5h9.5a2.5 2.5 0 0 1 0 5H8.5" fill="none" stroke="#2a62c0" stroke-width="1.5"/><path d="M9.2 10.2l-2.9 2.3 2.9 2.3z" fill="url(#bl)" stroke="#1f4f9e" stroke-width=".7" stroke-linejoin="round"/><path d="M2 12.5h3" stroke="#7b838e" stroke-width="1.4" stroke-linecap="round"/></svg>

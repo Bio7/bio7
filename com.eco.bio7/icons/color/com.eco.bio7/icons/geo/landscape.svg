@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Bio7 icon (drawn in typical colors) for com.eco.bio7/icons/geo/landscape.svg -->
+<svg xmlns="http://www.w3.org/2000/svg" version="1.1" width="16" height="16" viewBox="0 0 16 16">
+<rect x="1" y="1" width="14" height="14" rx="1" fill="#d6eedd" stroke="#23863a" stroke-width="0.9"/><path d="M1 6 Q4 5 5.5 1 H11 Q9 5 11 8 Q8 9 7 6 Q4 8 1 6 Z" fill="#23863a"/><path d="M15 9 Q12 9.5 11.5 12 Q11 14 9 15 H15 Z" fill="#92c6f0"/><path d="M2.5 10 Q4.5 9 6 10.5 Q7 12.5 5 13.5 Q2.5 13.5 2.5 10 Z" fill="#f5d089"/>
+</svg>

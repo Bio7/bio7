@@ -1,0 +1,3 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Bio7 icon (drawn in typical colors) for com.eco.bio7/icons/editor/flowstop.svg -->
+<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="1.60 1.60 12.80 12.80"><defs><linearGradient id="a" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ff9a8c"/><stop offset="1" stop-color="#d0352b"/></linearGradient></defs><rect x="2.5" y="2.5" width="11" height="11" rx="2.2" fill="url(#a)" stroke="#94221a"/><rect x="4" y="3.6" width="8" height="2.2" rx="1.1" fill="#fff" opacity=".4"/></svg>

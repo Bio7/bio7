@@ -49,6 +49,8 @@ public class IJtoolbar extends ViewPart {
 
 	public void createPartControl(Composite parent) {
 		Bio7ImageJ.install();
+		/* The tools in the icon style, the buttons in the button style */
+		IJToolbarStyle.install();
 		parent.setLayout(new FillLayout());
 		ImageJ ij = IJ.getInstance();
 		if (ij == null || ij.getComposite() == null || ij.getComposite().isDisposed()) {

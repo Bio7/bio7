@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Bio7 icon (drawn in typical colors) for com.eco.bio7/icons/geo/maplayoutagain.svg -->
+<svg xmlns="http://www.w3.org/2000/svg" version="1.1" width="16" height="16" viewBox="0 0 16 16">
+<defs><mask id="m"><rect width="16" height="16" fill="#fff"/><circle cx="12" cy="12" r="4.6" fill="#000"/></mask></defs>
+<g mask="url(#m)"><rect x="1.5" y="1.5" width="12" height="12" rx="1" fill="#f3f4f5" stroke="#76808b" stroke-width="1"/>
+<rect x="3.5" y="3" width="5.5" height="1.4" fill="#76808b"/>
+<rect x="3.5" y="5.6" width="8" height="6" fill="#bcdcde" stroke="#13757d" stroke-width="0.8"/></g>
+<path d="M14.6 12 A2.6 2.6 0 1 1 13.2 9.7" fill="none" stroke="#23863a" stroke-width="1.2" stroke-linecap="round"/>
+<path d="M12.2 8.2 L14.6 9.3 L12.6 11 Z" fill="#23863a"/>
+</svg>

@@ -141,6 +141,7 @@ final class ViewColors {
 			applyHeapStatus(null);
 			SelectionColors.apply(null);
 			ThemeButtons.apply(null);
+			com.eco.bio7.util.ButtonStyle.setThemeColors(null, null);
 		} else {
 			ThemeToolTips.apply(theme.getColor("assistBackground"), theme.getColor("assistText"), theme.getColor("groupBorder"));
 			applyHeapStatus(theme);
@@ -155,6 +156,8 @@ final class ViewColors {
 			applyGridSelection(theme);
 			/* The push buttons of the views (native, flat or rounded) */
 			ThemeButtons.apply(theme);
+			/* The button styles of the icon preferences (raised, glass, ...) in the button color of the theme */
+			com.eco.bio7.util.ButtonStyle.setThemeColors(theme.getColor("widgetBackground"), theme.getColor("widgetText"));
 			/* The compass of the globe with the colors of the theme */
 			com.eco.bio7.worldwind.ThemedCompassLayer.setThemeColors(theme.getColor("widgetBackground"), theme.getColor("tableHeaderLine"),
 					theme.getColor("widgetText"), theme.getColor("iconColor"));

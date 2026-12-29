@@ -1,0 +1,3 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Bio7 icon (drawn in typical colors) for com.eco.bio7/icons/views/3dperspview.svg -->
+<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0.40 0.53 15.20 15.20"><defs></defs><path d="M8 1.5l6 3.2v6.8L8 14.7 2 11.5V4.7z" fill="#9aa3ff" stroke="#333b9a" stroke-linejoin="round"/><path d="M2 4.7L8 8l6-3.3L8 1.5z" fill="#c9cdff" stroke="#333b9a" stroke-linejoin="round"/><path d="M8 8v6.7l6-3.2V4.7z" fill="#5f69d6" stroke="#333b9a" stroke-linejoin="round"/></svg>

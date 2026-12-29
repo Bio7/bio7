@@ -76,8 +76,13 @@ public class CustomTheme {
 	public static final String[] STYLES = { "flat", "gradient", "raised" };
 	public static final String[] STYLE_LABELS = { "Flat", "Gradient", "Raised" };
 	/* The styles of the push buttons in the views (see ThemeButtons) */
-	public static final String[] BUTTON_STYLES = { "native", "flat", "rounded", "round" };
-	public static final String[] BUTTON_STYLE_LABELS = { "Native", "Flat", "Rounded", "Round" };
+	public static final String[] BUTTON_STYLES = { "native", "flat", "rounded", "round", "soft", "tinted", "glass", "milk", "modern" };
+	public static final String[] BUTTON_STYLE_LABELS = { "Native (or the icon preferences)", "Flat", "Rounded", "Round", "Soft raised", "Tinted raised",
+			"Glass", "Milk glass", "Modern" };
+	/* The icon styles ("": the icon style of the icon preferences, see IconColors) */
+	public static final String[] ICON_STYLES = { "", "original", "one", "typical", "drawn" };
+	public static final String[] ICON_STYLE_LABELS = { "From the icon preferences", "Original", "One color", "Typical colors",
+			"Typical colors, drawn" };
 	/** The tab rows below the first tab rows with the continuous artwork. */
 	public static final String[] LOWER = { "band", "none", "tabs" };
 	public static final String[] LOWER_LABELS = { "The picture (like the first tab rows)", "No artwork (the tab row color)",
@@ -133,6 +138,7 @@ public class CustomTheme {
 	private String tabStyle = "flat";
 	/* The style of the push buttons in the views (see BUTTON_STYLES) */
 	private String buttonStyle = "native";
+	private String iconStyle = "";
 	private boolean tabArtwork;
 	/* The fade of the artwork in the tab rows (an own setting, see FADES) */
 	private String tabFade = "center";
@@ -508,6 +514,15 @@ public class CustomTheme {
 		this.buttonStyle = java.util.List.of(BUTTON_STYLES).contains(buttonStyle) ? buttonStyle : "native";
 	}
 
+	/** The icon style of the theme ("": the icon style of the icon preferences, see ICON_STYLES). */
+	public String getIconStyle() {
+		return iconStyle;
+	}
+
+	public void setIconStyle(String iconStyle) {
+		this.iconStyle = java.util.List.of(ICON_STYLES).contains(iconStyle) ? iconStyle : "";
+	}
+
 	/** True if the tab rows show the artwork of the toolbar (image, mode, opacity, fade). */
 	public boolean isTabArtwork() {
 		return tabArtwork;
@@ -672,6 +687,7 @@ public class CustomTheme {
 		copy.fontReference = fontReference;
 		copy.tabStyle = tabStyle;
 		copy.buttonStyle = buttonStyle;
+		copy.iconStyle = iconStyle;
 		copy.tabArtwork = tabArtwork;
 		copy.tabFade = tabFade;
 		copy.tabFadeWidth = tabFadeWidth;
@@ -753,6 +769,7 @@ public class CustomTheme {
 		}
 		p.setProperty("tabs.style", tabStyle);
 		p.setProperty("buttons.style", buttonStyle);
+		p.setProperty("icons.style", iconStyle);
 		p.setProperty("tabs.artwork", String.valueOf(tabArtwork));
 		p.setProperty("tabs.image", tabImage);
 		p.setProperty("artwork.continuous", String.valueOf(artworkContinuous));
@@ -856,6 +873,8 @@ public class CustomTheme {
 		t.setTabStyle(p.getProperty("tabs.style", Boolean.parseBoolean(p.getProperty("tabs.gradient", "false")) ? "gradient" : "flat"));
 		t.setTabArtwork(Boolean.parseBoolean(p.getProperty("tabs.artwork", "false")));
 		t.setButtonStyle(p.getProperty("buttons.style", "native"));
+		/* Older themes without an icon style: the icon style of the preferences */
+		t.setIconStyle(p.getProperty("icons.style", ""));
 		t.artworkContinuous = Boolean.parseBoolean(p.getProperty("artwork.continuous", "false"));
 		t.setTabsLower(p.getProperty("tabs.lower", "band"));
 		t.setTabSelectedOpacity(parseInt(p.getProperty("tabs.selectedOpacity"), 100));

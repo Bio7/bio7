@@ -75,6 +75,19 @@ class PicFromRJob extends WorkspaceJob {
 
 	private void picFromR() {
 		if (RTools.isAliveDialog()) {
+			/* An array with more than two dimensions or a list of matrices: a stack or hyperstack */
+			if (!name.isEmpty()) {
+				try {
+					if (com.eco.bio7.image.r.ImageArrayR.isStack(c, name)) {
+						ImagePlus stack = com.eco.bio7.image.r.ImageArrayR.fromR(c, name, type);
+						show(stack);
+						return;
+					}
+				} catch (RException | IllegalArgumentException e) {
+					Bio7Dialog.message("Image from R: " + e.getMessage());
+					return;
+				}
+			}
 			/* The RGB data of Pic<- (RGB Byte) as a colour image */
 			if (!name.isEmpty() && (type == 0 || transferDataType == 3) && rgbFromR()) {
 				return;

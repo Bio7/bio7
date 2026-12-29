@@ -148,8 +148,8 @@ public class GeoScriptDialog extends Dialog {
 		}
 		String kinds;
 		if (raster) {
-			kinds = r ? "Listed: SpatRaster (terra), stars, RasterLayer/RasterStack/RasterBrick (raster)."
-					: "Listed: rioxarray (DataArray, Dataset), rasterio datasets, numpy arrays (2-d or 3-d) with the variables geo_transform (GDAL order) and geo_crs.";
+			kinds = r ? "Listed: SpatRaster (terra), stars, RasterLayer/RasterStack/RasterBrick (raster). Layers named c1_z1_t1 or with a time give a hyperstack."
+					: "Listed: rioxarray (DataArray, Dataset), rasterio datasets, numpy arrays (2-d to 5-d: frames, slices, channels, y, x) with the variables geo_transform (GDAL order) and geo_crs. A time or z dimension of xarray, or geo_dims, gives a hyperstack.";
 		} else {
 			kinds = r ? "Listed: SpatVector (terra), sf, sfc and named lists of them (a layer for each element)."
 					: "Listed: GeoDataFrame, GeoSeries, GeoJSON dicts (WGS84 without \"crs\") and dicts of them (a layer for each key).";

@@ -301,7 +301,9 @@ public class ImageMethods {
 	/**
 	 * This method creates an ImageJ image from the given named data (matrix or
 	 * vector) in R. This method expects the variables imageSizeX, imageSizeY to be
-	 * present in the R workspace if vector data is transferred.
+	 * present in the R workspace if vector data is transferred. An array with more
+	 * than two dimensions, dim c(width, height, [3 (RGB),] [channels,] slices[,
+	 * frames]), or a list of matrices creates a stack or hyperstack.
 	 * 
 	 * @param type             an integer which represents an ImageJ image
 	 *                         type.(0=ColourProcessor, 1=ByteProcessor,
@@ -340,6 +342,17 @@ public class ImageMethods {
 				 * if(bolE[0]){
 				 */
 				if (bolE[0] && name.equals("image") == false) {
+					/* An array with more than two dimensions or a list of matrices: a stack or hyperstack */
+					try {
+						if (com.eco.bio7.image.r.ImageArrayR.isStack(c, name)) {
+							ImagePlus stack = com.eco.bio7.image.r.ImageArrayR.fromR(c, name, type);
+							stack.show();
+							return;
+						}
+					} catch (RException | IllegalArgumentException e) {
+						Bio7Dialog.message("Image from R: " + e.getMessage());
+						return;
+					}
 
 					try {
 						isNumeric = c.eval("try(is.numeric(" + name + ")||is.raw(" + name + "))");

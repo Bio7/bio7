@@ -256,11 +256,39 @@ final class GeoMapLayout {
 	/* The options of a layout */
 	private record Settings(int style, int page, int orientation, int area, String title, String description, String credits, int grid, int compass,
 			int legend, boolean scaleBar, boolean scaleText, boolean rois, boolean overlay, int resolution, int format, boolean open, boolean keep,
-			int calBar, boolean overview, String note, String logo) {
+			int calBar, boolean overview, String note, String logo, MapStack.Options stack) {
 
 		Settings withFormat(int f, boolean o) {
 			return new Settings(style, page, orientation, area, title, description, credits, grid, compass, legend, scaleBar, scaleText, rois, overlay,
-					resolution, f, o, true, calBar, overview, note, logo);
+					resolution, f, o, true, calBar, overview, note, logo, stack);
+		}
+
+		Settings withStack(MapStack.Options st) {
+			return new Settings(style, page, orientation, area, title, description, credits, grid, compass, legend, scaleBar, scaleText, rois, overlay,
+					resolution, format, open, keep, calBar, overview, note, logo, st);
+		}
+
+		Settings withTitle(String t) {
+			return new Settings(style, page, orientation, area, t, description, credits, grid, compass, legend, scaleBar, scaleText, rois, overlay,
+					resolution, format, open, keep, calBar, overview, note, logo, stack);
+		}
+
+		/* The options of a stack layout: map coordinates instead of the grid (a series: the grid of map coordinates), no overview map;
+		 * the tilted layouts without north arrow and scale bar; the calibration bar below the maps (layers: a bar per layer) */
+		Settings forStack() {
+			if (stack == null) {
+				return this;
+			}
+			int l = stack.layout();
+			boolean tilted = l == MapStack.LAYERS || l == MapStack.VOLUME;
+			if (l == MapStack.SERIES) {
+				return new Settings(style, page, orientation, area, title, description, credits, grid == 0 && stack.coords() != 2 ? 2 : grid, compass, legend,
+						scaleBar, scaleText, rois, overlay, resolution, format, open, keep, calBar, overview, note, logo, stack);
+			}
+			boolean side = GeoMapLayout.style(style).sidebar;
+			int cb = l == MapStack.LAYERS ? 3 : side || calBar == 3 ? calBar : 2;
+			return new Settings(style, page, orientation, area, title, description, credits, 0, tilted ? 1 : compass, legend, !tilted && scaleBar,
+					!tilted && scaleText, rois, overlay, resolution, format, open, keep, cb, false, note, logo, stack);
 		}
 	}
 
@@ -292,7 +320,8 @@ final class GeoMapLayout {
 
 	/* The settings the places of the elements depend on: moved elements apply only to the same layout */
 	private static String layoutKey(Settings s) {
-		return s.style() + "/" + s.page() + "/" + s.orientation() + "/" + s.legend() + "/" + s.calBar() + "/" + s.compass();
+		return s.style() + "/" + s.page() + "/" + s.orientation() + "/" + s.legend() + "/" + s.calBar() + "/" + s.compass()
+				+ (s.stack() == null ? "" : "/stack" + s.stack().layout());
 	}
 
 	/* The property of an image overlay with the SVG file it shows (exported as vectors in SVG) */
@@ -368,7 +397,17 @@ final class GeoMapLayout {
 		}
 		Settings s = new Settings(d.index(style), d.index(page), d.index(orientation), d.index(area), d.get(title), d.get(description), d.get(credits),
 				d.index(grid), d.index(compass), d.index(legend), d.bool(scaleBar), d.bool(scaleText), d.bool(rois), d.bool(overlay), d.index(resolution),
-				d.index(format), d.bool(open), d.bool(keep), d.index(calBar), d.bool(overview), d.get(note), d.get(logo));
+				d.index(format), d.bool(open), d.bool(keep), d.index(calBar), d.bool(overview), d.get(note), d.get(logo), null);
+		if (MapStack.isStack(imp)) {
+			/* A stack or hyperstack: the layout of the planes */
+			MapStack.Options so = MapStack.dialog(shell, imp, TITLE);
+			if (so == null) {
+				return;
+			}
+			if (so.layout() != MapStack.CURRENT) {
+				s = s.withStack(so);
+			}
+		}
 		if (!s.keep) {
 			EDITS.remove(imp);
 		}
@@ -401,7 +440,11 @@ final class GeoMapLayout {
 	}
 
 	/* The preview with its moved and resized elements as PDF, SVG or PNG */
-	private static void exportPreview(Shell shell, ImagePlus imp, Preview p) {
+	/* The state of a preview: the moved or resized elements, the removed ones and the added overlays */
+	private record Captured(Map<String, double[]> rects, java.util.Set<String> missing, List<Roi> extras) {
+	}
+
+	private static Captured capture(ImagePlus imp, Preview p) {
 		Map<String, double[]> rects = new LinkedHashMap<>();
 		java.util.Set<String> missing = new java.util.HashSet<>();
 		Overlay ov = imp.getOverlay();
@@ -441,6 +484,23 @@ final class GeoMapLayout {
 				}
 			}
 		}
+		return new Captured(rects, missing, extras);
+	}
+
+	/* The texts of the options of the text elements of a preview (its edited text overlays are kept while they are the same) */
+	private static Map<String, String> previewTexts(Preview p) {
+		Map<String, String> texts = new java.util.HashMap<>();
+		for (String element : p.texts) {
+			texts.put(element, optionText(p.set, element));
+		}
+		return texts;
+	}
+
+	private static void exportPreview(Shell shell, ImagePlus imp, Preview p) {
+		Captured cap = capture(imp, p);
+		Map<String, double[]> rects = cap.rects;
+		java.util.Set<String> missing = cap.missing;
+		List<Roi> extras = cap.extras;
 		long added = extras.stream().filter(r -> r.getName() == null || !r.getName().startsWith(TEXT_PREFIX)).count();
 		GeoOptionsDialog d = new GeoOptionsDialog(shell, TITLE + " (Preview)", "Exports the preview of " + p.source.getTitle()
 				+ " with the elements where they were moved or resized (double-click an element in the preview to select it, then drag it or its handles)."
@@ -468,11 +528,7 @@ final class GeoMapLayout {
 				rects.put(e.getKey(), p.natural.get(e.getKey()));
 			}
 		}
-		Map<String, String> texts = new java.util.HashMap<>();
-		for (String element : p.texts) {
-			texts.put(element, optionText(p.set, element));
-		}
-		EDITS.put(p.source, new Edits(p.pageW, p.pageH, layoutKey(p.set), rects, hidden, extras, p.scale, texts));
+		EDITS.put(p.source, new Edits(p.pageW, p.pageH, layoutKey(p.set), rects, hidden, extras, p.scale, previewTexts(p)));
 		Settings s = p.set.withFormat(d.index(format), d.bool(open));
 		Path file = choose(shell, s, p.source);
 		if (file == null) {
@@ -503,6 +559,10 @@ final class GeoMapLayout {
 	}
 
 	private static void run(Shell shell, ImagePlus imp, Settings s, Path file, Rectangle src) {
+		if (s.stack != null && s.stack.layout() == MapStack.SERIES) {
+			runSeries(shell, imp, s, file, src);
+			return;
+		}
 		String[] error = { null };
 		ImagePlus[] preview = { null };
 		List<Path> written = new ArrayList<>();
@@ -539,6 +599,8 @@ final class GeoMapLayout {
 		}
 		if (preview[0] != null) {
 			preview[0].show();
+			/* A stack: the preview follows the c, z and t sliders */
+			LivePreview.attach(preview[0], imp);
 			return;
 		}
 		if (s.open) {
@@ -546,6 +608,166 @@ final class GeoMapLayout {
 				Program.launch(p.toString());
 			}
 		}
+	}
+
+	/*
+	 * A preview of a stack or hyperstack that follows the c, z and t sliders (and
+	 * the display range or the active channels) of its image: drawn again with the
+	 * elements moved, resized, hidden or added in the preview.
+	 */
+	private static final class LivePreview implements ij.ImageListener {
+		private final ImagePlus preview, source;
+		private String key;
+		private volatile boolean pending;
+
+		private LivePreview(ImagePlus preview, ImagePlus source) {
+			this.preview = preview;
+			this.source = source;
+			this.key = key();
+		}
+
+		static void attach(ImagePlus preview, ImagePlus source) {
+			if (source.getStackSize() > 1) {
+				ImagePlus.addImageListener(new LivePreview(preview, source));
+			}
+		}
+
+		/* The position, the display range and the active channels of the image */
+		private String key() {
+			String active = source instanceof CompositeImage ci && ci.getActiveChannels() != null ? java.util.Arrays.toString(ci.getActiveChannels()) : "";
+			return source.getC() + "/" + source.getZ() + "/" + source.getT() + "/" + source.getDisplayRangeMin() + "/" + source.getDisplayRangeMax() + "/"
+					+ active;
+		}
+
+		@Override
+		public void imageOpened(ImagePlus imp) {
+		}
+
+		@Override
+		public void imageClosed(ImagePlus imp) {
+			if (imp == preview || imp == source) {
+				ImagePlus.removeImageListener(this);
+			}
+		}
+
+		@Override
+		public void imageUpdated(ImagePlus imp) {
+			if (imp != source || pending || key().equals(key)) {
+				return;
+			}
+			pending = true;
+			org.eclipse.swt.widgets.Display d = org.eclipse.swt.widgets.Display.getDefault();
+			/* After the slider stopped for a moment */
+			d.asyncExec(() -> d.timerExec(250, this::update));
+		}
+
+		private void update() {
+			pending = false;
+			Preview p = PREVIEWS.get(preview);
+			if (p == null || preview.getProcessor() == null) {
+				ImagePlus.removeImageListener(this);
+				return;
+			}
+			String k = key();
+			if (k.equals(key)) {
+				return;
+			}
+			key = k;
+			try {
+				Captured cap = capture(preview, p);
+				EDITS.put(p.source, new Edits(p.pageW, p.pageH, layoutKey(p.set), cap.rects, cap.missing, cap.extras, p.scale, previewTexts(p)));
+				Page map = Page.of(source, p.set.withFormat(4, false), p.src);
+				ImagePlus np = map.preview();
+				preview.deleteRoi();
+				preview.setProcessor(np.getProcessor());
+				preview.setOverlay(np.getOverlay());
+				PREVIEWS.put(preview, new Preview(source, p.set, map.src, map.previewScale, map.pageW, map.pageH, map.natural,
+						new java.util.HashSet<>(map.textOverlays)));
+			} catch (IOException | RuntimeException e) {
+				ij.IJ.log(TITLE + ": the preview could not be drawn again: " + e.getMessage());
+			}
+		}
+	}
+
+	/* A map series: one page per plane (a multipage PDF, numbered SVG or PNG files or a stack of pages in ImageJ) */
+	private static void runSeries(Shell shell, ImagePlus imp, Settings s, Path file, Rectangle src) {
+		String[] error = { null };
+		ImagePlus[] preview = { null };
+		List<Path> written = new ArrayList<>();
+		BusyIndicator.showWhile(shell.getDisplay(), () -> {
+			try {
+				Rectangle area = src != null ? src : Page.area(imp, s.area);
+				MapStack ms = new MapStack(imp, s.stack, area);
+				int n = ms.planes.size();
+				MapCanvas.Pdf pdf = null;
+				ij.ImageStack pages = null;
+				Path pdfFile = s.format == 2 ? sibling(file, "pdf") : file;
+				for (int i = 0; i < n; i++) {
+					MapStack.Plane plane = ms.planes.get(i);
+					String t = plane.label().isBlank() ? s.title : s.title.isBlank() ? plane.label() : s.title + " \u00b7 " + plane.label();
+					Page map = Page.of(imp, s.withTitle(t), area, ms, plane, "Page " + (i + 1) + " of " + n);
+					if (s.format == 4) {
+						double scale = Math.min(2.0, 1600 / Math.max(map.pageW, map.pageH));
+						MapCanvas.Picture pic = new MapCanvas.Picture(map.pageW, map.pageH, scale);
+						map.paint(pic);
+						pic.dispose();
+						ij.process.ColorProcessor cp = new ij.process.ColorProcessor(pic.image);
+						if (pages == null) {
+							pages = new ij.ImageStack(cp.getWidth(), cp.getHeight());
+						}
+						pages.addSlice(plane.label().isBlank() ? "Page " + (i + 1) : plane.label(), cp);
+						continue;
+					}
+					if (s.format == 0 || s.format == 2) {
+						if (pdf == null) {
+							pdf = new MapCanvas.Pdf(map.pageW, map.pageH, s.title);
+						} else {
+							pdf.nextPage();
+						}
+						map.paint(pdf);
+					}
+					String number = String.format(Locale.ROOT, "_%03d", i + 1);
+					if (s.format == 1 || s.format == 2) {
+						Path svg = numbered(sibling(file, "svg"), number);
+						map.write(new MapCanvas.Svg(map.pageW, map.pageH), svg);
+						written.add(svg);
+					}
+					if (s.format == 3) {
+						Path png = numbered(file, number);
+						map.write(new MapCanvas.Picture(map.pageW, map.pageH, 300 / 72.0), png);
+						written.add(png);
+					}
+				}
+				if (pdf != null) {
+					pdf.write(pdfFile);
+					written.add(0, pdfFile);
+				}
+				if (pages != null) {
+					preview[0] = new ImagePlus("Map series of " + imp.getTitle(), pages);
+				}
+			} catch (IOException | RuntimeException e) {
+				error[0] = e.getMessage() == null ? e.toString() : e.getMessage();
+			}
+		});
+		if (error[0] != null) {
+			GeoAnalysis.info(shell, TITLE, "The map series could not be written: " + error[0]);
+			return;
+		}
+		if (preview[0] != null) {
+			preview[0].show();
+			return;
+		}
+		if (s.open && !written.isEmpty()) {
+			/* The PDF or the first file */
+			Program.launch(written.get(0).toString());
+		}
+	}
+
+	/* The file with a number before the extension (e.g., map_001.svg) */
+	private static Path numbered(Path file, String number) {
+		String n = file.getFileName().toString();
+		int dot = n.lastIndexOf('.');
+		return file.resolveSibling(dot < 0 ? n + number : n.substring(0, dot) + number + n.substring(dot));
 	}
 
 	private static Path sibling(Path file, String ext) {
@@ -615,23 +837,67 @@ final class GeoMapLayout {
 		/* Of the last preview: the pixels per point and the natural rectangles of the elements */
 		double previewScale;
 		final Map<String, double[]> natural = new LinkedHashMap<>();
+		/* A stack layout: the planes (null for a single map), the plane of a page of a series and its page number */
+		MapStack stack;
+		MapStack.Plane only;
+		String pageNote;
+		/* The map frame: fixed points (labels, gaps) and the content in image pixels (mw = vw * s + fw) */
+		double fw, fh, vw, vh;
+		/* The area for the map frame (points) */
+		double areaW, areaH;
+		/* Small multiples: the columns and rows */
+		int cols = 1, rows = 1;
 
-		private Page(ImagePlus imp, Settings set, Rectangle area) {
+		private Page(ImagePlus imp, Settings set, Rectangle area, MapStack ms, MapStack.Plane plane) {
 			this.imp = imp;
-			this.set = set;
+			this.set = set.forStack();
 			this.st = style(set.style);
 			this.g = GeoReference.of(imp);
-			this.src = area != null ? area : area(imp, set.area);
-			compass = set.compass == 0 ? st.compass : Compass.values()[set.compass - 1];
-			legend = set.legend == 0 ? st.legend : Legend.values()[set.legend - 1];
+			Rectangle a = area != null ? area : area(imp, set.area);
+			MapStack.Options so = set.stack;
+			if (so != null && so.layout() == MapStack.VOLUME) {
+				/* The volume block ends at the cut row and column (its front faces) */
+				int x1 = so.cutCol() >= a.x && so.cutCol() < a.x + a.width ? so.cutCol() : a.x + a.width - 1;
+				int y1 = so.cutRow() >= a.y && so.cutRow() < a.y + a.height ? so.cutRow() : a.y + a.height - 1;
+				a = new Rectangle(a.x, a.y, Math.max(1, x1 - a.x + 1), Math.max(1, y1 - a.y + 1));
+			}
+			this.src = a;
+			if (so != null) {
+				stack = ms != null ? ms : new MapStack(imp, so, src);
+				only = plane;
+				if (so.layout() == MapStack.MULTIPLES) {
+					int n = Math.max(1, stack.planes.size());
+					if (so.columns() > 0) {
+						cols = Math.min(n, so.columns());
+					} else {
+						cols = (int) Math.max(1, Math.min(n, Math.round(Math.sqrt(n * 1.8 * src.height / src.width))));
+						while (cols > 1 && (n + cols - 2) / (cols - 1) == (n + cols - 1) / cols) {
+							cols--;
+						}
+					}
+					rows = (n + cols - 1) / cols;
+				}
+			}
+			compass = this.set.compass == 0 ? st.compass : Compass.values()[this.set.compass - 1];
+			legend = this.set.legend == 0 ? st.legend : Legend.values()[this.set.legend - 1];
 			if (!g.hasLonLat() && compass != Compass.NONE) {
 				/* Without a coordinate system the north is unknown */
 				compass = Compass.NONE;
 			}
+			if (plan() && (legend == Legend.CARD || legend == Legend.BOXED)) {
+				/* Not over the maps */
+				legend = Legend.BELOW;
+			}
 		}
 
 		static Page of(ImagePlus imp, Settings set, Rectangle area) {
-			Page m = new Page(imp, set, area);
+			return of(imp, set, area, null, null, null);
+		}
+
+		/** A page: of a stack layout with its planes (null: of the options), of a plane of a series with its page number. */
+		static Page of(ImagePlus imp, Settings set, Rectangle area, MapStack ms, MapStack.Plane plane, String pageNote) {
+			Page m = new Page(imp, set, area, ms, plane);
+			m.pageNote = pageNote;
 			m.collect();
 			m.layout();
 			Edits e = set.keep ? EDITS.get(imp) : null;
@@ -712,7 +978,9 @@ final class GeoMapLayout {
 				}
 			}
 			entries.addAll(layers.values());
-			if (imp.getBitDepth() != 24 && !imp.isComposite()) {
+			if (stack != null) {
+				stackLegend();
+			} else if (imp.getBitDepth() != 24 && !imp.isComposite()) {
 				ImageProcessor ip = crop();
 				ip.setColorModel(imp.getProcessor().getColorModel());
 				ip.setMinAndMax(imp.getProcessor().getMin(), imp.getProcessor().getMax());
@@ -732,6 +1000,103 @@ final class GeoMapLayout {
 			if (set.description != null && !set.description.isBlank()) {
 				descLines = new String[] { set.description.trim() };
 			}
+		}
+
+		/* The color ramp of a stack layout (the shared or displayed range of a single channel), not for a composite or RGB */
+		private void stackLegend() {
+			List<MapStack.Plane> all = stack.allPlanes();
+			MapStack.Plane p = only != null ? only : all.isEmpty() ? null : all.get(0);
+			int l = stack.o.layout();
+			if (p == null || !stack.single(p) || l == MapStack.LAYERS || (only == null && stack.o.range() == 1)) {
+				return;
+			}
+			for (MapStack.Plane q : all) {
+				if (q.c() != p.c()) {
+					/* Planes of different channels (lookup tables) */
+					return;
+				}
+			}
+			double[] r = stack.range(p, p.c());
+			rampMin = r[0];
+			rampMax = r[1];
+			ramp = stack.ramp(p.c(), 64);
+			rampTitle = imp.getCalibration().getValueUnit();
+			if (rampTitle == null || rampTitle.isBlank() || "Gray Value".equals(rampTitle)) {
+				rampTitle = imp.getNChannels() > 1 ? stack.channelName(p.c()) : base(imp);
+			}
+			if (set.calBar != 0) {
+				calRamp = set.calBar == 3 ? null : ramp;
+				ramp = null;
+			}
+		}
+
+		/* A layout of several planes on the page (small multiples, horizontal layers, volume block) */
+		boolean plan() {
+			return stack != null && only == null;
+		}
+
+		/* The calibration bar, scale bar and north arrow in a row below the maps */
+		boolean strip() {
+			return plan() && !st.sidebar && stack.o.layout() != MapStack.LAYERS;
+		}
+
+		/* The fixed parts (points) and the content (image pixels) of the map frame */
+		private void parts() {
+			fw = fh = 0;
+			vw = src.width;
+			vh = src.height;
+			if (!plan()) {
+				return;
+			}
+			MapStack.Options o = stack.o;
+			double w = src.width, h = src.height, cos = Math.cos(Math.PI / 6);
+			switch (o.layout()) {
+			case MapStack.MULTIPLES -> {
+				double lab = cellLabel(), gap = 10 * k, left = o.coords() != 2 ? 14 * k : 0, bottom = o.coords() != 2 ? 13 * k : 0;
+				double leftE = o.coords() == 1 ? left : 0, bottomE = o.coords() == 1 ? bottom : 0;
+				fw = left + (cols - 1) * (gap + leftE);
+				fh = rows * lab + (rows - 1) * (gap + bottomE) + bottom;
+				vw = cols * w;
+				vh = rows * h;
+			}
+			case MapStack.LAYERS -> {
+				int nc = stack.columns.size(), nl = stack.columns.isEmpty() ? 1 : stack.columns.get(0).size();
+				double planeH = (w + h) * 0.5;
+				vw = nc * (w + h) * cos;
+				vh = planeH + (nl - 1) * planeH * 0.62 + planeH * 0.035;
+				fw = layerBarWidth() + (nc - 1) * 16 * k;
+				fh = cellLabel() + 4 * k + (o.coords() != 2 ? 22 * k : 4 * k);
+			}
+			default -> {
+				vw = (w + h) * cos;
+				vh = (w + h) * 0.5 + volumeDepth();
+				double lw = 0;
+				for (MapStack.Plane p : stack.planes) {
+					lw = Math.max(lw, MapCanvas.textWidth(p.label(), family(), false, labelSize()));
+				}
+				fw = lw + 10 * k + (o.coords() != 2 ? 40 * k : 0) + volumeLeft();
+				fh = o.coords() != 2 ? 18 * k : 4 * k;
+			}
+			}
+		}
+
+		/* The height of the label above a map of the small multiples (and of the column titles) */
+		double cellLabel() {
+			return stack.o.labels() == 3 && stack.o.layout() == MapStack.MULTIPLES ? 0 : labelSize() * 1.2 + 5 * k;
+		}
+
+		double layerBarWidth() {
+			return 100 * k;
+		}
+
+		/* The space left of the volume block (the coordinate of its west edge) */
+		double volumeLeft() {
+			return stack.o.coords() != 2 ? 50 * k : 0;
+		}
+
+		/* The depth of the volume block (image pixels) */
+		double volumeDepth() {
+			return 0.28 * (src.width + src.height) * stack.o.depth();
 		}
 
 		/* The pixels of the area (of the current slice) */
@@ -792,18 +1157,21 @@ final class GeoMapLayout {
 		/* ---------------------------------------------------------- layout */
 
 		private void layout() {
-			double aspect = (double) src.width / src.height;
+			k = 1;
+			parts();
+			double aspect = (vw + fw / 0.8) / (vh + fh / 0.8);
 			boolean landscape = set.orientation == 1 || (set.orientation == 0 && aspect >= 1);
 			if (set.page == 4) {
 				/* The page with the proportions of the map: the reserved space measured with a first layout */
 				pageW = landscape ? 800 : 600;
 				pageH = landscape ? 600 : 800;
 				place();
-				double reservedH = pageH - mh, reservedW = pageW - mw;
+				/* The page without its free space: the area of the map with the proportions of the content */
+				double reservedH = pageH - areaH, reservedW = pageW - areaW;
 				if (landscape) {
-					pageH = (pageW - reservedW) / aspect + reservedH;
+					pageH = (areaW - fw) / vw * vh + fh + reservedH;
 				} else {
-					pageW = (pageH - reservedH) * aspect + reservedW;
+					pageW = (areaH - fh) / vh * vw + fw + reservedW;
 				}
 			} else {
 				double[] p = PAGE_SIZES[set.page];
@@ -856,9 +1224,12 @@ final class GeoMapLayout {
 			left += out;
 			right -= out;
 			double aw = right - left, ah = bottom - top;
-			s = Math.min(aw / src.width, ah / src.height);
-			mw = src.width * s;
-			mh = src.height * s;
+			areaW = aw;
+			areaH = ah;
+			parts();
+			s = Math.max(1e-6, Math.min((aw - fw) / vw, (ah - fh) / vh));
+			mw = vw * s + fw;
+			mh = vh * s + fh;
 			mx = left + (aw - mw) / 2;
 			my = top + (ah - mh) / 2;
 			if (!panel || !st.sidebar) {
@@ -881,12 +1252,12 @@ final class GeoMapLayout {
 		}
 
 		boolean classicScale() {
-			return st.classic && !st.sidebar && (set.scaleBar || set.scaleText);
+			return st.classic && !st.sidebar && (set.scaleBar || set.scaleText) && !plan();
 		}
 
 		/* The height of the elements below the map: the frame, the scale (classic), the title (minimal), the legend */
 		double below(double width) {
-			double h = frameOut() + (classicScale() ? 40 * k : 0) + minimalText() + 6 * k;
+			double h = frameOut() + (classicScale() ? 40 * k : 0) + minimalText() + 6 * k + (strip() ? 42 * k : 0);
 			if (legend == Legend.BELOW && hasLegend()) {
 				h += 10 * k + belowLegendHeight(width);
 			}
@@ -989,15 +1360,23 @@ final class GeoMapLayout {
 			if (st.sidebar && st.sidebarBg != null) {
 				c.draw(new Shape().rect(px - 10 * k, 0, pageW - px + 10 * k, pageH), Paint.fill(st.sidebarBg, 1));
 			}
-			raster(c);
-			c.pushClip(mx, my, mw, mh);
-			vectors(c);
-			labels(c);
-			if (set.grid > 0) {
-				grid(c, false);
+			if (plan()) {
+				switch (stack.o.layout()) {
+				case MapStack.MULTIPLES -> multiples(c);
+				case MapStack.LAYERS -> layers(c);
+				default -> volume(c);
+				}
+			} else {
+				raster(c);
+				c.pushClip(mx, my, mw, mh);
+				vectors(c);
+				labels(c);
+				if (set.grid > 0) {
+					grid(c, false);
+				}
+				c.popClip();
+				frame(c);
 			}
-			c.popClip();
-			frame(c);
 			occupied.clear();
 			header(c);
 			if (st.sidebar) {
@@ -1006,7 +1385,9 @@ final class GeoMapLayout {
 				if (legend == Legend.PANEL) {
 					element(c, LEGEND, cc -> legendPanel(cc, px, py, pw));
 				}
-				mapElements(c);
+				if (!plan()) {
+					mapElements(c);
+				}
 			}
 			extras(c);
 			if (set.grid > 0) {
@@ -1022,6 +1403,12 @@ final class GeoMapLayout {
 
 		/* The raster: the area as RGB (the display range and the lookup table), no data transparent */
 		private void raster(MapCanvas c) throws IOException {
+			if (only != null) {
+				/* A page of a map series */
+				Pix p = pixels(stack.rgb(only), stack.alpha(only), mw, 0);
+				c.image(p.argb, p.w, p.h, mx, my, mw, mh, !stack.single(only) || p.resized || st.tone != MapEffects.Tone.NONE);
+				return;
+			}
 			ImageProcessor ip;
 			ColorProcessor rgb;
 			boolean smooth = imp.getBitDepth() == 24 || imp.isComposite();
@@ -1100,36 +1487,361 @@ final class GeoMapLayout {
 					}
 				}
 			}
-			/* The pixels of the resolution (fewer for a large area) */
-			int tw = w, th = h;
+			Pix p = pixels(rgb, anyTransparent ? alpha : null, mw, 0);
+			c.image(p.argb, p.w, p.h, mx, my, mw, mh, smooth || p.resized || st.tone != MapEffects.Tone.NONE);
+		}
+
+		/* The ARGB pixels of a raster and their size */
+		private record Pix(int[] argb, int w, int h, boolean resized) {
+		}
+
+		/*
+		 * The pixels of the resolution for a width (points; fewer for a large area) and at most cap pixels
+		 * (0: no cap), no data transparent (alpha null: opaque), with the tone of the style
+		 */
+		private Pix pixels(ColorProcessor rgb, byte[] alpha, double widthPoints, int cap) {
+			int w = rgb.getWidth(), h = rgb.getHeight();
+			double f = 1;
 			if (set.resolution < 3) {
 				double dpi = set.resolution == 0 ? 150 : set.resolution == 1 ? 300 : 600;
-				double max = mw / 72 * dpi;
-				if (w > max) {
-					tw = (int) Math.max(1, Math.round(max));
-					th = (int) Math.max(1, Math.round(h * max / w));
-				}
+				f = Math.min(f, widthPoints / 72 * dpi / w);
 			}
-			if (tw != w) {
+			if (cap > 0) {
+				f = Math.min(f, cap / (double) Math.max(w, h));
+			}
+			int tw = w, th = h;
+			if (f < 1) {
+				tw = (int) Math.max(1, Math.round(w * f));
+				th = (int) Math.max(1, Math.round(h * f));
+			}
+			int[] px;
+			if (tw != w || th != h) {
 				rgb.setInterpolationMethod(ImageProcessor.BILINEAR);
-				ColorProcessor small = (ColorProcessor) rgb.resize(tw, th, true);
-				px = (int[]) small.getPixels();
-				if (anyTransparent) {
+				px = (int[]) rgb.resize(tw, th, true).getPixels();
+				if (alpha != null) {
 					ByteProcessor a = new ByteProcessor(w, h, alpha);
 					a.setInterpolationMethod(ImageProcessor.NONE);
 					alpha = (byte[]) a.resize(tw, th).getPixels();
 				}
 			} else {
-				px = px.clone();
+				px = ((int[]) rgb.getPixels()).clone();
 			}
 			for (int i = 0; i < px.length; i++) {
-				px[i] = (px[i] & 0xffffff) | ((anyTransparent ? alpha[i] & 0xff : 255) << 24);
+				px[i] = (px[i] & 0xffffff) | ((alpha != null ? alpha[i] & 0xff : 255) << 24);
 			}
 			/* The tone of the style (sepia, gray, watercolor, blueprint) */
 			if (st.tone != MapEffects.Tone.NONE) {
 				MapEffects.tone(px, tw, th, st.tone);
 			}
-			c.image(px, tw, th, mx, my, mw, mh, smooth || tw != w || st.tone != MapEffects.Tone.NONE);
+			return new Pix(px, tw, th, tw != w);
+		}
+
+		/* ---------------------------------------------------------- stack layouts */
+
+		/* Small multiples: a grid of maps (one per plane) with their labels and coordinates */
+		private void multiples(MapCanvas c) throws IOException {
+			MapStack.Options o = stack.o;
+			List<MapStack.Plane> ps = stack.planes;
+			double lab = cellLabel(), gap = 10 * k, left = o.coords() != 2 ? 14 * k : 0, bottom = o.coords() != 2 ? 13 * k : 0;
+			double leftE = o.coords() == 1 ? left : 0, bottomE = o.coords() == 1 ? bottom : 0;
+			double cw = src.width * s, ch = src.height * s;
+			double x0 = mx, y0 = my, w0 = mw, h0 = mh;
+			try {
+				for (int i = 0; i < ps.size(); i++) {
+					int col = i % cols, row = i / cols;
+					double x = x0 + left + col * (cw + gap + leftE), y = y0 + lab + row * (lab + ch + gap + bottomE);
+					MapStack.Plane p = ps.get(i);
+					Pix px = pixels(stack.rgb(p), stack.alpha(p), cw, 0);
+					c.image(px.argb, px.w, px.h, x, y, cw, ch, !stack.single(p) || px.resized || st.tone != MapEffects.Tone.NONE);
+					/* The vectors in the map */
+					mx = x;
+					my = y;
+					mw = cw;
+					mh = ch;
+					c.pushClip(x, y, cw, ch);
+					vectors(c);
+					c.popClip();
+					c.draw(new Shape().rect(x, y, cw, ch), Paint.stroke(st.frame, Math.max(0.5, st.frameWidth) * k, 1));
+					if (lab > 0 && !p.label().isBlank()) {
+						double size = labelSize() * 1.2;
+						c.text(fit(p.label(), family(), size, cw), x, y - 4 * k, family(), true, false, size, Anchor.START, st.ink, 1, 0);
+					}
+					boolean lowest = i + cols >= ps.size();
+					if (o.coords() == 1 || (o.coords() == 0 && lowest)) {
+						ticks(c, x, y + ch, cw, true);
+					}
+					if (o.coords() == 1 || (o.coords() == 0 && col == 0)) {
+						ticks(c, x, y, ch, false);
+					}
+				}
+			} finally {
+				mx = x0;
+				my = y0;
+				mw = w0;
+				mh = h0;
+			}
+		}
+
+		/* The ticks and labels of the map coordinates below (bottom) or left of a map of the area */
+		private void ticks(MapCanvas c, double x, double y, double len, boolean bottom) {
+			double v0, v1;
+			if (bottom) {
+				double py = src.y + src.height;
+				v0 = g.map(src.x, py)[0];
+				v1 = g.map(src.x + src.width, py)[0];
+			} else {
+				v0 = g.map(src.x, src.y)[1];
+				v1 = g.map(src.x, src.y + src.height)[1];
+			}
+			if (!(Math.abs(v1 - v0) > 0)) {
+				return;
+			}
+			double size = labelSize() * 0.9, t = 2.5 * k;
+			int n = (int) Math.max(1, Math.min(4, len / (bottom ? 75 * k : 50 * k)));
+			double step = GeoCanvas.nice(Math.abs(v1 - v0) / n);
+			double lo = Math.min(v0, v1), hi = Math.max(v0, v1);
+			Paint line = Paint.stroke(st.ink, 0.5 * k, 0.8);
+			for (long i = (long) Math.ceil(lo / step - 1e-9); i * step <= hi + step * 1e-9; i++) {
+				double v = i * step, f = (v - v0) / (v1 - v0);
+				if (f < 0.08 || f > 0.92) {
+					/* Not at the corners (the labels of the neighbors) */
+					continue;
+				}
+				String label = coordLabel(v, step, bottom);
+				if (bottom) {
+					double xx = x + f * len;
+					c.draw(new Shape().moveTo(xx, y).lineTo(xx, y + t), line);
+					c.text(label, xx, y + t + size, family(), false, false, size, Anchor.MIDDLE, st.muted, 1, 0);
+				} else {
+					double yy = y + f * len;
+					c.draw(new Shape().moveTo(x, yy).lineTo(x - t, yy), line);
+					c.text(label, x - t - size * 0.3, yy, family(), false, false, size, Anchor.MIDDLE, st.muted, 1, -90);
+				}
+			}
+		}
+
+		/* A coordinate: degrees with the hemisphere (geographic) or the map units (with spaces) */
+		private String coordLabel(double v, double step, boolean east) {
+			if (g.geographic) {
+				return GeoCanvas.degreeLabel(v, step, east ? "E" : "N", east ? "W" : "S");
+			}
+			return step >= 1 ? group(Math.round(v)) : GeoCanvas.number(v, step);
+		}
+
+		/* The coordinate of an edge of the area (map units or degrees with E/N) */
+		private String cornerLabel(double px, double py, boolean east, boolean north) {
+			double[] a = g.map(src.x, src.y), b = g.map(src.x + src.width, src.y + src.height), m = g.map(px, py);
+			String out = "";
+			if (east) {
+				double step = GeoCanvas.nice(Math.abs(b[0] - a[0]) / 50);
+				out = coordLabel(m[0], step, true) + (g.geographic ? "" : " E");
+			}
+			if (north) {
+				double step = GeoCanvas.nice(Math.abs(b[1] - a[1]) / 50);
+				out += (out.isEmpty() ? "" : " \u00b7 ") + coordLabel(m[1], step, false) + (g.geographic ? "" : " N");
+			}
+			return out;
+		}
+
+		/* The calibration bar, the scale bar and the north arrow in a row below the maps */
+		private void strip(MapCanvas c, double y0) {
+			double y = y0 + 8 * k;
+			if (calRamp != null || !calClasses.isEmpty()) {
+				element(c, CALBAR, cc -> calibrationBar(cc, mx, y, st.ink));
+			}
+			if (set.scaleBar || set.scaleText) {
+				element(c, SCALE, cc -> scaleBar(cc, mx + mw / 2, y + 4 * k, Math.min(mw * 0.3, 170 * k), Anchor.MIDDLE, st.ink, false));
+			}
+			if (compass != Compass.NONE) {
+				double r = 13 * k;
+				element(c, NORTH, cc -> compass(cc, mx + mw - r - 4 * k, y + r + 4 * k, r));
+			}
+		}
+
+		/* Horizontal layers: tilted maps (up to 3 layers) in up to 3 columns, a color bar per layer */
+		private void layers(MapCanvas c) throws IOException {
+			MapStack.Options o = stack.o;
+			int nc = stack.columns.size();
+			if (nc == 0) {
+				return;
+			}
+			int nl = stack.columns.get(0).size();
+			double w = src.width, h = src.height, a = Math.cos(Math.PI / 6) * s, b = 0.5 * s;
+			double planeW = (w + h) * a, planeH = (w + h) * b, step = planeH * 0.62, slab = planeH * 0.035;
+			double barW = layerBarWidth(), top = my + cellLabel() + 4 * k, size = labelSize();
+			Color edge = st.page.getRed() < 100 ? new Color(0x8b949e) : new Color(0x57606a);
+			for (int j = 0; j < nc; j++) {
+				double ox = mx + barW + j * (planeW + 16 * k);
+				c.text(fit(stack.columnNames.get(j), family(), size * 1.2, planeW), ox + planeW / 2, my + size * 1.2, family(), true, false, size * 1.2,
+						Anchor.MIDDLE, st.ink, 1, 0);
+				for (int i = nl - 1; i >= 0; i--) {
+					double ex = ox + h * a, fy = top + i * step;
+					double[] p0 = { ex, fy }, p1 = { ex + w * a, fy + w * b }, p2 = { ex + w * a - h * a, fy + w * b + h * b }, p3 = { ex - h * a, fy + h * b };
+					/* The edges of the slab */
+					c.draw(new Shape().moveTo(p3[0], p3[1]).lineTo(p2[0], p2[1]).lineTo(p2[0], p2[1] + slab).lineTo(p3[0], p3[1] + slab).close(),
+							Paint.fill(edge, 0.9));
+					c.draw(new Shape().moveTo(p2[0], p2[1]).lineTo(p1[0], p1[1]).lineTo(p1[0], p1[1] + slab).lineTo(p2[0], p2[1] + slab).close(),
+							Paint.fill(edge.darker(), 0.9));
+					MapStack.Plane p = stack.columns.get(j).get(i);
+					Pix px = pixels(stack.rgb(p), stack.alpha(p), w * a * 1.15, 1200);
+					c.image(px.argb, px.w, px.h, w * a, w * b, -h * a, h * b, ex, fy, 1, true);
+					c.draw(new Shape().moveTo(p0[0], p0[1]).lineTo(p1[0], p1[1]).lineTo(p2[0], p2[1]).lineTo(p3[0], p3[1]).close(),
+							Paint.stroke(edge, 0.5 * k, 1));
+				}
+				if (o.coords() == 1 || (o.coords() == 0 && j == 0)) {
+					/* The corners of the area below the bottom corner of the lowest layer */
+					double bx = ox + w * a, by = top + (nl - 1) * step + planeH + slab + size + 3 * k, cs = size * 0.85;
+					c.text("NW " + cornerLabel(src.x, src.y, true, true), bx, by, family(), false, false, cs, Anchor.MIDDLE, st.muted, 1, 0);
+					c.text("SE " + cornerLabel(src.x + src.width, src.y + src.height, true, true), bx, by + cs * 1.3, family(), false, false, cs,
+							Anchor.MIDDLE, st.muted, 1, 0);
+				}
+			}
+			/* The names and color bars of the layers (of the first column) */
+			for (int i = 0; i < nl; i++) {
+				double cy = top + i * step + planeH / 2;
+				MapStack.Plane p = stack.columns.get(0).get(i);
+				String name = i < stack.layerNames.size() ? stack.layerNames.get(i) : "";
+				double bw = barW - 18 * k;
+				c.text(fit(name, family(), size, bw), mx, cy - 6 * k, family(), true, false, size, Anchor.START, st.ink, 1, 0);
+				if (stack.single(p)) {
+					Color[] r = stack.ramp(p.c(), 32);
+					double bh = 6 * k;
+					for (int q = 0; q < r.length; q++) {
+						double x0 = mx + bw * q / r.length, x1 = mx + bw * (q + 1) / r.length + 0.3;
+						c.draw(new Shape().rect(x0, cy - 2 * k, x1 - x0, bh), Paint.fill(r[q], 1));
+					}
+					c.draw(new Shape().rect(mx, cy - 2 * k, bw, bh), Paint.stroke(st.ink, 0.4 * k, 0.6));
+					double[] range = stack.range(p, p.c());
+					double st2 = GeoCanvas.nice(Math.abs(range[1] - range[0]) / 20);
+					range = new double[] { Math.abs(range[0]) < st2 * 1e-6 ? 0 : range[0], Math.abs(range[1]) < st2 * 1e-6 ? 0 : range[1] };
+					c.text(GeoCanvas.number(range[0], st2), mx, cy + bh + size * 0.9, family(), false, false, size * 0.85, Anchor.START, st.muted, 1, 0);
+					c.text(GeoCanvas.number(range[1], st2), mx + bw, cy + bh + size * 0.9, family(), false, false, size * 0.85, Anchor.END, st.muted, 1, 0);
+				}
+			}
+		}
+
+		/* Volume block: the top plane and the front faces (the south row and the east column through the planes) */
+		private void volume(MapCanvas c) throws IOException {
+			MapStack.Options o = stack.o;
+			List<MapStack.Plane> ps = new ArrayList<>(stack.planes);
+			if (o.lastOnTop()) {
+				java.util.Collections.reverse(ps);
+			}
+			int n = ps.size();
+			if (n == 0) {
+				return;
+			}
+			int w = src.width, h = src.height;
+			double a = Math.cos(Math.PI / 6) * s, b = 0.5 * s, H = volumeDepth() * s / n, ex = mx + volumeLeft() + h * a, fy = my;
+			double alpha = 1 - o.transparency() / 100.0;
+			boolean transparent = o.transparency() > 0;
+			/* The rows and columns of the faces, the planes inside (transparent) */
+			int[] south = new int[w * n], east = new int[h * n];
+			Pix[] inside = new Pix[n];
+			Pix topPix = null;
+			for (int t = 0; t < n; t++) {
+				MapStack.Plane p = ps.get(t);
+				ColorProcessor rgb = stack.rgb(p);
+				byte[] al = stack.alpha(p);
+				int[] px = (int[]) rgb.getPixels();
+				for (int x = 0; x < w; x++) {
+					int i = (h - 1) * w + x;
+					south[t * w + x] = (px[i] & 0xffffff) | ((al == null ? 255 : al[i] & 0xff) << 24);
+				}
+				for (int y = 0; y < h; y++) {
+					int i = y * w + w - 1;
+					east[t * h + y] = (px[i] & 0xffffff) | ((al == null ? 255 : al[i] & 0xff) << 24);
+				}
+				if (t == 0) {
+					topPix = pixels(rgb, al, w * a * 1.15, 1600);
+				} else if (transparent) {
+					inside[t] = pixels(rgb, al, w * a * 1.15, 700);
+				}
+			}
+			java.util.function.BiFunction<double[], Double, double[]> at = (xy, t) -> new double[] { ex + xy[0] * a - xy[1] * a,
+					fy + xy[0] * b + xy[1] * b + t * H };
+			if (transparent) {
+				for (int t = n - 1; t >= 1; t--) {
+					Pix p = inside[t];
+					double[] o0 = at.apply(new double[] { 0, 0 }, (double) t);
+					c.image(p.argb, p.w, p.h, w * a, w * b, -h * a, h * b, o0[0], o0[1], alpha, true);
+				}
+			}
+			/* The faces with a light shade */
+			double fa = transparent ? alpha : 1;
+			double[] sw = at.apply(new double[] { 0, h }, 0.0), se = at.apply(new double[] { w, h }, 0.0), ne = at.apply(new double[] { w, 0 }, 0.0);
+			int[] sf = face(south, w, n, 1400), ef = face(east, h, n, 1400);
+			int sfw = sf.length / n, efw = ef.length / n;
+			/* The colors of the tone (not the painted edges of watercolor and blueprint: the faces are a row per plane) */
+			if (st.tone != MapEffects.Tone.NONE && st.tone != MapEffects.Tone.WATERCOLOR && st.tone != MapEffects.Tone.BLUEPRINT) {
+				MapEffects.tone(sf, sfw, n, st.tone);
+				MapEffects.tone(ef, efw, n, st.tone);
+			}
+			c.image(sf, sfw, n, w * a, w * b, 0, n * H, sw[0], sw[1], fa, false);
+			c.image(ef, efw, n, -h * a, h * b, 0, n * H, ne[0], ne[1], fa, false);
+			double[] swB = at.apply(new double[] { 0, h }, (double) n), seB = at.apply(new double[] { w, h }, (double) n),
+					neB = at.apply(new double[] { w, 0 }, (double) n);
+			c.draw(new Shape().polyline(new double[] { sw[0], se[0], seB[0], swB[0] }, new double[] { sw[1], se[1], seB[1], swB[1] }, 4, true),
+					Paint.fill(Color.BLACK, 0.08 * fa));
+			c.draw(new Shape().polyline(new double[] { se[0], ne[0], neB[0], seB[0] }, new double[] { se[1], ne[1], neB[1], seB[1] }, 4, true),
+					Paint.fill(Color.BLACK, 0.18 * fa));
+			Color ink = st.ink;
+			if (n <= 60) {
+				/* The planes on the faces */
+				Paint sep = Paint.stroke(st.page, 0.35 * k, 0.55);
+				for (int t = 1; t < n; t++) {
+					double[] l = at.apply(new double[] { 0, h }, (double) t), m = at.apply(new double[] { w, h }, (double) t),
+							r = at.apply(new double[] { w, 0 }, (double) t);
+					c.draw(new Shape().moveTo(l[0], l[1]).lineTo(m[0], m[1]).lineTo(r[0], r[1]), sep);
+				}
+			}
+			/* The top plane */
+			double[] nw = at.apply(new double[] { 0, 0 }, 0.0);
+			c.image(topPix.argb, topPix.w, topPix.h, w * a, w * b, -h * a, h * b, nw[0], nw[1], transparent ? Math.min(1, alpha + 0.15) : 1, true);
+			/* The edges: hidden ones dashed (transparent) */
+			Paint line = Paint.stroke(ink, 0.6 * k, 0.9);
+			if (transparent) {
+				double[] nwB = at.apply(new double[] { 0, 0 }, (double) n);
+				Paint dash = Paint.stroke(ink, 0.5 * k, 0.6).dashed(3 * k, 2 * k);
+				c.draw(new Shape().moveTo(nw[0], nw[1]).lineTo(nwB[0], nwB[1]), dash);
+				c.draw(new Shape().moveTo(swB[0], swB[1]).lineTo(nwB[0], nwB[1]).lineTo(neB[0], neB[1]), dash);
+			}
+			c.draw(new Shape().polyline(new double[] { nw[0], ne[0], neB[0], seB[0], swB[0], sw[0] }, new double[] { nw[1], ne[1], neB[1], seB[1], swB[1], sw[1] },
+					6, true), line);
+			c.draw(new Shape().moveTo(sw[0], sw[1]).lineTo(se[0], se[1]).lineTo(ne[0], ne[1]), line);
+			c.draw(new Shape().moveTo(se[0], se[1]).lineTo(seB[0], seB[1]), line);
+			/* The labels of the planes right of the block (as many as fit) */
+			double size = labelSize();
+			int every = (int) Math.max(1, Math.ceil(size * 1.3 / H));
+			for (int t = 0; t < n; t += every) {
+				String label = ps.get(t).label();
+				double[] q = at.apply(new double[] { w, 0 }, t + 0.5);
+				c.draw(new Shape().moveTo(q[0] + 1.5 * k, q[1]).lineTo(q[0] + 4 * k, q[1]), Paint.stroke(ink, 0.4 * k, 0.7));
+				c.text(label, q[0] + 6 * k, q[1] + size * 0.35, family(), false, false, size, Anchor.START, st.muted, 1, 0);
+			}
+			if (o.coords() != 2) {
+				double ty = size + 5 * k, cs = size * 0.9;
+				c.text(cornerLabel(src.x, src.y + src.height, true, false), swB[0] - 3 * k, swB[1] + cs * 0.35, family(), false, false, cs, Anchor.END,
+						st.muted, 1, 0);
+				c.text(cornerLabel(src.x + src.width, src.y + src.height, true, true), seB[0], seB[1] + ty, family(), false, false, cs, Anchor.MIDDLE, st.muted,
+						1, 0);
+				c.text(cornerLabel(src.x + src.width, src.y, false, true), neB[0] + 6 * k, neB[1] + ty, family(), false, false, cs, Anchor.START, st.muted,
+						1, 0);
+			}
+		}
+
+		/* The rows (planes) of a face with at most max columns (nearest) */
+		private static int[] face(int[] face, int w, int n, int max) {
+			if (w <= max) {
+				return face;
+			}
+			int[] out = new int[max * n];
+			for (int t = 0; t < n; t++) {
+				for (int x = 0; x < max; x++) {
+					out[t * max + x] = face[t * w + (int) ((x + 0.5) * w / max)];
+				}
+			}
+			return out;
 		}
 
 		private static int blend(int a, int b, double t) {
@@ -1576,6 +2288,9 @@ final class GeoMapLayout {
 				parts.add(set.credits.trim());
 			}
 			parts.add(LocalDate.now().toString());
+			if (pageNote != null) {
+				parts.add(pageNote);
+			}
 			if (g.crsName != null) {
 				parts.add("Coordinate system: " + g.crsName);
 			}
@@ -1616,10 +2331,14 @@ final class GeoMapLayout {
 						cc.text(line, mx, ty, family(), false, false, descSize(), Anchor.START, st.muted, 1, 0);
 					}
 				});
-				if (set.scaleBar || set.scaleText) {
+				if ((set.scaleBar || set.scaleText) && !plan()) {
 					element(c, SCALE, cc -> scaleBar(cc, mx + mw, top + 12 * k, Math.min(mw * 0.3, 160 * k), Anchor.END, st.ink, false));
 				}
 				by += minimalText();
+			}
+			if (strip()) {
+				strip(c, by);
+				by += 42 * k;
 			}
 			if (classicScale()) {
 				double top = by;
@@ -1886,7 +2605,7 @@ final class GeoMapLayout {
 		private void extras(MapCanvas c) {
 			double pad = 8 * k, cp = 9 * k;
 			calRect = null;
-			if (calRamp != null || !calClasses.isEmpty()) {
+			if ((calRamp != null || !calClasses.isEmpty()) && (!plan() || st.sidebar)) {
 				double[] size = calSize();
 				double w = size[0] + 2 * cp, h = size[1] + 2 * cp;
 				double x, y;

@@ -24,12 +24,7 @@ import ij.ImagePlus;
 import ij.ImageStack;
 import ij.gui.Roi;
 import ij.measure.ResultsTable;
-import ij.process.ByteProcessor;
-import ij.process.ColorProcessor;
 import ij.process.FloatPolygon;
-import ij.process.FloatProcessor;
-import ij.process.ImageProcessor;
-import ij.process.ShortProcessor;
 import com.eco.bio7.rffm.RValue;
 import com.eco.bio7.rffm.RException;
 
@@ -48,14 +43,24 @@ public final class PythonConvert {
 
 	/**
 	 * An image as array: 8-bit uint8, 16-bit uint16, 32-bit float32, 64-bit float64 with the shape
-	 * (height, width), a stack (slices, height, width), RGB uint8 (height, width,
-	 * 3) or (slices, height, width, 3).
+	 * (height, width), a stack (slices, height, width), a hyperstack (frames,
+	 * slices, channels, height, width), RGB uint8 with 3 as last dimension.
 	 */
 	public static PyValue.Array image(ImagePlus imp) {
+		return image(imp, true);
+	}
+
+	/**
+	 * As image(imp); hyper false: all planes as (planes, height, width) (e.g., the
+	 * bands of an analysis).
+	 */
+	public static PyValue.Array image(ImagePlus imp, boolean hyper) {
 		ImageStack stack = imp.getStack();
 		int w = imp.getWidth(), h = imp.getHeight(), n = stack.getSize();
 		int plane = w * h;
 		int type = imp.getType();
+		int[] dm = com.eco.bio7.image.ImageArrays.dimensions(imp);
+		int[] lead = hyper && (dm[0] > 1 || dm[2] > 1) ? new int[] { dm[2], dm[1], dm[0] } : n == 1 ? new int[0] : new int[] { n };
 		if (type == ImagePlus.COLOR_RGB) {
 			byte[] rgb = new byte[n * plane * 3];
 			for (int s = 0; s < n; s++) {
@@ -68,9 +73,9 @@ public final class PythonConvert {
 					rgb[o + 3 * i + 2] = (byte) c;
 				}
 			}
-			return new PyValue.Array(rgb, "u1", n == 1 ? new int[] { h, w, 3 } : new int[] { n, h, w, 3 });
+			return new PyValue.Array(rgb, "u1", shape(lead, h, w, 3));
 		}
-		int[] shape = n == 1 ? new int[] { h, w } : new int[] { n, h, w };
+		int[] shape = shape(lead, h, w);
 		switch (type) {
 		case ImagePlus.GRAY8, ImagePlus.COLOR_256: {
 			byte[] d = new byte[n * plane];
@@ -104,10 +109,19 @@ public final class PythonConvert {
 		}
 	}
 
+	/* The leading dimensions with the last ones */
+	private static int[] shape(int[] lead, int... last) {
+		int[] s = java.util.Arrays.copyOf(lead, lead.length + last.length);
+		System.arraycopy(last, 0, s, lead.length, last.length);
+		return s;
+	}
+
 	/**
-	 * An image from an array: 2-d (height, width) or 3-d (slices, height, width);
-	 * uint8 (h, w, 3) or (n, h, w, 3) is RGB. uint8 and bool give 8-bit, uint16 and
-	 * int16 16-bit, other types 32-bit images.
+	 * An image from an array: 2-d (height, width), 3-d (slices, height, width),
+	 * 4-d (slices, channels, height, width) or 5-d (frames, slices, channels,
+	 * height, width; a hyperstack in the order of ImageJ); uint8 with 3 as last
+	 * dimension is RGB. uint8 and bool give 8-bit, uint16 16-bit, other types
+	 * 32-bit images.
 	 */
 	public static ImagePlus toImage(PyValue value, String title) {
 		return toImage(value, title, true);
@@ -121,56 +135,38 @@ public final class PythonConvert {
 	public static ImagePlus toImage(PyValue value, String title, boolean doubleImage) {
 		PyValue.Array a = toArray(value);
 		int[] s = a.shape();
-		boolean rgb = (s.length == 3 || s.length == 4) && s[s.length - 1] == 3 && a.dtype().equals("u1");
+		boolean rgb = s.length >= 3 && s[s.length - 1] == 3 && a.dtype().equals("u1");
 		int dims = rgb ? s.length - 1 : s.length;
-		if (dims != 2 && dims != 3) {
-			throw new IllegalArgumentException("A 2-d (height, width) or 3-d (slices, height, width) array is expected");
+		if (dims < 2 || dims > 5) {
+			throw new IllegalArgumentException("A 2-d (height, width) to 5-d (frames, slices, channels, height, width) array is expected");
 		}
-		int n = dims == 3 ? s[0] : 1, h = s[dims - 2], w = s[dims - 1], plane = w * h;
-		ImageStack stack = new ImageStack(w, h);
-		for (int k = 0; k < n; k++) {
-			ImageProcessor ip;
-			if (rgb) {
-				byte[] d = (byte[]) a.data();
-				int[] px = new int[plane];
-				int o = k * plane * 3;
-				for (int i = 0; i < plane; i++) {
-					px[i] = 0xff000000 | (d[o + 3 * i] & 0xff) << 16 | (d[o + 3 * i + 1] & 0xff) << 8 | (d[o + 3 * i + 2] & 0xff);
-				}
-				ip = new ColorProcessor(w, h, px);
-			} else if (a.data() instanceof byte[] b && (a.dtype().equals("u1"))) {
-				byte[] px = new byte[plane];
-				System.arraycopy(b, k * plane, px, 0, plane);
-				ip = new ByteProcessor(w, h, px);
-			} else if (a.data() instanceof boolean[] z) {
-				byte[] px = new byte[plane];
-				for (int i = 0; i < plane; i++) {
-					px[i] = (byte) (z[k * plane + i] ? 255 : 0);
-				}
-				ip = new ByteProcessor(w, h, px);
-			} else if (a.data() instanceof short[] sh && a.dtype().equals("u2")) {
-				short[] px = new short[plane];
-				System.arraycopy(sh, k * plane, px, 0, plane);
-				ip = new ShortProcessor(w, h, px, null);
-			} else if (doubleImage && a.dtype().equals("f8")) {
-				/* float64: a 64-bit image (the DoubleProcessor of Bio7), the exact values */
-				double[] px = new double[plane];
-				for (int i = 0; i < plane; i++) {
-					px[i] = a.getDouble(k * plane + i);
-				}
-				ip = new ij.process.DoubleProcessor(w, h, px);
-			} else {
-				float[] px = new float[plane];
-				for (int i = 0; i < plane; i++) {
-					px[i] = (float) a.getDouble(k * plane + i);
-				}
-				ip = new FloatProcessor(w, h, px);
-			}
-			stack.addSlice(null, ip);
+		int h = s[dims - 2], w = s[dims - 1];
+		/* The dimensions before height and width in reverse: channels, slices, frames (as in R) */
+		int[] rest = new int[dims - 2];
+		for (int k = 0; k < rest.length; k++) {
+			rest[k] = s[dims - 3 - k];
 		}
-		ImagePlus imp = new ImagePlus(title, stack);
-		imp.resetDisplayRange();
-		return imp;
+		int[] czt = com.eco.bio7.image.ImageArrays.czt(rest);
+		int bitDepth;
+		java.util.function.IntToDoubleFunction values;
+		if (rgb) {
+			byte[] d = (byte[]) a.data();
+			bitDepth = 24;
+			values = i -> d[i] & 0xff;
+		} else if (a.data() instanceof byte[] b && a.dtype().equals("u1")) {
+			bitDepth = 8;
+			values = i -> b[i] & 0xff;
+		} else if (a.data() instanceof boolean[] z) {
+			bitDepth = 8;
+			values = i -> z[i] ? 255 : 0;
+		} else if (a.data() instanceof short[] sh && a.dtype().equals("u2")) {
+			bitDepth = 16;
+			values = i -> sh[i] & 0xffff;
+		} else {
+			bitDepth = doubleImage && a.dtype().equals("f8") ? 64 : 32;
+			values = a::getDouble;
+		}
+		return com.eco.bio7.image.ImageArrays.image(title, w, h, czt[0], czt[1], czt[2], bitDepth, false, values);
 	}
 
 	/**

@@ -235,7 +235,8 @@ final class GeoRasterTools {
 		List<Roi> rois = GeoAnalysis.rois(imp);
 		Object nd = imp.getProperty(GdalImageJ.NODATA);
 		GeoOptionsDialog d = new GeoOptionsDialog(shell, "Fill Gaps", "Fills the gaps of " + imp.getTitle()
-				+ " (the current channel) by interpolation from the pixels around them (gdal_fillnodata). The result is a 32 bit image.", "Fill");
+				+ " (the current channel) by interpolation from the pixels around them (gdal_fillnodata). The result is a "
+				+ (ip instanceof ij.process.DoubleProcessor ? "64" : "32") + " bit image.", "Fill");
 		int gaps = d.choice("Gaps:", GAPS, ip.getBitDepth() >= 32 ? 0 : 1, null);
 		int value = d.text("Value of the gaps:", nd != null && !"nan".equalsIgnoreCase(String.valueOf(nd)) ? String.valueOf(nd) : "0", null);
 		int dist = d.text("Search distance (pixels):", "100", "Gaps farther from data are not filled");

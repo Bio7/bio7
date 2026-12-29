@@ -140,44 +140,22 @@ public class TransferImageStack extends WorkspaceJob {
 			}
 
 			else {
-
+				/*
+				 * All planes in one transfer: the array imageArray (width, height, [3,]
+				 * slices or width, height, [3,] channels, slices, frames), imageInfo and, as
+				 * before, matrixList (a matrix per plane, RGB: pixels x 3)
+				 */
+				monitor.setTaskName("Transfer " + size + " images");
 				try {
-
-					c.eval("matrixList <- list()");
-
-				} catch (RException e) {
-					// TODO Auto-generated catch block
-					e.printStackTrace();
+					ImageArrayR.toR(c, imp, type, "imageArray");
+					int plane = width * height * (type == 3 ? 3 : 1);
+					String m = type == 3 ? "matrix(as.integer(imageArray[((i - 1) * p + 1):(i * p)]), ncol = 3)"
+							: "matrix(imageArray[((i - 1) * p + 1):(i * p)], " + width + ", " + height + ")";
+					c.voidEval("matrixList <- local({ p <- " + plane + "; lapply(seq_len(length(imageArray) %/% p), function(i) " + m + ") })");
+				} catch (RException | IllegalArgumentException e) {
+					Bio7Dialog.message("Transfer ImageJ Stack: " + e.getMessage());
 				}
-
-				// Calculate the stack size!
-
-				while (slice <= size) {
-					monitor.setTaskName("Transfer image number: " + slice);
-					IJ.run("Set Slice...", "slice=" + slice);
-					/*
-					 * Transfer as integer! ->0=double, 1=integer, 2=byte, 3=RGB
-					 * byte
-					 */
-
-					ImageMethods.imageToR("imageMatrix", true, type, null);
-					
-						try {
-							// RTools.print("typeof(matrix)");
-							c.eval("try(matrixList[[" + (slice) + "]]<-imageMatrix)");
-							// lapply(matrixList,image) //plot the list of
-							// matrices
-
-						} catch (RException e) {
-							// TODO Auto-generated catch block
-							e.printStackTrace();
-						}
-					
-
-					slice++;
-					monitor.worked(1);
-				}
-
+				monitor.worked(size);
 			}
 		} else {
 			Bio7Dialog.message("No image opened in ImageJ!");

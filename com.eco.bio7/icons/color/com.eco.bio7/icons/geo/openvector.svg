@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Bio7 icon (drawn in typical colors) for com.eco.bio7/icons/geo/openvector.svg -->
+<svg xmlns="http://www.w3.org/2000/svg" version="1.1" width="16" height="16" viewBox="0 0 16 16">
+<defs><mask id="m"><rect width="16" height="16" fill="#fff"/><rect x="7" y="7" width="10" height="10" rx="1.5" fill="#000"/></mask></defs><g mask="url(#m)"><path d="M1.5 13.5 V3 H6 L7.5 4.5 H13 V7" fill="none" stroke="#a8700c" stroke-width="1.2" stroke-linejoin="round" stroke-linecap="round"/><path d="M1.5 13.5 L3.5 7.5 H15 L13 13.5 Z" fill="#f6d493" stroke="#a8700c" stroke-width="1.2" stroke-linejoin="round"/></g><path d="M8.6 14 L9.6 9.4 L13 8.6 L15.4 12 L12.5 15.4 Z" fill="#c4561a" stroke="#c4561a" stroke-width="1" stroke-linejoin="round"/>
+</svg>

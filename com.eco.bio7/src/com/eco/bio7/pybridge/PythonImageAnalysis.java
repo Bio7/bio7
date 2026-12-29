@@ -97,7 +97,7 @@ public final class PythonImageAnalysis {
 				try {
 					List<PyValue> arrays = new ArrayList<>();
 					for (ImagePlus imp : images) {
-						arrays.add(PythonConvert.image(imp));
+						arrays.add(PythonConvert.image(imp, false));
 					}
 					Map<String, PyValue> a = new LinkedHashMap<>();
 					a.put("images", new PyValue.PyList(arrays));

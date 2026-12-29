@@ -57,6 +57,20 @@ public final class IconColors {
 	public static final String DETAIL_LIGHT = "ICON_DETAIL_LIGHT";
 	/** Preference key: the detail color (white by default) of the dark theme. */
 	public static final String DETAIL_DARK = "ICON_DETAIL_DARK";
+	/** Preference key: the icon style (original, one, typical or drawn). */
+	public static final String STYLE = "ICON_STYLE";
+	/** Icon style: the Bio7 green. */
+	public static final String STYLE_ORIGINAL = "original";
+	/** The icon style of the active custom theme (empty: the icon style of the preferences). */
+	public static final String THEME_STYLE = "ICON_STYLE_THEME";
+	/** Icon style: one icon and detail color. */
+	public static final String STYLE_ONE = "one";
+	/** Icon style: the typical colors of the icon groups (recolored). */
+	public static final String STYLE_TYPICAL = "typical";
+	/** Icon style: icons drawn in their typical colors (multi-color), else recolored. */
+	public static final String STYLE_DRAWN = "drawn";
+	/** The bundle with the drawn icons (folder icons/color/bundle/path). */
+	private static final String DRAWN_BUNDLE = "com.eco.bio7";
 
 	/** The green of the Bio7 icons. */
 	public static final RGB BIO7_GREEN = new RGB(0x63, 0x8d, 0x43);
@@ -82,6 +96,8 @@ public final class IconColors {
 	/* The colors of this session (a change is applied after a restart)! */
 	private static RGB sessionColor;
 	private static RGB sessionDetail;
+	private static String sessionStyle;
+	private static String sessionGroups;
 
 	private IconColors() {
 	}
@@ -94,13 +110,77 @@ public final class IconColors {
 		PreferenceConverter.setDefault(store, COLOR_DARK, DARK_ICON);
 		PreferenceConverter.setDefault(store, DETAIL_LIGHT, WHITE);
 		PreferenceConverter.setDefault(store, DETAIL_DARK, DARK_DETAIL);
+		/* Without a stored style: the colors of earlier versions (one color if enabled) */
+		store.setDefault(STYLE, store.getBoolean(ENABLED) ? STYLE_ONE : STYLE_ORIGINAL);
+		store.setDefault(ButtonStyle.STYLE, ButtonStyle.NATIVE);
 		return store;
+	}
+
+	/**
+	 * The icon style of the preferences. Without a stored style it is "one" if
+	 * the icon colors are enabled (the colors of earlier versions), else
+	 * "original".
+	 */
+	public static String getPreferenceStyle() {
+		IPreferenceStore store = getPreferenceStore();
+		/* The style of the active custom theme */
+		String theme = store.getString(THEME_STYLE);
+		if (STYLE_ORIGINAL.equals(theme) || STYLE_ONE.equals(theme) || STYLE_TYPICAL.equals(theme) || STYLE_DRAWN.equals(theme)) {
+			return theme;
+		}
+		String style = store.getString(STYLE);
+		if (STYLE_ORIGINAL.equals(style) || STYLE_ONE.equals(style) || STYLE_TYPICAL.equals(style) || STYLE_DRAWN.equals(style)) {
+			return style;
+		}
+		return store.getBoolean(ENABLED) ? STYLE_ONE : STYLE_ORIGINAL;
+	}
+
+	/** The icon style which is used in this session. */
+	public static synchronized String getStyle() {
+		if (sessionStyle == null) {
+			try {
+				sessionStyle = getPreferenceStyle();
+			} catch (RuntimeException e) {
+				sessionStyle = STYLE_ORIGINAL;
+			}
+		}
+		return sessionStyle;
+	}
+
+	/** The colors of all groups in the preferences as text (to detect a change). */
+	public static String getPreferenceGroups() {
+		IPreferenceStore store = getPreferenceStore();
+		StringBuilder b = new StringBuilder();
+		for (IconGroups.Group g : IconGroups.GROUPS) {
+			for (RGB c : IconGroups.colors(store, g)) {
+				b.append(hex(c));
+			}
+		}
+		return b.toString();
+	}
+
+	/** The colors of all groups (as text) which are used in this session. */
+	public static synchronized String getSessionGroups() {
+		if (sessionGroups == null) {
+			try {
+				sessionGroups = getPreferenceGroups();
+			} catch (RuntimeException e) {
+				sessionGroups = "";
+			}
+		}
+		return sessionGroups;
+	}
+
+	/** True if the style uses the colors of the groups. */
+	private static boolean typical() {
+		String style = getStyle();
+		return STYLE_TYPICAL.equals(style) || STYLE_DRAWN.equals(style);
 	}
 
 	/** The icon color of the preferences for the light or dark theme. */
 	public static RGB getPreferenceColor(boolean dark) {
 		IPreferenceStore store = getPreferenceStore();
-		if (!store.getBoolean(ENABLED)) {
+		if (STYLE_ORIGINAL.equals(getPreferenceStyle())) {
 			return BIO7_GREEN;
 		}
 		return PreferenceConverter.getColor(store, dark ? COLOR_DARK : COLOR_LIGHT);
@@ -109,7 +189,7 @@ public final class IconColors {
 	/** The detail color of the preferences for the light or dark theme. */
 	public static RGB getPreferenceDetail(boolean dark) {
 		IPreferenceStore store = getPreferenceStore();
-		if (!store.getBoolean(ENABLED)) {
+		if (STYLE_ORIGINAL.equals(getPreferenceStyle())) {
 			return WHITE;
 		}
 		return PreferenceConverter.getColor(store, dark ? DETAIL_DARK : DETAIL_LIGHT);
@@ -141,7 +221,7 @@ public final class IconColors {
 
 	/** True if the icons are displayed with other colors than the Bio7 green and white. */
 	public static boolean isActive() {
-		return !BIO7_GREEN.equals(getColor()) || !WHITE.equals(getDetailColor());
+		return typical() || !BIO7_GREEN.equals(getColor()) || !WHITE.equals(getDetailColor());
 	}
 
 	/**
@@ -244,8 +324,34 @@ public final class IconColors {
 			RGB color = getColor();
 			RGB detail = getDetailColor();
 			String folder = WHITE.equals(detail) ? hex(color) : hex(color) + "_" + hex(detail);
+			String recolored = null;
+			if (typical()) {
+				boolean dark = Util.isDarkTheme();
+				/* One folder for all icons of the style (the original path is restored from the folder below it) */
+				folder = getStyle() + "_" + (dark ? "dark_" : "light_") + Integer.toHexString((getSessionGroups() + folder).hashCode());
+				if (STYLE_DRAWN.equals(getStyle())) {
+					recolored = drawn(bundleId, clean);
+				}
+				if (recolored == null && multiColor(svg)) {
+					/* An icon which has already several typical colors (e.g., the Eclipse debug icons) */
+					recolored = svg;
+				}
+				if (recolored == null) {
+					/* A composed icon: base shape and badge in the colors of their groups */
+					recolored = IconParts.recolor(svg, clean, dark, g -> IconGroups.colors(getPreferenceStore(), g));
+				}
+				if (recolored == null) {
+					IconGroups.Group group = IconGroups.of(clean);
+					if (group != null) {
+						RGB[] c = IconGroups.colors(getPreferenceStore(), group);
+						recolored = dark ? recolor(svg, c[2], c[3]) : recolor(svg, c[0], c[1]);
+					}
+				}
+			}
+			if (recolored == null) {
+				recolored = recolor(svg, color, detail);
+			}
 			File file = Activator.getDefault().getStateLocation().append("icons").append(folder).append(bundleId).append(clean).toFile();
-			String recolored = recolor(svg, color, detail);
 			/* Written again if changed (e.g., by a new version of the icon or of the recoloring)! */
 			if (!file.exists() || !recolored.equals(Files.readString(file.toPath(), StandardCharsets.UTF_8))) {
 				file.getParentFile().mkdirs();
@@ -257,6 +363,47 @@ public final class IconColors {
 		} catch (IOException | RuntimeException e) {
 			return null;
 		}
+	}
+
+	/** True if the svg has saturated colors of clearly different hues (an icon in several colors). */
+	public static boolean multiColor(String svg) {
+		List<Float> hues = new ArrayList<Float>();
+		Matcher m = HEX.matcher(svg);
+		while (m.find()) {
+			float[] hsb = parse(m.group(1)).getHSB();
+			if (hsb[1] >= 0.25f && hsb[2] >= 0.25f) {
+				for (Float h : hues) {
+					if (Math.abs(hueDistance(hsb[0], h)) >= 90f) {
+						return true;
+					}
+				}
+				hues.add(hsb[0]);
+			}
+		}
+		return false;
+	}
+
+	/* The drawn (multi-color) version of an icon or null! */
+	private static String drawn(String bundleId, String path) {
+		Bundle bundle = Platform.getBundle(DRAWN_BUNDLE);
+		if (bundle == null) {
+			return null;
+		}
+		URL url = FileLocator.find(bundle, IPath.fromPortableString("icons/color/" + bundleId + "/" + path));
+		if (url == null) {
+			return null;
+		}
+		try {
+			return read(url);
+		} catch (IOException e) {
+			return null;
+		}
+	}
+
+	/** True if a drawn (multi-color) version of the icon exists. */
+	public static boolean hasDrawn(String bundleId, String path) {
+		Bundle bundle = Platform.getBundle(DRAWN_BUNDLE);
+		return bundle != null && FileLocator.find(bundle, IPath.fromPortableString("icons/color/" + bundleId + "/" + path)) != null;
 	}
 
 	/* The Eclipse icons and the Bio7 logo keep their colors! */

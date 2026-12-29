@@ -1,0 +1,3 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Bio7 icon (drawn in typical colors) for com.eco.bio7/icons/maintoolbar/pause.svg -->
+<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="1.60 1.60 12.80 12.80"><defs><linearGradient id="a" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffd76e"/><stop offset="1" stop-color="#e29a00"/></linearGradient></defs><rect x="3" y="2.5" width="3.6" height="11" rx="1" fill="url(#a)" stroke="#9a6a00"/><rect x="9.4" y="2.5" width="3.6" height="11" rx="1" fill="url(#a)" stroke="#9a6a00"/></svg>

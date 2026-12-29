@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Bio7 icon (drawn in typical colors) for com.eco.bio7/icons/geo/extendcanvas.svg -->
+<svg xmlns="http://www.w3.org/2000/svg" version="1.1" width="16" height="16" viewBox="0 0 16 16">
+<rect x="1.5" y="1.5" width="13" height="13" fill="none" stroke="#76808b" stroke-width="1" stroke-dasharray="2 1.5"/><rect x="5.5" y="5.5" width="5" height="5" fill="#9acace" stroke="#13757d" stroke-width="1" stroke-linejoin="round"/><path d="M5 5 L3 3 M11 5 L13 3 M5 11 L3 13 M11 11 L13 13" fill="none" stroke="#23863a" stroke-width="1.2" stroke-linecap="round"/><path d="M3 4.8 V3 H4.8 M11.2 3 H13 V4.8 M3 11.2 V13 H4.8 M11.2 13 H13 V11.2" fill="none" stroke="#23863a" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

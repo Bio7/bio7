@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Bio7 icon (drawn in typical colors) for com.eco.bio7/icons/geo/openpointcloud.svg -->
+<svg xmlns="http://www.w3.org/2000/svg" version="1.1" width="16" height="16" viewBox="0 0 16 16">
+<defs><mask id="m"><rect width="16" height="16" fill="#fff"/><rect x="7" y="7" width="10" height="10" rx="1.5" fill="#000"/></mask></defs><g mask="url(#m)"><path d="M1.5 13.5 V3 H6 L7.5 4.5 H13 V7" fill="none" stroke="#a8700c" stroke-width="1.2" stroke-linejoin="round" stroke-linecap="round"/><path d="M1.5 13.5 L3.5 7.5 H15 L13 13.5 Z" fill="#f6d493" stroke="#a8700c" stroke-width="1.2" stroke-linejoin="round"/></g><circle cx="9" cy="9.5" r="0.9" fill="#7d5a2c"/><circle cx="12" cy="9" r="0.9" fill="#7d5a2c"/><circle cx="15" cy="10" r="0.9" fill="#7d5a2c"/><circle cx="10.5" cy="12.3" r="0.9" fill="#7d5a2c"/><circle cx="13.8" cy="12.6" r="0.9" fill="#7d5a2c"/><circle cx="9" cy="15" r="0.9" fill="#7d5a2c"/><circle cx="12.3" cy="15.2" r="0.9" fill="#7d5a2c"/><circle cx="15.2" cy="15" r="0.9" fill="#7d5a2c"/>
+</svg>

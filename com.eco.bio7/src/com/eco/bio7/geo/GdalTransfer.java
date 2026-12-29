@@ -21,12 +21,14 @@ import java.util.Iterator;
 import java.util.List;
 
 import com.eco.bio7.gdal.SpatialReference;
+import com.eco.bio7.image.ImageArrays;
 import com.eco.bio7.pybridge.PythonConvert;
 import com.eco.bio7.pybridge.PythonUtil;
 import com.eco.bio7.pyffm.PyValue;
 import com.eco.bio7.rbridge.RUtil;
 
 import ij.ImagePlus;
+import ij.plugin.HyperStackConverter;
 import ij.gui.ImageRoi;
 import ij.gui.Roi;
 import ij.plugin.frame.RoiManager;
@@ -47,6 +49,12 @@ import ij.plugin.frame.RoiManager;
  * <code>geo_files</code> (the image as GeoTIFF and the ROIs as GeoPackage, e.g.
  * for rasterio).</li>
  * </ul>
+ * A hyperstack (channels or frames) is sent with its planes as bands (channel
+ * fastest, then slice, then frame) and with <code>geo_dims</code>: in R the
+ * layers are named c1_z1_t1 (only the dimensions larger than one) and the
+ * frames are the time of the layers (raw: 1, 2, ...); in Python also
+ * <code>geo_xarray</code> (xarray with the dimensions time, z, band, y, x, if
+ * xarray is installed). These rasters come back as hyperstacks.
  */
 public final class GdalTransfer {
 
@@ -72,6 +80,7 @@ public final class GdalTransfer {
 		StringBuilder s = new StringBuilder();
 		s.append("if (!requireNamespace(\"terra\", quietly = TRUE)) stop(\"Please install the R package terra: install.packages(\\\"terra\\\")\")\n");
 		s.append("geo_image <- terra::rast(").append(rString(image)).append(")\n");
+		s.append(rHyperstack(imp));
 		s.append("geo_rois <- list(");
 		int i = 0;
 		for (String l : r.vectorLayers().keySet()) {
@@ -86,13 +95,14 @@ public final class GdalTransfer {
 		}
 		s.append(")\n");
 		warn(r);
-		return new String[] { s.toString(), "R: geo_image (SpatRaster), geo_rois (" + count(r.vectorLayers().size(), "SpatVector") + "), geo_overlays ("
+		return new String[] { s.toString(), "R: geo_image (SpatRaster" + (hyperstack(imp) ? ", a hyperstack: layers c_z_t, time, geo_dims" : "") + "), geo_rois (" + count(r.vectorLayers().size(), "SpatVector") + "), geo_overlays ("
 				+ count(o.rasterLayers().size(), "SpatRaster") + ")" };
 	}
 
 	/** To Python (numpy; geopandas if installed). @return a description of the variables */
 	public static String toPython(ImagePlus imp, Roi[] rois) throws Exception {
-		PythonUtil.imageToPython("geo_image", imp);
+		/* The planes as bands, as in the GeoTIFF (geo_files) and of rasterio */
+		PythonUtil.imageToPython("geo_image", imp, false);
 		Roi[] overlays = images(rois);
 		for (int i = 0; i < overlays.length; i++) {
 			PythonUtil.imageToPython("_geo_overlay_" + i, new ImagePlus("overlay", ((ImageRoi) overlays[i]).getProcessor().convertToRGB()));
@@ -128,6 +138,7 @@ public final class GdalTransfer {
 		s.append("geo_transform = ").append(tuple(gt)).append('\n');
 		String wkt = GdalExport.projection(imp);
 		s.append("geo_crs = ").append(wkt == null ? "None" : pyString(wkt)).append('\n');
+		s.append(pyHyperstack(imp, gt, wkt));
 		s.append("geo_rois = {");
 		Iterator<Path> files = json.files().iterator();
 		int i = 0;
@@ -153,7 +164,7 @@ public final class GdalTransfer {
 		}
 		s.append("del _json, _gpd, _geo_read\n");
 		warn(r);
-		return new String[] { s.toString(), "Python: geo_image (numpy), geo_transform, geo_crs, geo_rois (" + count(r.vectorLayers().size(), "layer") + "), geo_overlays ("
+		return new String[] { s.toString(), "Python: geo_image (numpy" + (hyperstack(imp) ? ", the planes as bands; geo_dims, geo_xarray with xarray" : "") + "), geo_transform, geo_crs, geo_rois (" + count(r.vectorLayers().size(), "layer") + "), geo_overlays ("
 				+ overlays.size() + "), geo_files" };
 	}
 
@@ -178,7 +189,9 @@ public final class GdalTransfer {
 
 	/**
 	 * A raster of R (SpatRaster, stars, Raster*) as georeferenced ImageJ image (not
-	 * shown), written as GeoTIFF and opened with GDAL.
+	 * shown), written as GeoTIFF and opened with GDAL: Float64 (a 64-bit image)
+	 * for a Float64 source and for values in memory which Float32 does not keep,
+	 * else Float32 (the default of terra).
 	 */
 	public static ImagePlus rasterFromR(String name) throws Exception {
 		Path file = tempDir().resolve(GdalExport.layerName(name) + ".tif");
@@ -189,10 +202,19 @@ public final class GdalTransfer {
 				+ "} else {\n" //
 				+ "  if (!requireNamespace(\"terra\", quietly = TRUE)) stop(\"Please install the R package terra: install.packages(\\\"terra\\\")\")\n" //
 				+ "  if (!inherits(x, \"SpatRaster\")) x <- terra::rast(x)\n" //
-				+ "  terra::writeRaster(x, " + rString(file) + ", overwrite = TRUE)\n" //
+				/* Float64 for a Float64 source and for values in memory which Float32 does not keep (fractions, integers above 2^24) */
+				+ "  dt <- terra::datatype(x)\n" //
+				+ "  f8 <- any(dt == \"FLT8S\") || (any(dt == \"\") && { v <- terra::values(x, mat = FALSE); v <- v[is.finite(v)]; any(v != round(v)) || any(abs(v) > 2^24) })\n" //
+				+ "  if (f8) terra::writeRaster(x, " + rString(file) + ", overwrite = TRUE, datatype = \"FLT8S\") else terra::writeRaster(x, " + rString(file) + ", overwrite = TRUE)\n" //
 				+ "}\ninvisible(NULL) })");
 		ImagePlus imp = GdalImageJ.open(file);
 		imp.setTitle(name);
+		/* A hyperstack (the layer names c1_z1_t1 or the time of the layers) */
+		int[] d = RUtil.fromRInts("(" + R_CZT + ")(get(" + rString(name) + ", envir = globalenv()))");
+		if (d != null && d.length == 3) {
+			imp = hyperstack(imp, d[0], d[1], d[2]);
+			imp.setTitle(name);
+		}
 		return imp;
 	}
 
@@ -243,11 +265,13 @@ public final class GdalTransfer {
 			    if m.startswith('rasterio') and hasattr(v, 'read') and hasattr(v, 'transform'):
 			        return 'raster'
 			    if m.startswith('xarray') and t in ('DataArray', 'Dataset'):
+			        if t == 'DataArray' and 'x' in v.dims and 'y' in v.dims and 2 <= v.ndim <= 5:
+			            return 'raster'
 			        try:
 			            return 'raster' if v.rio.crs is not None or v.rio.transform() is not None else ''
 			        except Exception:
 			            return ''
-			    if t == 'ndarray' and getattr(v, 'ndim', 0) in (2, 3) and globals().get('geo_transform') is not None:
+			    if t == 'ndarray' and getattr(v, 'ndim', 0) in (2, 3, 4, 5) and globals().get('geo_transform') is not None:
 			        return 'raster'
 			    return ''
 
@@ -260,6 +284,8 @@ public final class GdalTransfer {
 			    import os
 			    m = type(x).__module__ or ''
 			    if m.startswith('xarray'):
+			        if type(x).__name__ == 'DataArray':
+			            return _bio7_geo_dataarray(x)
 			        x.rio.to_raster(path)
 			        return {'file': path}
 			    if m.startswith('rasterio'):
@@ -267,7 +293,50 @@ public final class GdalTransfer {
 			            return {'file': x.name}
 			        return {'array': x.read(), 'gt': tuple(x.transform.to_gdal()), 'crs': _bio7_geo_wkt(x.crs), 'nodata': x.nodata}
 			    import numpy as np
-			    return {'array': np.asarray(x), 'gt': tuple(globals()['geo_transform']), 'crs': _bio7_geo_wkt(globals().get('geo_crs')), 'nodata': None}
+			    a = np.asarray(x)
+			    r = {'array': a, 'gt': tuple(globals()['geo_transform']), 'crs': _bio7_geo_wkt(globals().get('geo_crs')), 'nodata': None}
+			    d = globals().get('geo_dims')
+			    if a.ndim == 3 and isinstance(d, dict):
+			        czt = [int(d.get('channels', 1)), int(d.get('slices', 1)), int(d.get('frames', 1))]
+			        if czt[0] * czt[1] * czt[2] == a.shape[0]:
+			            r['czt'] = czt
+			    return r
+
+			def _bio7_geo_grid(x):
+			    # The y and x dimensions, the geotransform, the coordinate system and no data
+			    # (rioxarray, else the x and y coordinates and geo_crs)
+			    try:
+			        gt = tuple(x.rio.transform().to_gdal())
+			        return x.rio.y_dim, x.rio.x_dim, gt, _bio7_geo_wkt(x.rio.crs) or _bio7_geo_wkt(globals().get('geo_crs')), x.rio.nodata
+			    except Exception:
+			        pass
+			    xs, ys = x['x'].values, x['y'].values
+			    dx = float(xs[1] - xs[0]) if len(xs) > 1 else 1.0
+			    dy = float(ys[1] - ys[0]) if len(ys) > 1 else -1.0
+			    gt = (float(xs[0]) - dx / 2, dx, 0.0, float(ys[0]) - dy / 2, 0.0, dy)
+			    return 'y', 'x', gt, _bio7_geo_wkt(x.attrs.get('crs') or globals().get('geo_crs')), x.attrs.get('_FillValue')
+
+			def _bio7_geo_dataarray(x):
+			    # A DataArray: the planes as bands (band fastest, then z, then time) and,
+			    # with a time or z dimension, the channels, slices and frames
+			    yd, xd, gt, crs, nodata = _bio7_geo_grid(x)
+			    roles = {}
+			    for d in x.dims:
+			        if d in (yd, xd):
+			            continue
+			        n = str(d).lower()
+			        r = 't' if n in ('time', 't', 'frame', 'frames', 'date') else 'z' if n in ('z', 'slice', 'slices', 'depth', 'level', 'height') else 'c'
+			        if r in roles:
+			            raise ValueError('Two dimensions for %s: %s and %s' % ({'t': 'the frames', 'z': 'the slices', 'c': 'the channels'}[r], roles[r], d))
+			        roles[r] = d
+			    order = [roles[r] for r in ('t', 'z', 'c') if r in roles]
+			    v = x.transpose(*order, yd, xd).values
+			    if v.ndim > 2:
+			        v = v.reshape((-1,) + v.shape[-2:])
+			    res = {'array': v, 'gt': gt, 'crs': crs, 'nodata': nodata}
+			    if 't' in roles or 'z' in roles:
+			        res['czt'] = [int(x.sizes[roles[r]]) if r in roles else 1 for r in ('c', 'z', 't')]
+			    return res
 
 			def _bio7_geo_vectors(x, name, d, image_crs):
 			    import json, os
@@ -345,6 +414,12 @@ public final class GdalTransfer {
 					nd = PythonUtil.fromPythonDoubles("float(_bio7_geo['nodata'])")[0];
 				}
 				GdalImageJ.georeference(imp, gt, crs, nd);
+				/* A hyperstack (xarray with time or z, a numpy array with geo_dims) */
+				String czt = pyText("' '.join(str(int(v)) for v in _bio7_geo.get('czt') or [])");
+				if (!czt.isEmpty()) {
+					String[] v = czt.split(" ");
+					imp = hyperstack(imp, Integer.parseInt(v[0]), Integer.parseInt(v[1]), Integer.parseInt(v[2]));
+				}
 			}
 			imp.setTitle(name);
 			return imp;
@@ -523,6 +598,143 @@ public final class GdalTransfer {
 			manager.addRoi(added.get(a));
 		}
 		return new Update(updated, added.size(), remove.size(), measured);
+	}
+
+
+	/* ---------------- Hyperstacks ---------------- */
+
+	/* A hyperstack (channels or frames; not RGB) */
+	private static boolean hyperstack(ImagePlus imp) {
+		int[] d = ImageArrays.dimensions(imp);
+		return imp.getType() != ImagePlus.COLOR_RGB && (d[0] > 1 || d[2] > 1);
+	}
+
+	/* The names of the planes: c1_z1_t1 (the dimensions larger than one) */
+	private static List<String> planeNames(int[] d) {
+		List<String> l = new ArrayList<String>();
+		for (int t = 1; t <= d[2]; t++) {
+			for (int z = 1; z <= d[1]; z++) {
+				for (int c = 1; c <= d[0]; c++) {
+					StringBuilder n = new StringBuilder();
+					if (d[0] > 1) {
+						n.append('c').append(c);
+					}
+					if (d[1] > 1) {
+						n.append(n.length() > 0 ? "_" : "").append('z').append(z);
+					}
+					if (d[2] > 1) {
+						n.append(n.length() > 0 ? "_" : "").append('t').append(t);
+					}
+					l.add(n.toString());
+				}
+			}
+		}
+		return l;
+	}
+
+	/* The R code for a hyperstack: the layer names, the time and geo_dims */
+	private static String rHyperstack(ImagePlus imp) {
+		if (!hyperstack(imp)) {
+			return "";
+		}
+		int[] d = ImageArrays.dimensions(imp);
+		StringBuilder s = new StringBuilder("names(geo_image) <- c(");
+		List<String> names = planeNames(d);
+		for (int i = 0; i < names.size(); i++) {
+			s.append(i > 0 ? ", " : "").append(rString(names.get(i)));
+		}
+		s.append(")\n");
+		if (d[2] > 1) {
+			s.append("terra::time(geo_image, tstep = \"raw\") <- rep(seq_len(").append(d[2]).append("), each = ").append(d[0] * d[1]).append(")\n");
+		}
+		ij.measure.Calibration cal = imp.getCalibration();
+		s.append("geo_dims <- list(channels = ").append(d[0]).append("L, slices = ").append(d[1]).append("L, frames = ").append(d[2]).append("L, frameInterval = ")
+				.append(Double.toString(cal.frameInterval)).append(", timeUnit = ").append(rString(cal.getTimeUnit())).append(")\n");
+		return s.toString();
+	}
+
+	/* The Python code for a hyperstack: geo_dims and geo_xarray (if xarray is installed) */
+	private static String pyHyperstack(ImagePlus imp, double[] gt, String wkt) {
+		if (!hyperstack(imp)) {
+			return "";
+		}
+		int[] d = ImageArrays.dimensions(imp);
+		ij.measure.Calibration cal = imp.getCalibration();
+		StringBuilder s = new StringBuilder();
+		s.append("geo_dims = {'channels': ").append(d[0]).append(", 'slices': ").append(d[1]).append(", 'frames': ").append(d[2]).append(", 'frame_interval': ")
+				.append(Double.toString(cal.frameInterval)).append(", 'time_unit': ").append(pyString(cal.getTimeUnit())).append("}\n");
+		s.append("try:\n");
+		s.append("    import xarray as _xr, numpy as _np\n");
+		s.append("    _g = geo_transform\n");
+		s.append("    _h, _w = geo_image.shape[-2], geo_image.shape[-1]\n");
+		s.append("    _dims = [n for n, k in (('time', ").append(d[2]).append("), ('z', ").append(d[1]).append("), ('band', ").append(d[0])
+				.append(")) if k > 1 or n == 'band']\n");
+		s.append("    _sizes = {'time': ").append(d[2]).append(", 'z': ").append(d[1]).append(", 'band': ").append(d[0]).append("}\n");
+		s.append("    _coords = {n: _np.arange(1, _sizes[n] + 1) for n in _dims}\n");
+		s.append("    _coords['x'] = _g[0] + (_np.arange(_w) + 0.5) * _g[1]\n");
+		s.append("    _coords['y'] = _g[3] + (_np.arange(_h) + 0.5) * _g[5]\n");
+		s.append("    geo_xarray = _xr.DataArray(geo_image.reshape([_sizes[n] for n in _dims] + [_h, _w]), dims=_dims + ['y', 'x'], coords=_coords, name=")
+				.append(pyString(imp.getTitle())).append(")\n");
+		s.append("    try:\n");
+		s.append("        import rioxarray as _rio\n");
+		s.append("        if geo_crs:\n");
+		s.append("            geo_xarray = geo_xarray.rio.write_crs(geo_crs)\n");
+		s.append("        del _rio\n");
+		s.append("    except ImportError:\n");
+		s.append("        pass\n");
+		s.append("    del _xr, _np, _g, _h, _w, _dims, _sizes, _coords\n");
+		s.append("except ImportError:\n");
+		s.append("    pass\n");
+		return s.toString();
+	}
+
+	/*
+	 * The R function: the channels, slices and frames of a raster (the layer names
+	 * c1_z1_t1 or the time of the layers, else a stack)
+	 */
+	private static final String R_CZT = """
+			function(x) {
+			  if (!inherits(x, "SpatRaster")) return(c(1L, 0L, 1L))
+			  n <- terra::nlyr(x)
+			  p <- strsplit(names(x), "_", fixed = TRUE)
+			  tok <- function(l) vapply(p, function(e) { m <- grep(paste0("^", l, "[0-9]+$"), e, value = TRUE); if (length(m)) as.integer(substring(m[length(m)], 2)) else 1L }, 1L)
+			  cc <- tok("c"); zz <- tok("z"); tt <- tok("t")
+			  d <- c(max(cc), max(zz), max(tt))
+			  if (n > 1 && prod(d) == n && max(d[c(1, 3)]) > 1 && all(((tt - 1) * d[2] + (zz - 1)) * d[1] + cc == seq_len(n))) return(as.integer(d))
+			  tm <- tryCatch(as.numeric(terra::time(x)), error = function(e) NULL)
+			  if (length(tm) == n && !anyNA(tm)) {
+			    r <- rle(tm)
+			    k <- length(r$lengths)
+			    if (k > 1 && length(unique(r$values)) == k && all(r$lengths == r$lengths[1])) return(as.integer(c(r$lengths[1], 1L, k)))
+			  }
+			  c(1L, as.integer(n), 1L)
+			}""";
+
+	/*
+	 * A georeferenced stack as hyperstack (the georeference and the other
+	 * properties are kept)
+	 */
+	static ImagePlus hyperstack(ImagePlus imp, int c, int z, int t) {
+		if (c < 1 || z < 1 || t < 1 || (c == 1 && t == 1) || c * z * t != imp.getStackSize() || imp.getType() == ImagePlus.COLOR_RGB) {
+			return imp;
+		}
+		java.util.Properties p = imp.getProperties() == null ? null : (java.util.Properties) imp.getProperties().clone();
+		ImagePlus h = HyperStackConverter.toHyperStack(imp, c, z, t, "xyczt", c > 1 ? "composite" : "color");
+		if (h != imp && p != null) {
+			for (String k : p.stringPropertyNames()) {
+				if (h.getProperty(k) == null) {
+					h.setProperty(k, p.get(k));
+				}
+			}
+		}
+		if (c > 1) {
+			for (int i = 1; i <= c; i++) {
+				h.setC(i);
+				h.resetDisplayRange();
+			}
+			h.setC(1);
+		}
+		return h;
 	}
 
 	/* The string value of a Python expression */

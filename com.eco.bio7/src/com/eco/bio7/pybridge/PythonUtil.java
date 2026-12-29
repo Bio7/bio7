@@ -150,9 +150,19 @@ public final class PythonUtil {
 		imageToPython(name, imp);
 	}
 
-	/** Transfers an image as numpy array. */
+	/** Transfers an image as numpy array (a hyperstack as frames, slices, channels, y, x). */
 	public static void imageToPython(String name, ImagePlus imp) throws PyException {
-		py().assign(name, PythonConvert.image(imp));
+		imageToPython(name, imp, true);
+	}
+
+	/**
+	 * Transfers an image as numpy array.
+	 *
+	 * @param hyper a hyperstack as frames, slices, channels, y, x, else all planes
+	 *              as bands (planes, y, x)
+	 */
+	public static void imageToPython(String name, ImagePlus imp, boolean hyper) throws PyException {
+		py().assign(name, PythonConvert.image(imp, hyper));
 		PythonShellView.refreshOpenViews();
 	}
 

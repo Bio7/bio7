@@ -233,7 +233,7 @@ public class RImageMethodsView extends ViewPart implements com.eco.bio7.rcp.Icon
 		btnNewButton.setText("IJ RT        ");
 
 		btnNewButton_1 = new Button(top, SWT.NONE);
-		btnNewButton_1.setToolTipText("Transfers an opened ImageJ stack (pixel data)\r\nas a matrix list or RasterStack to R.\r\nThe datatype can be selected, too!");
+		btnNewButton_1.setToolTipText("Transfers an opened ImageJ stack or hyperstack (pixel data)\r\nas a matrix list or RasterStack to R.\r\nAll planes also as one array (x, y, channels, slices, frames).\r\nThe datatype can be selected, too!");
 		
 		btnNewButton_1.setImage(rGif);
 		btnNewButton_1.addSelectionListener(new SelectionAdapter() {
@@ -656,7 +656,7 @@ public class RImageMethodsView extends ViewPart implements com.eco.bio7.rcp.Icon
 		// SWT.BOLD));
 		picButton.setText("Pic->           ");
 
-		picButton.setToolTipText("Create an image from the R data");
+		picButton.setToolTipText("Create an image from the R data\n(an array with more than two dimensions\nor a list of matrices: a stack or hyperstack)");
 		picButton.setImage(rGif);
 		picButton.addSelectionListener(new SelectionAdapter() {
 			public void widgetSelected(final SelectionEvent e) {

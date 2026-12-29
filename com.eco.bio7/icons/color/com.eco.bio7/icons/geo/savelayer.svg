@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Bio7 icon (drawn in typical colors) for com.eco.bio7/icons/geo/savelayer.svg -->
+<svg xmlns="http://www.w3.org/2000/svg" version="1.1" width="16" height="16" viewBox="0 0 16 16">
+<path d="M1.5 1.5 H11.5 L14.5 4.5 V14.5 H1.5 Z" fill="#cedff7" stroke="#2a62c0" stroke-width="1.2" stroke-linejoin="round"/>
+<rect x="4" y="1.5" width="6" height="3.5" fill="#2a62c0"/>
+<path d="M4.5 13 L5.5 8 L9 7 L11.5 10.5 L9.5 13 Z" fill="#8fc4c8" stroke="#13757d" stroke-width="1" stroke-linejoin="round"/>
+</svg>

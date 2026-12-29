@@ -179,8 +179,11 @@ public class GeoView extends ViewPart {
 		lonLat = row(cur, "Lon/Lat:");
 		dms = row(cur, "");
 		value = row(cur, "Value:");
-		copyPosition = button(cur, "Copy Position", () -> copy(position));
-		copyPosition.setLayoutData(new GridData(SWT.FILL, SWT.CENTER, true, false, 2, 1));
+		Composite posButtons = equalRow(cur, 2);
+		((GridData) posButtons.getLayoutData()).horizontalSpan = 2;
+		copyPosition = button(posButtons, "Copy Position", () -> copy(position));
+		Button convert = button(posButtons, "Convert...", this::convert);
+		convert.setToolTipText("Reprojects the image to another coordinate system (EPSG code, WKT, UTM zone) and converts the position or the points of the selection");
 
 		Group sel = group(c, "Selection", 1);
 		sel.setLayoutData(new GridData(SWT.FILL, SWT.FILL, true, true));
@@ -657,6 +660,18 @@ public class GeoView extends ViewPart {
 		}
 		GeoZoom.center(imp.getCanvas(), px[0], px[1]);
 		imp.setRoi(new ij.gui.PointRoi(px[0], px[1]));
+	}
+
+	/* The coordinate converter with the system of the image and the cursor position (or the selection) */
+	private void convert() {
+		ImagePlus imp = current;
+		GeoReference g = imp == null ? null : GeoReference.of(imp);
+		String text = null;
+		if (g != null && cursorImp == imp) {
+			double[] m = g.map(cursorX, cursorY);
+			text = GeoConvert.format(m[0], g.geographic) + ", " + GeoConvert.format(m[1], g.geographic) + "\n";
+		}
+		GeoConvert.open(getSite().getShell(), imp, g, text);
 	}
 
 	/* Two coordinates (separated by a comma or semicolon); N/S marks the latitude */

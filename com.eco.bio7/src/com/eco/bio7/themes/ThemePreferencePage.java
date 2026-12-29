@@ -101,6 +101,7 @@ public class ThemePreferencePage extends PreferencePage implements IWorkbenchPre
 	private Label tabImageLabel;
 	private Combo tabStyle;
 	private Combo buttonStyle;
+	private Combo iconStyle;
 	/* The window layout of the theme (Eclipse 4.42): perspective switcher, main toolbar, perspective bar */
 	private Combo switcherSide;
 	private Combo mainToolbar;
@@ -224,8 +225,15 @@ public class ThemePreferencePage extends PreferencePage implements IWorkbenchPre
 		new Label(editor, SWT.NONE).setText("Buttons:");
 		buttonStyle = new Combo(editor, SWT.READ_ONLY);
 		buttonStyle.setItems(CustomTheme.BUTTON_STYLE_LABELS);
-		buttonStyle.setToolTipText("The push buttons of the views (not of the dialogs):\nNative: the buttons of the system. Flat: boxes in the colors 'Buttons' and 'Buttons text'\nwith the color 'Group border'. Rounded: the boxes with rounded corners.\nRound: the ends of the boxes are half circles.");
+		buttonStyle.setToolTipText("The push buttons of the views (not of the dialogs):\nNative: the buttons of the system (or the button style of the icon preferences).\n"
+				+ "Flat: boxes in the colors 'Buttons' and 'Buttons text'\nwith the color 'Group border'. Rounded: the boxes with rounded corners.\nRound: the ends of the boxes are half circles.\n"
+				+ "Soft raised, Tinted raised, Glass, Milk glass, Modern: the button styles of the icon preferences\nin the color 'Buttons' (also the ImageJ toolbar, applied after a restart).");
 		buttonStyle.addListener(SWT.Selection, e -> changed());
+		new Label(editor, SWT.NONE).setText("Icons:");
+		iconStyle = new Combo(editor, SWT.READ_ONLY);
+		iconStyle.setItems(CustomTheme.ICON_STYLE_LABELS);
+		iconStyle.setToolTipText("The icon style of the theme (applied after a restart).\n'From the icon preferences': the style of Preferences > Icons.");
+		iconStyle.addListener(SWT.Selection, e -> changed());
 		/* The window layout of the theme (preferences of the workbench, set by the CSS of the theme) */
 		new Label(editor, SWT.NONE).setText("Perspectives:");
 		switcherSide = new Combo(editor, SWT.READ_ONLY);
@@ -474,6 +482,7 @@ public class ThemePreferencePage extends PreferencePage implements IWorkbenchPre
 		textFontLabel.setText(CustomTheme.describeFont(shown.getPlatformTextFont()));
 		tabStyle.select(Math.max(0, List.of(CustomTheme.STYLES).indexOf(shown.getTabStyle())));
 		buttonStyle.select(Math.max(0, List.of(CustomTheme.BUTTON_STYLES).indexOf(shown.getButtonStyle())));
+		iconStyle.select(Math.max(0, List.of(CustomTheme.ICON_STYLES).indexOf(shown.getIconStyle())));
 		switcherSide.select(Math.max(0, List.of(CustomTheme.SWITCHER_SIDES).indexOf(shown.getSwitcherSide())));
 		mainToolbar.select(Math.max(0, List.of(CustomTheme.BAR_STATES).indexOf(shown.getMainToolbar())));
 		perspectiveBar.select(Math.max(0, List.of(CustomTheme.BAR_STATES).indexOf(shown.getPerspectiveBar())));
@@ -564,6 +573,7 @@ public class ThemePreferencePage extends PreferencePage implements IWorkbenchPre
 		current.setTabSelectedOpacity(tabSelectedOpacity.getSelection());
 		current.setTabStyle(CustomTheme.STYLES[Math.max(0, tabStyle.getSelectionIndex())]);
 		current.setButtonStyle(CustomTheme.BUTTON_STYLES[Math.max(0, buttonStyle.getSelectionIndex())]);
+		current.setIconStyle(CustomTheme.ICON_STYLES[Math.max(0, iconStyle.getSelectionIndex())]);
 		current.setSwitcherSide(CustomTheme.SWITCHER_SIDES[Math.max(0, switcherSide.getSelectionIndex())]);
 		current.setMainToolbar(CustomTheme.BAR_STATES[Math.max(0, mainToolbar.getSelectionIndex())]);
 		current.setPerspectiveBar(CustomTheme.BAR_STATES[Math.max(0, perspectiveBar.getSelectionIndex())]);
@@ -863,7 +873,7 @@ public class ThemePreferencePage extends PreferencePage implements IWorkbenchPre
 		current = null;
 		fillTable(folder);
 		if (ThemeStore.iconColorsChanged(dark)) {
-			if (MessageDialog.openQuestion(getShell(), "Theme", "The icon colors of the theme are applied after a restart. Restart Bio7 now?")) {
+			if (MessageDialog.openQuestion(getShell(), "Theme", "The icon colors and the icon and button styles of the theme are applied after a restart. Restart Bio7 now?")) {
 				ThemeStore.restartWhenDialogsClosed();
 				/* The preferences dialog is closed like with "Apply and Close" (all pages are saved), then Bio7 restarts */
 				org.eclipse.swt.widgets.Button ok = okButton(getShell());

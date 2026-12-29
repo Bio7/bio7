@@ -489,9 +489,23 @@ public final class GeoAnalysis {
 		double[] gt = GdalExport.geoTransform(imp);
 		GdalExport.Item item = mode > 0 ? GdalExport.item(roi, gt) : null;
 		GeoMeasure.Result extent = mode == 2 ? GeoMeasure.measure(roi, GeoReference.of(imp)) : null;
-		String target = srs, method = d.get(res);
 		String suffix = mode > 0 && !srs.isEmpty() ? "_clip_reprojected" : mode > 0 ? "_clip" : srs.isEmpty() ? "_resampled" : "_reprojected";
-		GdalHandler.run("Clip and Reproject " + imp.getTitle(), shell, () -> {
+		warp(shell, "Clip and Reproject", imp, srs, px, d.get(res), mode, item, extent, wkt, suffix);
+	}
+
+	/**
+	 * Reprojects the image to a coordinate system (WKT) with a pixel size (NaN:
+	 * from the reprojection) and a resampling method (near, bilinear, ...) as a new
+	 * image.
+	 */
+	static void reproject(Shell shell, ImagePlus imp, String targetWkt, double px, String method, String suffix) {
+		warp(shell, "Reproject", imp, targetWkt, px, method, 0, null, null, GdalExport.projection(imp), suffix);
+	}
+
+	/* gdalwarp of the image (mode 1: clipped to the item, 2: to the extent) as a new image */
+	private static void warp(Shell shell, String title, ImagePlus imp, String target, double px, String method, int mode, GdalExport.Item item,
+			GeoMeasure.Result extent, String wkt, String suffix) {
+		GdalHandler.run(title + " " + imp.getTitle(), shell, () -> {
 			Path dir = Files.createTempDirectory("geoclip");
 			try {
 				Path src = dir.resolve("source.tif"), cut = dir.resolve("cutline.geojson"), out = dir.resolve(base(imp) + suffix + ".tif");

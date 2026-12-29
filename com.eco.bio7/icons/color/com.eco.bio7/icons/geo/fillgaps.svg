@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Bio7 icon (drawn in typical colors) for com.eco.bio7/icons/geo/fillgaps.svg -->
+<svg xmlns="http://www.w3.org/2000/svg" version="1.1" width="16" height="16" viewBox="0 0 16 16">
+<path d="M1 1 H15 V15 H1 Z M5 5 V11 H11 V5 Z" fill="#13757d" fill-rule="evenodd"/><rect x="5" y="5" width="6" height="6" fill="#fae8c4" stroke="#a8700c" stroke-width="0.8" stroke-dasharray="1.2 0.9"/><path d="M6.5 9.5 L8 8 L9.5 9.5 M8 8 V11" fill="none" stroke="#23863a" stroke-width="1.1" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

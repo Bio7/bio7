@@ -1397,6 +1397,8 @@ public class ApplicationWorkbenchWindowAdvisor extends WorkbenchWindowAdvisor {
 		}
 		/* macOS: sharp views while a fullscreen shell is on a monitor with a lower resolution */
 		com.eco.bio7.util.FullscreenMonitors.keepHighestZoom(mainShell.getDisplay());
+		/* The style and icon size of the buttons of the Bio7 views (preferences, icons) */
+		com.eco.bio7.util.ButtonStyle.install(getWindowConfigurer().getWindow());
 		/* A click into an editor or view activates it, also when the embedded browser had the focus */
 		BrowserFocusFix.install(mainShell.getDisplay());
 		/* GDAL as a reader of the thumbnail view (GeoTIFFs and the rasters of GDAL) */

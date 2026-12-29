@@ -1,0 +1,3 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Bio7 icon (drawn in typical colors) for com.eco.bio7/icons/perspective/resourcepersp.svg -->
+<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16"><defs><linearGradient id="a" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffe28c"/><stop offset="1" stop-color="#f0b43a"/></linearGradient></defs><path d="M1.5 3.5h4.3l1.5 1.5h6.2v8.5h-12z" fill="#d79b25" stroke="#97680f" stroke-linejoin="round"/><path d="M1.5 13.5l2.3-6.3h11.7l-2.3 6.3z" fill="url(#a)" stroke="#97680f" stroke-linejoin="round"/></svg>

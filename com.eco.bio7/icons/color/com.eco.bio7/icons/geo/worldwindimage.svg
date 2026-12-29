@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Bio7 icon (drawn in typical colors) for com.eco.bio7/icons/geo/worldwindimage.svg -->
+<svg xmlns="http://www.w3.org/2000/svg" version="1.1" width="16" height="16" viewBox="0 0 16 16">
+<rect x="1.5" y="2.5" width="13" height="11" rx="1" fill="#f3f4f5" stroke="#76808b" stroke-width="1"/>
+<circle cx="8" cy="8" r="3.6" fill="none" stroke="#2477c0" stroke-width="1"/>
+<path d="M4.4 8 H11.6 M8 4.4 C6.4 6 6.4 10 8 11.6 M8 4.4 C9.6 6 9.6 10 8 11.6" fill="none" stroke="#2477c0" stroke-width="0.7"/>
+</svg>

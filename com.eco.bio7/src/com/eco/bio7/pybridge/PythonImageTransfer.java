@@ -154,42 +154,39 @@ public final class PythonImageTransfer {
 	}
 
 	/**
-	 * "IJ Stack" (as for R: the data type of the view): all slices of the current
-	 * image as numpy array imageStack (slices, height, width), one image (height,
-	 * width). Double float64 (the exact values), Integer int32, Byte uint8 (an RGB
-	 * image: its luminance); RGB Byte uint8 (slices, height, width, 3). Also
-	 * imageSizeX and imageSizeY.
+	 * "IJ Stack" (as for R: the data type of the view): all planes of the current
+	 * image as numpy array imageStack: one image (height, width), a stack
+	 * (slices, height, width), a hyperstack (frames, slices, channels, height,
+	 * width; the order of the planes of ImageJ). Double float64 (the exact
+	 * values), Integer int32, Byte uint8 (an RGB image: its luminance); RGB Byte
+	 * uint8 with the colours as last dimension (..., 3). Also imageSizeX,
+	 * imageSizeY and imageInfo (a dict of the dimensions, calibration and title).
 	 */
 	public static void stack(int transferType) {
 		run("Transfer ImageJ Stack", () -> {
 			ImagePlus imp = currentImage();
-			ij.ImageStack stack = imp.getStack();
-			int w = imp.getWidth(), h = imp.getHeight(), plane = w * h, n = stack.getSize();
 			Map<String, PyValue> m = new LinkedHashMap<>();
 			putImageSize(m, imp);
-			if (transferType == 3) {
-				byte[] rgb = new byte[n * plane * 3];
-				for (int k = 0; k < n; k++) {
-					ImageProcessor ip = stack.getProcessor(k + 1);
-					int[] px = (int[]) (ip instanceof ij.process.ColorProcessor ? ip : ip.convertToRGB()).getPixels();
-					int o = k * plane * 3;
-					for (int i = 0; i < plane; i++) {
-						rgb[o + 3 * i] = (byte) (px[i] >> 16);
-						rgb[o + 3 * i + 1] = (byte) (px[i] >> 8);
-						rgb[o + 3 * i + 2] = (byte) px[i];
-					}
-				}
-				m.put("imageStack", new PyValue.Array(rgb, "u1", n == 1 ? new int[] { h, w, 3 } : new int[] { n, h, w, 3 }));
-				return m;
-			}
-			double[] v = new double[n * plane];
-			for (int k = 0; k < n; k++) {
-				values(com.eco.bio7.image.ImageMethods.luminance(stack.getProcessor(k + 1), transferType), v, k * plane);
-			}
-			PyValue.Array a = new PyValue.Array(v, "f8", n == 1 ? new int[] { h, w } : new int[] { n, h, w });
-			m.put("imageStack", convert(a, DTYPES[Math.max(0, Math.min(transferType, 2))]));
+			int type = Math.max(0, Math.min(transferType, 3));
+			com.eco.bio7.image.ImageArrays.Planes p = com.eco.bio7.image.ImageArrays.planes(imp, type, false);
+			String dtype = type == 0 ? "f8" : type == 1 ? "i4" : "u1";
+			m.put("imageStack", new PyValue.Array(p.data(), dtype, com.eco.bio7.image.ImageArrays.numpyShape(p)));
+			m.put("imageInfo", info(imp));
 			return m;
 		});
+	}
+
+	/* The dimensions, calibration and title of an image as dict */
+	static PyValue info(ImagePlus imp) {
+		Map<String, PyValue> d = new LinkedHashMap<>();
+		for (Map.Entry<String, Object> e : com.eco.bio7.image.ImageArrays.info(imp).entrySet()) {
+			d.put(e.getKey(), switch (e.getValue()) {
+			case Integer i -> new PyValue.Array(new int[] { i }, "i4", new int[0]);
+			case Double x -> new PyValue.Array(new double[] { x }, "f8", new int[0]);
+			default -> PyValue.of(String.valueOf(e.getValue()));
+			});
+		}
+		return new PyValue.PyDict(d);
 	}
 
 	/*

@@ -519,6 +519,18 @@ public final class ThemeStore {
 			icons.setValue(IconColors.ENABLED, true);
 			PreferenceConverter.setValue(icons, theme.isDark() ? IconColors.COLOR_DARK : IconColors.COLOR_LIGHT, theme.getColor("iconColor"));
 			PreferenceConverter.setValue(icons, theme.isDark() ? IconColors.DETAIL_DARK : IconColors.DETAIL_LIGHT, theme.getColor("iconDetail"));
+			/* The icon and button style of the theme (empty or native: the styles of the icon preferences) */
+			if (theme.getIconStyle().isEmpty()) {
+				icons.setToDefault(IconColors.THEME_STYLE);
+			} else {
+				icons.setValue(IconColors.THEME_STYLE, theme.getIconStyle());
+			}
+			String buttons = theme.getButtonStyle();
+			if (com.eco.bio7.util.ButtonStyle.isStyle(buttons) && !com.eco.bio7.util.ButtonStyle.NATIVE.equals(buttons)) {
+				icons.setValue(com.eco.bio7.util.ButtonStyle.THEME_STYLE, buttons);
+			} else {
+				icons.setToDefault(com.eco.bio7.util.ButtonStyle.THEME_STYLE);
+			}
 		} finally {
 			applyingIconColors = false;
 		}
@@ -531,6 +543,8 @@ public final class ThemeStore {
 		applyingIconColors = true;
 		try {
 			icons.setToDefault(IconColors.ENABLED);
+			icons.setToDefault(IconColors.THEME_STYLE);
+			icons.setToDefault(com.eco.bio7.util.ButtonStyle.THEME_STYLE);
 			for (String key : ICON_KEYS) {
 				icons.setToDefault(key);
 				/* The backup of older versions! */
@@ -545,8 +559,10 @@ public final class ThemeStore {
 	public static boolean iconColorsChanged(boolean dark) {
 		RGB color = IconColors.getPreferenceColor(dark);
 		RGB detail = IconColors.getPreferenceDetail(dark);
-		return dark == com.eco.bio7.util.Util.isDarkTheme()
-				&& (!color.equals(IconColors.getColor()) || !detail.equals(IconColors.getDetailColor()));
+		return dark == com.eco.bio7.util.Util.isDarkTheme() && (!color.equals(IconColors.getColor()) || !detail.equals(IconColors.getDetailColor()))
+				/* The icon and button styles (e.g., of the theme) */
+				|| !IconColors.getPreferenceStyle().equals(IconColors.getStyle())
+				|| !com.eco.bio7.util.ButtonStyle.getPreferenceStyle().equals(com.eco.bio7.util.ButtonStyle.getStyle());
 	}
 
 	/* ######################## Export and import ######################## */

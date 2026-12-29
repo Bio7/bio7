@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Bio7 icon (drawn in typical colors) for com.eco.bio7/icons/geo/movingwindow.svg -->
+<svg xmlns="http://www.w3.org/2000/svg" version="1.1" width="16" height="16" viewBox="0 0 16 16">
+<rect x="1" y="1" width="14" height="14" rx="1" fill="#d2e8e9"/><path d="M1 5.7 H15 M1 10.3 H15 M5.7 1 V15 M10.3 1 V15" fill="none" stroke="#13757d" stroke-width="0.6" stroke-opacity="0.8"/><rect x="3.4" y="3.4" width="9.2" height="9.2" fill="#f7caa7" stroke="#c4561a" stroke-width="1.4"/><rect x="6.4" y="6.4" width="3.2" height="3.2" fill="#c62f26"/>
+</svg>
