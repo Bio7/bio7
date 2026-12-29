@@ -101,7 +101,11 @@ final class GeoZoom {
 			fullExtent(ic);
 			return;
 		}
-		java.awt.geom.Rectangle2D b = roi.getFloatPolygon().getFloatBounds();
+		zoomTo(ic, roi.getFloatPolygon().getFloatBounds());
+	}
+
+	/** Shows a rectangle of the image (image pixels) with a margin. */
+	static void zoomTo(ImageCanvas ic, java.awt.geom.Rectangle2D b) {
 		Rectangle area = area(ic);
 		if (area == null) {
 			return;

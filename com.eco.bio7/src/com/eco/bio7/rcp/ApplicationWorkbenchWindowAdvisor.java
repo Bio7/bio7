@@ -1402,6 +1402,8 @@ public class ApplicationWorkbenchWindowAdvisor extends WorkbenchWindowAdvisor {
 		/* GDAL as a reader of the thumbnail view (GeoTIFFs and the rasters of GDAL) */
 		/* GDAL previews and opens georeferenced images in the thumbnail viewer plugin! */
 		com.eco.bio7.geo.GdalThumbnailReader.register();
+		/* Vector files, GPX files and point clouds dropped on the image open with the Geo tools */
+		com.eco.bio7.geo.GeoFiles.install();
 		/* No context help with F1 (the help is the Bio7 manual of the Help menu) */
 		mainShell.getDisplay().addFilter(org.eclipse.swt.SWT.Help, e -> e.type = org.eclipse.swt.SWT.None);
 

@@ -27,6 +27,7 @@ import ij.ImagePlus;
 import ij.ImageStack;
 import ij.process.ByteProcessor;
 import ij.process.ColorProcessor;
+import ij.process.DoubleProcessor;
 import ij.process.FloatProcessor;
 import ij.process.ImageProcessor;
 import ij.process.LUT;
@@ -84,7 +85,7 @@ final class GeoPyramid implements AutoCloseable {
 		bands = rgb ? 3 : ds.bandCount();
 		GdalBand b = ds.band(1);
 		GdalDataType t = b.dataType();
-		bitDepth = rgb ? 24 : t == GdalDataType.BYTE ? 8 : t == GdalDataType.UINT16 ? 16 : 32;
+		bitDepth = rgb ? 24 : t == GdalDataType.BYTE ? 8 : t == GdalDataType.UINT16 ? 16 : GdalImageJ.wide(b) ? 64 : 32;
 		noData = b.noData();
 		colorTable = bitDepth == 8 ? b.colorTable() : null;
 		geoTransform = ds.geoTransform();
@@ -146,7 +147,7 @@ final class GeoPyramid implements AutoCloseable {
 
 	/** The bytes of one band of a level in memory (RGB: the whole image). */
 	long bytes(int level) {
-		return (long) levelWidth[level] * levelHeight[level] * (bitDepth == 8 ? 1 : bitDepth == 16 ? 2 : 4);
+		return (long) levelWidth[level] * levelHeight[level] * (bitDepth == 8 ? 1 : bitDepth == 16 ? 2 : bitDepth == 64 ? 8 : 4);
 	}
 
 	/** The bytes of a level as image (all bands). */
@@ -191,7 +192,7 @@ final class GeoPyramid implements AutoCloseable {
 		synchronized (cache) {
 			Key k = new Key(level, rgb ? 1 : band, tx, ty);
 			if (cache.put(k, t) == null) {
-				bytes += (long) w * h * (bitDepth == 8 ? 1 : bitDepth == 16 ? 2 : 4);
+				bytes += (long) w * h * (bitDepth == 8 ? 1 : bitDepth == 16 ? 2 : bitDepth == 64 ? 8 : 4);
 			}
 			var it = cache.entrySet().iterator();
 			while (bytes > maxBytes && it.hasNext()) {
@@ -199,7 +200,7 @@ final class GeoPyramid implements AutoCloseable {
 				if (e.getKey().equals(k)) {
 					break;
 				}
-				bytes -= (long) e.getValue().width * e.getValue().height * (bitDepth == 8 ? 1 : bitDepth == 16 ? 2 : 4);
+				bytes -= (long) e.getValue().width * e.getValue().height * (bitDepth == 8 ? 1 : bitDepth == 16 ? 2 : bitDepth == 64 ? 8 : 4);
 				it.remove();
 			}
 		}
@@ -244,7 +245,7 @@ final class GeoPyramid implements AutoCloseable {
 	/**
 	 * The pixels of a region of a level (x, y, w, h: pixels of the level) of a band
 	 * (1-based; RGB: the three bands) read from the dataset: byte[], short[], int[]
-	 * (RGB) or float[] (no data as NaN).
+	 * (RGB), float[] or double[] (64 bit; no data as NaN).
 	 */
 	Object region(GdalDataset ds, int level, int band, int x, int y, int w, int h) {
 		/* The window of level 0 */
@@ -272,6 +273,18 @@ final class GeoPyramid implements AutoCloseable {
 		if (bitDepth == 16) {
 			return b.readShorts(x, y, w, h, bw, bh);
 		}
+		if (bitDepth == 64) {
+			double[] d = b.readDoubles(x, y, w, h, bw, bh);
+			Double nd = b.noData();
+			if (nd != null) {
+				for (int i = 0; i < d.length; i++) {
+					if (d[i] == nd) {
+						d[i] = Double.NaN;
+					}
+				}
+			}
+			return d;
+		}
 		float[] f = b.readFloats(x, y, w, h, bw, bh);
 		Double nd = b.noData();
 		if (nd != null) {
@@ -291,6 +304,7 @@ final class GeoPyramid implements AutoCloseable {
 			case 8 -> new ByteProcessor(w, h, (byte[]) pixels);
 			case 16 -> new ShortProcessor(w, h, (short[]) pixels, null);
 			case 24 -> new ColorProcessor(w, h, (int[]) pixels);
+			case 64 -> new DoubleProcessor(w, h, (double[]) pixels);
 			default -> new FloatProcessor(w, h, (float[]) pixels);
 		};
 		if (colorTable != null) {
@@ -305,6 +319,7 @@ final class GeoPyramid implements AutoCloseable {
 			case 8 -> new ByteProcessor(w, h);
 			case 16 -> new ShortProcessor(w, h);
 			case 24 -> new ColorProcessor(w, h);
+			case 64 -> new DoubleProcessor(w, h);
 			default -> new FloatProcessor(w, h);
 		};
 	}
@@ -317,7 +332,8 @@ final class GeoPyramid implements AutoCloseable {
 		try (GdalDataset ds = Gdal.open(path)) {
 			ImageStack stack = new ImageStack(bw, bh);
 			for (int i = 1; i <= slices(); i++) {
-				String label = rgb ? null : "Band " + i + ("Undefined".equals(ds.band(i).colorInterpretation()) ? "" : " (" + ds.band(i).colorInterpretation() + ")");
+				String desc = rgb ? "" : ds.band(i).description();
+				String label = rgb ? null : !desc.isBlank() ? desc : "Band " + i + ("Undefined".equals(ds.band(i).colorInterpretation()) ? "" : " (" + ds.band(i).colorInterpretation() + ")");
 				stack.addSlice(label, processor(bw, bh, pixels(ds, i, x, y, w, h, bw, bh)));
 			}
 			ImagePlus imp = new ImagePlus(title, stack);

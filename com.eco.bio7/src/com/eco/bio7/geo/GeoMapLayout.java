@@ -681,6 +681,8 @@ final class GeoMapLayout {
 				RoiManager rm = RoiManager.getInstance2();
 				if (rm != null && rm.getCount() > 0) {
 					List<Roi> all = new ArrayList<>(List.of(rm.getRoisAsArray()));
+					/* Without the layers hidden in the Layers view */
+					all.removeIf(r -> GeoLayersView.hidden(imp, r));
 					for (Roi r : RoiGrid.onImage(all, imp)) {
 						if (!(r instanceof TextRoi)) {
 							rois.add(r);
@@ -697,9 +699,10 @@ final class GeoMapLayout {
 				}
 			}
 			Overlay ov = imp.getOverlay();
-			if (set.overlay && ov != null) {
+			if (set.overlay && ov != null && !imp.getHideOverlay()) {
 				for (Roi r : ov.toArray()) {
-					if (!(r instanceof TextRoi)) {
+					/* Image layers: drawn into the raster */
+					if (!(r instanceof TextRoi) && !GeoImageLayers.isLayer(r)) {
 						rois.add(r);
 						String layer = r.getGroup() > 0 ? Roi.getGroupName(r.getGroup()) : null;
 						if (layer != null && !layer.isBlank()) {
@@ -752,7 +755,7 @@ final class GeoMapLayout {
 			if (rampTitle == null || rampTitle.isBlank() || "Gray Value".equals(rampTitle)) {
 				rampTitle = base(imp);
 			}
-			if (imp.getBitDepth() != 32) {
+			if (imp.getBitDepth() < 32) {
 				TreeMap<Integer, Integer> first = new TreeMap<>();
 				int n = crop.getPixelCount();
 				for (int i = 0; i < n && first.size() <= 12; i++) {
@@ -989,6 +992,7 @@ final class GeoMapLayout {
 			raster(c);
 			c.pushClip(mx, my, mw, mh);
 			vectors(c);
+			labels(c);
 			if (set.grid > 0) {
 				grid(c, false);
 			}
@@ -1047,6 +1051,33 @@ final class GeoMapLayout {
 			}
 			int w = rgb.getWidth(), h = rgb.getHeight();
 			int[] px = (int[]) rgb.getPixels();
+			/* The image layers over the image (a multiply layer is already composed for the display) */
+			if (!imp.getHideOverlay()) {
+				List<ij.gui.ImageRoi> images = GeoImageLayers.layers(imp);
+				if (!images.isEmpty()) {
+					px = px.clone();
+					for (ij.gui.ImageRoi ir : images) {
+						double op = ir.getOpacity();
+						ImageProcessor lp = ir.getProcessor();
+						if (op <= 0 || lp.getWidth() != imp.getWidth() || lp.getHeight() != imp.getHeight()) {
+							continue;
+						}
+						int[] lpx = (int[]) (lp instanceof ColorProcessor ? lp : lp.convertToColorProcessor()).getPixels();
+						int iw = imp.getWidth();
+						for (int y = 0; y < h; y++) {
+							for (int x = 0; x < w; x++) {
+								int s0 = lpx[(src.y + y) * iw + src.x + x], i = y * w + x;
+								double a = (s0 >>> 24) / 255.0 * op;
+								if (a > 0) {
+									int b = px[i];
+									px[i] = 0xff000000 | blend((b >> 16) & 255, (s0 >> 16) & 255, a) << 16 | blend((b >> 8) & 255, (s0 >> 8) & 255, a) << 8 | blend(b & 255, s0 & 255, a);
+								}
+							}
+						}
+					}
+					rgb = new ColorProcessor(w, h, px);
+				}
+			}
 			/* No data: NaN or the no data value */
 			byte[] alpha = new byte[w * h];
 			java.util.Arrays.fill(alpha, (byte) 255);
@@ -1101,6 +1132,10 @@ final class GeoMapLayout {
 			c.image(px, tw, th, mx, my, mw, mh, smooth || tw != w || st.tone != MapEffects.Tone.NONE);
 		}
 
+		private static int blend(int a, int b, double t) {
+			return (int) Math.round(a + (b - a) * t);
+		}
+
 		/* The ROIs and the overlay as vectors */
 		private void vectors(MapCanvas c) {
 			double lw = Math.max(0.6, 0.9 * k);
@@ -1150,6 +1185,49 @@ final class GeoMapLayout {
 					c.draw(sh, Paint.stroke(Color.WHITE, lw * 3.2, 0.85));
 				}
 				c.draw(sh, paint);
+			}
+		}
+
+		/* The labels of the layers (Layers view) with a halo of the page color; overlapping ones are left out */
+		private void labels(MapCanvas c) {
+			if (!set.rois) {
+				return;
+			}
+			List<double[]> placed = new ArrayList<>();
+			Family fam = family();
+			double denominator = scaleDenominator();
+			for (Roi r : GeoLayersView.labelled(imp)) {
+				GeoLayersView.LayerLabel lb = GeoLayersView.label(imp, r);
+				String text = lb == null || !lb.visibleAt(denominator > 0 ? denominator : Double.NaN) ? null : GeoLayersView.labelText(r, lb.field());
+				double[] a = text == null ? null : GeoLayersView.anchor(r);
+				if (a == null) {
+					continue;
+				}
+				double size = lb.size() * k, w = MapCanvas.textWidth(text, fam, false, size);
+				double x = X(a[0]), y = Y(a[1]);
+				double[] at = GeoLayersView.place(lb.place(), a[2] == 1, x, y, w, size, 3.5 * k);
+				double left = at[0], base = at[1] + size * 0.35;
+				double[] box = { left - 1, base - size * 0.8, w + 2, size * 1.05 };
+				if (box[0] + box[2] < mx || box[0] > mx + mw || box[1] + box[3] < my || box[1] > my + mh) {
+					continue;
+				}
+				boolean overlaps = false;
+				for (double[] p : placed) {
+					overlaps |= box[0] < p[0] + p[2] && p[0] < box[0] + box[2] && box[1] < p[1] + p[3] && p[1] < box[1] + box[3];
+				}
+				if (overlaps) {
+					continue;
+				}
+				placed.add(box);
+				/* Two rings of the halo: closed also for small labels */
+				double h = Math.max(0.6, 0.12 * size);
+				for (double rr : new double[] { h / 2, h }) {
+					for (int i = 0; i < 12; i++) {
+						double an = i * Math.PI / 6;
+						c.text(text, left + rr * Math.cos(an), base + rr * Math.sin(an), fam, false, false, size, Anchor.START, st.page, 1, 0);
+					}
+				}
+				c.text(text, left, base, fam, false, false, size, Anchor.START, st.ink, 1, 0);
 			}
 		}
 

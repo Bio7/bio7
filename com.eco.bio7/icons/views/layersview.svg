@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Bio7 icon: layers (three stacked map sheets) -->
+<svg xmlns="http://www.w3.org/2000/svg" version="1.1" width="16" height="16" viewBox="0 0 16 16">
+  <path d="M8 10.2 L14.5 12 L8 14.5 L1.5 12 Z" fill="#638d43" fill-opacity="0.35" stroke="#638d43" stroke-width="0.9" stroke-linejoin="round"/>
+  <path d="M8 6.2 L14.5 8.2 L8 10.7 L1.5 8.2 Z" fill="#638d43" fill-opacity="0.6" stroke="#638d43" stroke-width="0.9" stroke-linejoin="round"/>
+  <path d="M8 1.5 L14.5 4 L8 6.5 L1.5 4 Z" fill="#638d43" stroke="#4a6b31" stroke-width="0.9" stroke-linejoin="round"/>
+</svg>

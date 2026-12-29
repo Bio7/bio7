@@ -86,6 +86,17 @@ final class GeoOptionsDialog extends Dialog {
 		return add(new Field(Kind.CHECK, label, null, String.valueOf(value), tip));
 	}
 
+	/* Buttons right of text fields: the label, the tooltip and the new text of the field from its text (null: unchanged) */
+	private record TextButton(String label, String tip, java.util.function.UnaryOperator<String> action) {
+	}
+
+	private final java.util.Map<Integer, TextButton> buttons = new java.util.HashMap<>();
+
+	/** A button right of a text field: the action gets the text and returns the new text (null: unchanged). */
+	void button(int field, String label, String tip, java.util.function.UnaryOperator<String> action) {
+		buttons.put(field, new TextButton(label, tip, action));
+	}
+
 	/** The field opens with its given value, not the remembered one (the value is still remembered). */
 	void fix(int field) {
 		fixed.add(field);
@@ -167,8 +178,21 @@ final class GeoOptionsDialog extends Dialog {
 				new Label(c, SWT.NONE).setText(f.label());
 				Text t = new Text(c, SWT.BORDER);
 				t.setText(stored);
-				t.setLayoutData(new GridData(SWT.FILL, SWT.CENTER, true, false, 2, 1));
+				TextButton tb = buttons.get(n);
+				t.setLayoutData(new GridData(SWT.FILL, SWT.CENTER, true, false, tb == null ? 2 : 1, 1));
 				t.addListener(SWT.Modify, e -> changed());
+				if (tb != null) {
+					Button b = new Button(c, SWT.PUSH);
+					b.setText(tb.label());
+					b.setToolTipText(tb.tip());
+					b.addListener(SWT.Selection, e -> {
+						String v = tb.action().apply(t.getText());
+						if (v != null) {
+							t.setText(v);
+						}
+					});
+					t.setData("browse", b);
+				}
 				control = t;
 			}
 			case FILE -> {

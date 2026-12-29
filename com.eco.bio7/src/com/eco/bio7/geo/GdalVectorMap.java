@@ -64,6 +64,9 @@ public final class GdalVectorMap {
 		Map<String, List<String>> m = new LinkedHashMap<String, List<String>>();
 		try (GdalDataset ds = Gdal.open(file.toString())) {
 			for (VectorLayer layer : ds.layers()) {
+				if (GeoLayerStyle.isStylesTable(layer.name())) {
+					continue;
+				}
 				Set<String> numeric = new LinkedHashSet<String>();
 				boolean[] polygons = new boolean[1];
 				layer.forEach(f -> {
@@ -313,7 +316,7 @@ public final class GdalVectorMap {
 				/* The default */
 			}
 		}
-		return imp.getBitDepth() == 32 ? Double.NaN : 0;
+		return imp.getBitDepth() >= 32 ? Double.NaN : 0;
 	}
 
 	/* The polygons with a value (in the order of the layer: later polygons cover earlier ones) */

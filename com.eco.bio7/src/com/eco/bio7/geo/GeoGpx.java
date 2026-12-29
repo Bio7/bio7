@@ -60,10 +60,17 @@ final class GeoGpx {
 		fd.setFilterNames(new String[] { "GPX files", "All files" });
 		fd.setFilterExtensions(new String[] { "*.gpx;*.GPX", "*" });
 		String f = fd.open();
-		if (f == null) {
+		if (f != null) {
+			open(shell, Path.of(f));
+		}
+	}
+
+	/** Opens a GPX file: on the current georeferenced image, a new map or only in WorldWind. */
+	static void open(Shell shell, Path file) {
+		if (!GdalActivation.ensureLoaded(shell)) {
 			return;
 		}
-		Path file = Path.of(f);
+		GeoFiles.remember(file, GeoFiles.Kind.GPX);
 		/* The area (longitude/latitude) and the content of the waypoints, routes and tracks */
 		double[] box = { Double.MAX_VALUE, Double.MAX_VALUE, -Double.MAX_VALUE, -Double.MAX_VALUE };
 		StringBuilder content = new StringBuilder();

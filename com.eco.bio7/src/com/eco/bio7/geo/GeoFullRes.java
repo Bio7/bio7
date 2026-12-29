@@ -138,6 +138,11 @@ final class GeoFullRes implements AutoCloseable {
 		blocks.clear();
 	}
 
+	/* The value of a pixel of a processor (64 bit without narrowing to float) */
+	static double value(ImageProcessor ip, int x, int y) {
+		return ip instanceof ij.process.DoubleProcessor dp ? dp.getd(x, y) : ip.getPixelValue(x, y);
+	}
+
 	/* ---------------- Values at points and along lines ---------------- */
 
 	/** The value of a level 0 pixel of a band (NaN outside or no data). */
@@ -153,7 +158,7 @@ final class GeoFullRes implements AutoCloseable {
 			ip = pyramid.processor(w, h, pyramid.pixels(dataset(), band, x0, y0, w, h, w, h));
 			blocks.put(key, ip);
 		}
-		return ip.getPixelValue(x - bx * BLOCK, y - by * BLOCK);
+		return value(ip, x - bx * BLOCK, y - by * BLOCK);
 	}
 
 	/**
@@ -208,10 +213,14 @@ final class GeoFullRes implements AutoCloseable {
 		boolean rectangle = z.getType() == Roi.RECTANGLE && z.getCornerDiameter() == 0;
 		ShapeRoi shape = rectangle ? null : new ShapeRoi(z);
 		long area = (long) w.width * w.height;
-		boolean keep = area <= MEDIAN_VALUES;
-		float[] values = keep ? new float[(int) area] : null;
+		/* 64 bit: the values as doubles (half as many kept for the exact median) */
+		boolean wide = pyramid.bitDepth == 64;
+		boolean keep = area <= (wide ? MEDIAN_VALUES / 2 : MEDIAN_VALUES);
+		float[] values = keep && !wide ? new float[(int) area] : null;
+		double[] wideValues = keep && wide ? new double[(int) area] : null;
 		long n = 0;
-		double sum = 0, sum2 = 0, min = Double.POSITIVE_INFINITY, max = Double.NEGATIVE_INFINITY;
+		/* The sums of the differences to the first value (no loss of digits for large values) */
+		double ref = Double.NaN, sum = 0, sum2 = 0, min = Double.POSITIVE_INFINITY, max = Double.NEGATIVE_INFINITY;
 		Map<Integer, double[]> counts = classes ? new TreeMap<>() : null;
 		String noClasses = null;
 		int rows = (int) Math.max(1, Math.min(w.height, STRIP / Math.max(1, w.width)));
@@ -244,16 +253,23 @@ final class GeoFullRes implements AutoCloseable {
 							continue;
 						}
 					}
-					float v = ip.getPixelValue(x, y);
-					if (Float.isNaN(v)) {
+					double v = value(ip, x, y);
+					if (Double.isNaN(v)) {
 						continue;
 					}
 					if (keep) {
-						values[(int) n] = v;
+						if (wide) {
+							wideValues[(int) n] = v;
+						} else {
+							values[(int) n] = (float) v;
+						}
 					}
 					n++;
-					sum += v;
-					sum2 += (double) v * v;
+					if (Double.isNaN(ref)) {
+						ref = v;
+					}
+					sum += v - ref;
+					sum2 += (v - ref) * (v - ref);
 					min = Math.min(min, v);
 					max = Math.max(max, v);
 					if (counts != null && noClasses == null) {
@@ -271,14 +287,21 @@ final class GeoFullRes implements AutoCloseable {
 		if (n == 0) {
 			return new Stats(0, Double.NaN, Double.NaN, Double.NaN, Double.NaN, Double.NaN, 0, counts, noClasses);
 		}
-		double mean = sum / n;
+		double dm = sum / n, mean = ref + dm;
 		/* The sample standard deviation (as ImageJ) */
-		double sd = n > 1 ? Math.sqrt(Math.max(0, (sum2 - n * mean * mean) / (n - 1))) : 0;
+		double sd = n > 1 ? Math.sqrt(Math.max(0, (sum2 - n * dm * dm) / (n - 1))) : 0;
+		sum = ref * n + sum;
 		double median;
 		if (keep) {
-			float[] v = Arrays.copyOf(values, (int) n);
-			Arrays.sort(v);
-			median = n % 2 == 1 ? v[(int) (n / 2)] : (v[(int) (n / 2) - 1] + v[(int) (n / 2)]) / 2.0;
+			if (wide) {
+				double[] v = Arrays.copyOf(wideValues, (int) n);
+				Arrays.sort(v);
+				median = n % 2 == 1 ? v[(int) (n / 2)] : (v[(int) (n / 2) - 1] + v[(int) (n / 2)]) / 2.0;
+			} else {
+				float[] v = Arrays.copyOf(values, (int) n);
+				Arrays.sort(v);
+				median = n % 2 == 1 ? v[(int) (n / 2)] : (v[(int) (n / 2) - 1] + v[(int) (n / 2)]) / 2.0;
+			}
 		} else {
 			median = histogramMedian(band, shape, w, rows, n, min, max);
 		}
@@ -316,8 +339,8 @@ final class GeoFullRes implements AutoCloseable {
 							continue;
 						}
 					}
-					float v = ip.getPixelValue(x, y);
-					if (!Float.isNaN(v)) {
+					double v = value(ip, x, y);
+					if (!Double.isNaN(v)) {
 						hist[(int) Math.min(bins - 1, (v - min) * scale)]++;
 					}
 				}

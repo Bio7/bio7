@@ -208,7 +208,7 @@ public final class GeoAnalysis {
 		if (nx < 0 || ny < 0 || nx >= w || ny >= h) {
 			return Double.NaN;
 		}
-		double nearest = ip.getPixelValue(nx, ny);
+		double nearest = GeoFullRes.value(ip, nx, ny);
 		if (ip.getNChannels() > 1) {
 			return nearest;
 		}
@@ -218,7 +218,7 @@ public final class GeoAnalysis {
 			return nearest;
 		}
 		double tx = fx - i, ty = fy - j;
-		double a = ip.getPixelValue(i, j), b = ip.getPixelValue(i + 1, j), c = ip.getPixelValue(i, j + 1), d = ip.getPixelValue(i + 1, j + 1);
+		double a = GeoFullRes.value(ip, i, j), b = GeoFullRes.value(ip, i + 1, j), c = GeoFullRes.value(ip, i, j + 1), d = GeoFullRes.value(ip, i + 1, j + 1);
 		if (Double.isNaN(a) || Double.isNaN(b) || Double.isNaN(c) || Double.isNaN(d)) {
 			return nearest;
 		}
@@ -409,7 +409,7 @@ public final class GeoAnalysis {
 		Map<Integer, double[]> counts = new TreeMap<>();
 		java.awt.Rectangle r = roi.getBounds();
 		ImageProcessor mask = roi.getMask();
-		boolean real = ip instanceof ij.process.FloatProcessor;
+		boolean real = ip instanceof ij.process.FloatProcessor || ip instanceof ij.process.DoubleProcessor;
 		for (int y = Math.max(0, r.y); y < Math.min(ip.getHeight(), r.y + r.height); y++) {
 			double w = 1;
 			if (g.geographic) {
@@ -420,8 +420,8 @@ public final class GeoAnalysis {
 				if (mask == null || mask.get(x - r.x, y - r.y) != 0) {
 					int cl;
 					if (real) {
-						float v = ip.getf(x, y);
-						if (Float.isNaN(v)) {
+						double v = GeoFullRes.value(ip, x, y);
+						if (Double.isNaN(v)) {
 							continue;
 						}
 						if (v != Math.rint(v)) {
@@ -497,7 +497,7 @@ public final class GeoAnalysis {
 				Path src = dir.resolve("source.tif"), cut = dir.resolve("cutline.geojson"), out = dir.resolve(base(imp) + suffix + ".tif");
 				GdalImageJ.exportGeoTiff(imp, src);
 				List<String> o = new ArrayList<>(List.of("-overwrite", "-r", method, "-co", "COMPRESS=DEFLATE", "-co", "BIGTIFF=IF_SAFER", "-dstnodata",
-						imp.getBitDepth() == 32 ? "nan" : "0"));
+						imp.getBitDepth() >= 32 ? "nan" : "0"));
 				if (!target.isEmpty()) {
 					o.addAll(List.of("-t_srs", target));
 				}
@@ -1091,6 +1091,9 @@ public final class GeoAnalysis {
 				try (GdalDataset vectors = Gdal.open(vec.toString()); GdalDataset target = Gdal.openForUpdate(out.toString())) {
 					List<String> o = new ArrayList<>();
 					for (VectorLayer l : vectors.layers()) {
+						if (GeoLayerStyle.isStylesTable(l.name())) {
+							continue;
+						}
 						o.addAll(List.of("-l", l.name()));
 					}
 					if (fromFile && v == 3) {

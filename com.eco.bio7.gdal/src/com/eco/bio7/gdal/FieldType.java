@@ -12,13 +12,24 @@
  *******************************************************************************/
 package com.eco.bio7.gdal;
 
-/** The types of the attribute fields of vector layers (OGRFieldType). */
+/**
+ * The types of the attribute fields of vector layers (OGRFieldType; BOOLEAN is
+ * an integer field with the subtype OFSTBoolean; BINARY values are byte arrays).
+ */
 public enum FieldType {
-	INTEGER(0), REAL(2), STRING(4), DATE(9), TIME(10), DATETIME(11), INTEGER64(12);
+	INTEGER(0), REAL(2), STRING(4), DATE(9), TIME(10), DATETIME(11), BINARY(8), INTEGER64(12), BOOLEAN(0, 1);
 
+	/** The OGRFieldType. */
 	public final int code;
+	/** The OGRFieldSubType (0: none, 1: boolean). */
+	public final int subType;
 
 	FieldType(int code) {
+		this(code, 0);
+	}
+
+	FieldType(int code, int subType) {
 		this.code = code;
+		this.subType = subType;
 	}
 }

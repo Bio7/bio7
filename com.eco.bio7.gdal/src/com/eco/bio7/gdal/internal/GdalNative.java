@@ -86,7 +86,7 @@ public final class GdalNative {
 	/* ogr */
 	public final MethodHandle GDALDatasetGetLayerCount, GDALDatasetGetLayer, OGR_L_GetName, OGR_L_GetFeatureCount, OGR_L_ResetReading,
 			OGR_L_GetNextFeature, OGR_L_GetLayerDefn, OGR_L_GetSpatialRef, OGR_L_GetGeomType, OGR_L_GetExtent, OGR_FD_GetFieldCount,
-			OGR_FD_GetFieldDefn, OGR_Fld_GetNameRef, OGR_Fld_GetType, OGR_F_IsFieldSetAndNotNull, OGR_F_GetFieldAsString,
+			OGR_FD_GetFieldDefn, OGR_Fld_GetNameRef, OGR_Fld_GetType, OGR_Fld_GetSubType, OGR_Fld_SetSubType, OGR_F_GetFieldAsBinary, OGR_F_SetFieldBinary, OGR_F_IsFieldSetAndNotNull, OGR_F_GetFieldAsString,
 			OGR_F_GetFieldAsDouble, OGR_F_GetFieldAsInteger64, OGR_F_GetGeometryRef, OGR_F_GetFID, OGR_F_Destroy, OGR_G_ExportToWkt,
 			OGR_G_ExportToJson;
 	/* osr */
@@ -244,6 +244,12 @@ public final class GdalNative {
 		GDALDatasetCreateLayer = need("GDALDatasetCreateLayer", FunctionDescriptor.of(ADDRESS, ADDRESS, ADDRESS, ADDRESS, JAVA_INT, ADDRESS));
 		OGR_Fld_Create = need("OGR_Fld_Create", FunctionDescriptor.of(ADDRESS, ADDRESS, JAVA_INT));
 		OGR_Fld_Destroy = need("OGR_Fld_Destroy", pv);
+		/* Field subtypes (boolean), GDAL 2.0 and later */
+		OGR_Fld_GetSubType = optional("OGR_Fld_GetSubType", FunctionDescriptor.of(JAVA_INT, ADDRESS));
+		OGR_Fld_SetSubType = optional("OGR_Fld_SetSubType", FunctionDescriptor.ofVoid(ADDRESS, JAVA_INT));
+		/* Binary fields (e.g., photos in a GeoPackage) */
+		OGR_F_GetFieldAsBinary = optional("OGR_F_GetFieldAsBinary", FunctionDescriptor.of(ADDRESS, ADDRESS, JAVA_INT, ADDRESS));
+		OGR_F_SetFieldBinary = optional("OGR_F_SetFieldBinary", FunctionDescriptor.ofVoid(ADDRESS, JAVA_INT, JAVA_INT, ADDRESS));
 		OGR_L_CreateField = need("OGR_L_CreateField", FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS, JAVA_INT));
 		OGR_F_Create = need("OGR_F_Create", FunctionDescriptor.of(ADDRESS, ADDRESS));
 		OGR_F_SetFieldString = need("OGR_F_SetFieldString", FunctionDescriptor.ofVoid(ADDRESS, JAVA_INT, ADDRESS));

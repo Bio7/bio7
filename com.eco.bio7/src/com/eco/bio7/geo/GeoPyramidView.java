@@ -229,6 +229,8 @@ final class GeoPyramidView implements ViewportProvider {
 			d[i] = ((short[]) src)[k];
 		} else if (dst instanceof int[] d) {
 			d[i] = ((int[]) src)[k];
+		} else if (dst instanceof double[] d) {
+			d[i] = ((double[]) src)[k];
 		} else {
 			((float[]) dst)[i] = ((float[]) src)[k];
 		}
@@ -259,7 +261,7 @@ final class GeoPyramidView implements ViewportProvider {
 			}
 			int k = (ly - tile.y()) * tile.width() + (lx - tile.x());
 			Object p = tile.pixels();
-			double v = p instanceof byte[] b ? b[k] & 255 : p instanceof short[] s ? s[k] & 65535 : p instanceof int[] rgb ? rgb[k] : ((float[]) p)[k];
+			double v = p instanceof byte[] b ? b[k] & 255 : p instanceof short[] s ? s[k] & 65535 : p instanceof int[] rgb ? rgb[k] : p instanceof double[] dd ? dd[k] : ((float[]) p)[k];
 			return new double[] { v, Math.floor(x * scale(0, true)), Math.floor(y * scale(0, false)), scale(l, true) };
 		}
 		return null;

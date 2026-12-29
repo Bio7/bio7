@@ -19,6 +19,7 @@ import java.util.Locale;
 
 import com.eco.bio7.gdal.CoordinateTransform;
 import com.eco.bio7.gdal.Feature;
+import com.eco.bio7.gdal.FieldType;
 import com.eco.bio7.gdal.Gdal;
 import com.eco.bio7.gdal.GdalBand;
 import com.eco.bio7.gdal.GdalDataType;
@@ -38,6 +39,7 @@ import ij.measure.Calibration;
 import ij.plugin.frame.RoiManager;
 import ij.process.ByteProcessor;
 import ij.process.ColorProcessor;
+import ij.process.DoubleProcessor;
 import ij.process.FloatProcessor;
 import ij.process.ImageProcessor;
 import ij.process.LUT;
@@ -84,7 +86,8 @@ public final class GdalImageJ {
 				ImageStack stack = new ImageStack(bw, bh);
 				for (int i = 1; i <= bands; i++) {
 					GdalBand b = ds.band(i);
-					String label = "Band " + i + ("Undefined".equals(b.colorInterpretation()) ? "" : " (" + b.colorInterpretation() + ")");
+					String desc = b.description();
+					String label = !desc.isBlank() ? desc : "Band " + i + ("Undefined".equals(b.colorInterpretation()) ? "" : " (" + b.colorInterpretation() + ")");
 					stack.addSlice(label, processor(b, w, h, bw, bh));
 				}
 				imp = new ImagePlus(title, stack);
@@ -183,6 +186,21 @@ public final class GdalImageJ {
 		if (full && t == GdalDataType.UINT16) {
 			return new ShortProcessor(bw, bh, b.readShorts(), null);
 		}
+		if (wide(b)) {
+			/* 64 bit: Float64 and integers beyond the precision of a float */
+			double[] px = full ? b.readDoubles() : b.readDoubles(0, 0, w, h, bw, bh);
+			if (noData != null) {
+				double nd = noData;
+				for (int i = 0; i < px.length; i++) {
+					if (px[i] == nd) {
+						px[i] = Double.NaN;
+					}
+				}
+			}
+			DoubleProcessor ip = new DoubleProcessor(bw, bh, px);
+			ip.resetMinAndMax();
+			return ip;
+		}
 		float[] px = full ? b.readFloats() : b.readFloats(0, 0, w, h, bw, bh);
 		if (noData != null) {
 			float nd = noData.floatValue();
@@ -195,6 +213,35 @@ public final class GdalImageJ {
 		FloatProcessor ip = new FloatProcessor(bw, bh, px);
 		ip.resetMinAndMax();
 		return ip;
+	}
+
+	/**
+	 * True if the band is read as 64 bit image: Float64, Int64 and UInt64, and
+	 * Int32 and UInt32 with values beyond the integers of a float (2^24).
+	 */
+	static boolean wide(GdalBand b) {
+		GdalDataType t = b.dataType();
+		if (t == GdalDataType.FLOAT64 || t == GdalDataType.INT64 || t == GdalDataType.UINT64 || t == GdalDataType.CFLOAT64) {
+			return true;
+		}
+		if (t == GdalDataType.INT32 || t == GdalDataType.UINT32) {
+			try {
+				double[] mm = b.minMax(true);
+				return mm != null && Math.max(Math.abs(mm[0]), Math.abs(mm[1])) > (1 << 24);
+			} catch (RuntimeException e) {
+				return false;
+			}
+		}
+		return false;
+	}
+
+	/* The values of a processor as doubles */
+	private static double[] doubles(ImageProcessor ip) {
+		double[] d = new double[ip.getPixelCount()];
+		for (int i = 0; i < d.length; i++) {
+			d[i] = ip.getf(i);
+		}
+		return d;
 	}
 
 	private static LUT lut(int[] argb) {
@@ -296,7 +343,8 @@ public final class GdalImageJ {
 
 	/**
 	 * Writes the pixels of an image into a new raster dataset (close it): 8 bit as
-	 * Byte, 16 bit as UInt16, 32 bit as Float32 (NaN as no data), RGB as 3 bands;
+	 * Byte, 16 bit as UInt16, 32 bit as Float32 and 64 bit as Float64 (NaN as no
+	 * data), RGB as 3 bands;
 	 * the slices of a stack as bands.
 	 *
 	 * @param slice  the slice (1-based), 0: all slices
@@ -314,6 +362,7 @@ public final class GdalImageJ {
 		GdalDataType type = switch (imp.getBitDepth()) {
 		case 8, 24 -> GdalDataType.BYTE;
 		case 16 -> GdalDataType.UINT16;
+		case 64 -> GdalDataType.FLOAT64;
 		default -> GdalDataType.FLOAT32;
 		};
 		GdalDataset ds = Gdal.create(path, driver, w, h, bands, type, options);
@@ -328,6 +377,11 @@ public final class GdalImageJ {
 			int band = 1;
 			for (int i = from; i <= to; i++) {
 				ImageProcessor ip = stack.getProcessor(i);
+				/* The name of the band (e.g. of Stack Bands), not ImageJ's default labels */
+				String label = stack.getSliceLabel(i);
+				if (!rgb && label != null && !label.isBlank() && !label.contains("\n") && label.length() <= 80 && !label.matches("Band \\d+( \\(.*\\))?")) {
+					ds.band(band).setDescription(label);
+				}
 				if (rgb) {
 					int[] px = (int[]) ip.getPixels();
 					byte[][] c = new byte[3][px.length];
@@ -349,6 +403,10 @@ public final class GdalImageJ {
 					if (noData != null && !noData.isNaN()) {
 						b.setNoData(noData);
 					}
+				} else if (type == GdalDataType.FLOAT64) {
+					GdalBand b = ds.band(band++);
+					b.write(ip instanceof DoubleProcessor ? (double[]) ip.getPixels() : doubles(ip));
+					b.setNoData(Double.NaN);
 				} else {
 					GdalBand b = ds.band(band++);
 					b.write((float[]) ip.convertToFloat().getPixels());
@@ -394,9 +452,11 @@ public final class GdalImageJ {
 		int count = 0;
 		try (GdalDataset ds = Gdal.open(file.toString())) {
 			for (VectorLayer layer : ds.layers()) {
-				if (GeoGpx.skipLayer(file, layer.name())) {
+				if (GeoGpx.skipLayer(file, layer.name()) || GeoLayerStyle.isStylesTable(layer.name())) {
 					continue;
 				}
+				/* The style of the layer (QGIS style in the GeoPackage or next to the file) */
+				GeoLayerStyle.Style style = GeoLayerStyle.read(ds, file, layer.name(), Math.abs(gt[1]));
 				CoordinateTransform ct = null;
 				SpatialReference from = layer.spatialReference();
 				SpatialReference to = wkt != null ? SpatialReference.fromWkt(wkt) : null;
@@ -407,9 +467,15 @@ public final class GdalImageJ {
 					int layerGroup = -1;
 					/* The types of the fields (from the values) and the ROIs of the layer: the declared fields for editing (GeoVectorLayer) */
 					Map<String, String> fieldTypes = new java.util.LinkedHashMap<String, String>();
-					for (String fn : layer.fieldNames()) {
-						if (!GeoVectorLayer.isFixed(fn)) {
-							fieldTypes.put(fn.replace(' ', '_'), null);
+					/* Dates, date-times and booleans keep their type; the others from the values */
+					List<String> binary = new java.util.ArrayList<String>();
+					for (Map.Entry<String, FieldType> ft : layer.fieldTypes().entrySet()) {
+						if (ft.getValue() == FieldType.BINARY) {
+							/* Not as ROI properties (text): e.g., photos of a GeoPackage */
+							binary.add(ft.getKey());
+						} else if (!GeoVectorLayer.isFixed(ft.getKey())) {
+							FieldType t = ft.getValue();
+							fieldTypes.put(ft.getKey().replace(' ', '_'), t == FieldType.DATE || t == FieldType.DATETIME || t == FieldType.BOOLEAN ? GeoVectorLayer.typeName(t) : null);
 						}
 					}
 					List<Integer> added = new java.util.ArrayList<Integer>();
@@ -446,7 +512,7 @@ public final class GdalImageJ {
 						roi.setName(name);
 						/* The attributes as properties of the ROI (e.g., the values of points for an interpolation) */
 						for (Map.Entry<String, Object> e : at.entrySet()) {
-							if (e.getValue() != null && !e.getKey().isBlank()) {
+							if (e.getValue() != null && !(e.getValue() instanceof byte[]) && !e.getKey().isBlank()) {
 								roi.setProperty(e.getKey().replace(' ', '_'), attributeText(e.getValue()));
 							}
 						}
@@ -458,6 +524,9 @@ public final class GdalImageJ {
 						}
 						if (fill != null) {
 							roi.setFillColor(fill);
+						}
+						if (style != null) {
+							style.apply(roi);
 						}
 						int c = number(at.get("c")), z = number(at.get("z")), t = number(at.get("t"));
 						if (c > 0 || z > 0 || t > 0) {
@@ -480,10 +549,17 @@ public final class GdalImageJ {
 					fieldTypes.replaceAll((k, v) -> v == null ? "text" : v);
 					for (int index : added) {
 						GeoVectorLayer.declare(manager.getRoi(index), layer.name(), fieldTypes);
-						if (file.toString().toLowerCase(Locale.ROOT).endsWith(".gpkg")) {
+						/* The folder of relative attachment paths (GeoAttachments) */
+						manager.getRoi(index).setProperty(GeoAttachments.ORIGIN, file.toAbsolutePath().toString());
+						/* Not saved again to a GeoPackage with binary fields (they would be lost) */
+						if (binary.isEmpty() && file.toString().toLowerCase(Locale.ROOT).endsWith(".gpkg")) {
 							/* Saved again to the same GeoPackage */
 							manager.getRoi(index).setProperty("geo_file", file.toAbsolutePath().toString());
 						}
+					}
+					if (!binary.isEmpty()) {
+						System.out.println("GDAL: binary field" + (binary.size() == 1 ? " " : "s ") + String.join(", ", binary) + " of " + layer.name()
+								+ " not imported (e.g. photos; they stay in the file, save the layer to a new file)");
 					}
 				} finally {
 					if (ct != null) {

@@ -103,6 +103,14 @@
       <view
             allowMultiple="false"
             category="com.eco.bio7.image"
+            class="com.eco.bio7.geo.GeoLayersView"
+            icon="icons/views/layersview.svg"
+            id="com.eco.bio7.geo.GeoLayersView"
+            name="Layers"
+            restorable="true"/>
+      <view
+            allowMultiple="false"
+            category="com.eco.bio7.image"
             class="com.eco.bio7.geo.GdalView"
             icon="icons/views/gdalview.svg"
             id="com.eco.bio7.geo.GdalView"

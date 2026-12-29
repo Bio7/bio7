@@ -195,7 +195,7 @@ public final class GdalWorldWind {
 				throw new GdalException("The file has no vector layer: " + file);
 			}
 			for (VectorLayer vl : ds.layers()) {
-				if (GeoGpx.skipLayer(file, vl.name())) {
+				if (GeoGpx.skipLayer(file, vl.name()) || GeoLayerStyle.isStylesTable(vl.name())) {
 					continue;
 				}
 				try (SpatialReference srs = vl.spatialReference(); CoordinateTransform ct = srs == null ? null : srs.transformTo(wgs84)) {

@@ -186,7 +186,12 @@ public class CanvasView extends ViewPart {
 							monitor.beginTask("Opening...", fileList.length);
 							for (int i = 0; i < fileList.length; i++) {
 								File file = new File(fileList[i]);
-								/* A reader of the application (e.g. GDAL for georeferenced rasters), else ImageJ */
+								/* A handler or reader of the application (e.g. GDAL for georeferenced rasters), else ImageJ */
+								java.util.function.Predicate<File> handler = fileDropHandler;
+								if (handler != null && handler.test(file)) {
+									monitor.worked(1);
+									continue;
+								}
 								if (!openWithSharedReader(file)) {
 									dragAndDrop.openFile(file);
 								}
@@ -254,6 +259,13 @@ public class CanvasView extends ViewPart {
 	 * accepts it. The readers are called by name (isAvailable, accepts, open) in the
 	 * UI thread. False if no reader accepts the file (ImageJ opens it).
 	 */
+	/**
+	 * A handler of the files dropped on the view (called in a job, before the
+	 * readers and ImageJ): true if it opens the file (e.g. vector files of the
+	 * Geo perspective as ROIs).
+	 */
+	public static volatile java.util.function.Predicate<File> fileDropHandler;
+
 	private static boolean openWithSharedReader(File file) {
 		Object value = System.getProperties().get("ijthumbs.readers");
 		if (!(value instanceof java.util.List<?> readers)) {

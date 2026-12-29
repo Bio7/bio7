@@ -87,7 +87,9 @@ public class GdalView extends ViewPart {
 					"Build Overviews of a Raster File (Large Rasters)", "icons/geo/buildoverviews.svg", "tool:overviews", //
 					"Raster to Vector (Polygons)", "icons/geo/polygonize.svg", "tool:polygonize", //
 					"Remove Small Areas (Sieve)", "icons/geo/sieve.svg", "tool:sieve", //
-					"Fill Gaps (No Data)", "icons/geo/fillgaps.svg", "tool:fill" },
+					"Fill Gaps (No Data)", "icons/geo/fillgaps.svg", "tool:fill", //
+					"Stack Bands (Landsat, Sentinel-2, Band Files)", "icons/geo/stackbands.svg", "tool:stackbands", //
+					"Band Math (NDVI, NDWI, Formula)", "icons/geo/bandmath.svg", "tool:bandmath" },
 			{ "Vector Layer", "New or Continued Vector Layer (Digitize)", "icons/geo/vectorlayer.svg", "tool:vectorlayer", //
 					"Vector as ROIs of the Image", "icons/geo/openvectorrois.svg", "com.eco.bio7.gdal.vectorRois", //
 					"Add Selection to the Layer", "icons/geo/addfeature.svg", "tool:addfeature", //
@@ -149,6 +151,8 @@ public class GdalView extends ViewPart {
 			"tool:rasterize", "ROIs or a vector file burned into a raster on the grid of the image (mask, number, group or attribute)", //
 			"tool:distance", "The distance of each pixel to the nearest feature (ROIs, a mask, thresholded pixels or values) in map units (gdal_proximity)", //
 			"tool:sieve", "Removes the areas of a classified raster smaller than a size: they get the class of their largest neighbour (gdal_sieve)", //
+			"tool:stackbands", "Separate band files (e.g. the SR_B*.TIF of a Landsat scene or the B*.jp2 of Sentinel-2) as one georeferenced stack on a common grid: the bands sorted and named (B4 Red, ...), Landsat Collection 2 with the scale factors of the MTL file (reflectance, temperature in Kelvin), a band of another pixel size resampled", //
+			"tool:bandmath", "A formula of the bands of the current image as a new 32-bit image: presets NDVI, EVI, SAVI, NDWI, MNDWI, NBR, NDBI, NDSI with the band names (red, nir, swir1, ...) or band numbers (b1, b2, ...); + - * / ^, comparisons, sqrt, abs, log, exp, min, max", //
 			"tool:fill", "Fills the gaps (no data, a value or the ROIs) of a raster by interpolation from the pixels around them (gdal_fillnodata)", //
 			"tool:interpolate", "A raster on the grid of the image interpolated from point ROIs or a vector file: inverse distance, nearest, moving average, linear (gdal_grid)", //
 			"tool:extract", "The selection (or the whole image) of a raster opened as a level (a large raster, the pyramid view) read at the full resolution of the raster as new georeferenced image (a polygon selection is kept)", //
@@ -237,7 +241,12 @@ public class GdalView extends ViewPart {
 			for (int i = 1; i + 2 < g.length; i += 3) {
 				button(group, g[i], g[i + 1], g[i + 2], commands);
 			}
+			if ("Open".equals(g[0])) {
+				recentButton(group);
+			}
 		}
+		/* Files dropped on the view open as rasters, vector layers, GPX files or point clouds */
+		GeoFiles.dropTarget(content);
 		updateStatus();
 		/* The current image (cheap: the state is compared) */
 		tick = () -> {
@@ -249,6 +258,37 @@ public class GdalView extends ViewPart {
 			content.getDisplay().timerExec(1000, tick);
 		};
 		content.getDisplay().timerExec(1000, tick);
+	}
+
+	/* The recent files: a menu below the button */
+	private void recentButton(Composite group) {
+		Button b = new Button(group, SWT.PUSH);
+		b.setText("Recent Files \u25BE");
+		b.setToolTipText("Opens a recently opened raster, vector file, GPX file or point cloud.\nFiles can also be dropped on this view, on the image or on the Layers view.");
+		b.setLayoutData(new GridData(SWT.FILL, SWT.CENTER, true, false, 3, 1));
+		b.addListener(SWT.Selection, e -> {
+			org.eclipse.swt.widgets.Menu menu = new org.eclipse.swt.widgets.Menu(b);
+			java.util.List<GeoFiles.Recent> recent = GeoFiles.recent();
+			if (recent.isEmpty()) {
+				org.eclipse.swt.widgets.MenuItem none = new org.eclipse.swt.widgets.MenuItem(menu, SWT.PUSH);
+				none.setText("No recent files");
+				none.setEnabled(false);
+			}
+			for (GeoFiles.Recent r : recent) {
+				org.eclipse.swt.widgets.MenuItem it = new org.eclipse.swt.widgets.MenuItem(menu, SWT.PUSH);
+				it.setText(GeoFiles.menuText(r).replace("&", "&&"));
+				it.addListener(SWT.Selection, x -> GeoFiles.open(b.getShell(), r.file(), r.kind()));
+			}
+			if (!recent.isEmpty()) {
+				new org.eclipse.swt.widgets.MenuItem(menu, SWT.SEPARATOR);
+				org.eclipse.swt.widgets.MenuItem clear = new org.eclipse.swt.widgets.MenuItem(menu, SWT.PUSH);
+				clear.setText("Clear List");
+				clear.addListener(SWT.Selection, x -> GeoFiles.clear());
+			}
+			org.eclipse.swt.graphics.Rectangle r = b.getBounds();
+			menu.setLocation(b.getParent().toDisplay(r.x, r.y + r.height));
+			menu.setVisible(true);
+		});
 	}
 
 	private void button(Composite group, String name, String icon, String action, ICommandService commands) {
@@ -389,6 +429,12 @@ public class GdalView extends ViewPart {
 				case "distance" -> GeoRasterTools.distance(shell);
 				case "sieve" -> GeoRasterTools.sieve(shell);
 				case "fill" -> GeoRasterTools.fillGaps(shell);
+				case "stackbands" -> {
+					if (GdalActivation.ensureLoaded(shell)) {
+						GeoBands.stack(shell);
+					}
+				}
+				case "bandmath" -> GeoBands.math(shell);
 				case "interpolate" -> GeoRasterTools.interpolate(shell);
 				case "kriging" -> GeoRasterTools.kriging(shell);
 				case "extract" -> GeoLargeRaster.extract(shell);

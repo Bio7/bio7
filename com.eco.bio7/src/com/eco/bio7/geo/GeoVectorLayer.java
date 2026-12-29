@@ -60,7 +60,7 @@ final class GeoVectorLayer {
 			"Freehand line (lines)", "Point (points)", "Multi-point (points, one feature with several points)" };
 	private static final String[] DRAW_TOOLS = { "polygon", "rectangle", "oval", "freehand", "polyline", "line", "freeline", "point", "multipoint" };
 	private static final int[] DRAW_GEOMETRY = { 0, 0, 0, 0, 1, 1, 1, 2, 2 };
-	private static final String[] FIELD_TYPES = { "text", "integer", "real" };
+	private static final String[] FIELD_TYPES = { "text", "integer", "real", "date", "datetime", "boolean" };
 
 	/* The layer being edited */
 	private static final class Active {
@@ -120,18 +120,229 @@ final class GeoVectorLayer {
 		r.setProperty(TYPES, s.toString());
 	}
 
-	/** The type of a field for GDAL (text, integer, real). */
+	/** The type of a field for GDAL (text, integer, real, date, datetime, boolean). */
 	static FieldType fieldType(String type) {
 		return switch (type == null ? "" : type) {
 		case "integer" -> FieldType.INTEGER64;
 		case "real" -> FieldType.REAL;
+		case "date" -> FieldType.DATE;
+		case "datetime" -> FieldType.DATETIME;
+		case "boolean" -> FieldType.BOOLEAN;
 		default -> FieldType.STRING;
 		};
+	}
+
+	/** The type name of a GDAL field type (time and unknown types: text). */
+	static String typeName(FieldType type) {
+		return switch (type) {
+		case INTEGER, INTEGER64 -> "integer";
+		case REAL -> "real";
+		case DATE -> "date";
+		case DATETIME -> "datetime";
+		case BOOLEAN -> "boolean";
+		default -> "text";
+		};
+	}
+
+	/*
+	 * Dates: 2026-12-28 (also 2026/12/28), 28.12.2026, and the short date of the
+	 * system (e.g. 28.12.26 or 12/28/2026); times: 14:30, 14:30:00, 14:30:00.5
+	 */
+	private static final List<java.time.format.DateTimeFormatter> DATES = dateFormats();
+	private static final java.time.format.DateTimeFormatter TIME = new java.time.format.DateTimeFormatterBuilder().appendPattern("H:mm").optionalStart()
+			.appendPattern(":ss").optionalStart().appendFraction(java.time.temporal.ChronoField.NANO_OF_SECOND, 1, 9, true).optionalEnd().optionalEnd()
+			.toFormatter().withResolverStyle(java.time.format.ResolverStyle.STRICT);
+
+	private static List<java.time.format.DateTimeFormatter> dateFormats() {
+		Set<String> patterns = new LinkedHashSet<>(List.of("uuuu-M-d", "d.M.uuuu"));
+		try {
+			String local = java.time.format.DateTimeFormatterBuilder.getLocalizedDateTimePattern(java.time.format.FormatStyle.SHORT, null,
+					java.time.chrono.IsoChronology.INSTANCE, Locale.getDefault(java.util.Locale.Category.FORMAT));
+			/* One or two digits for day and month; the year with four or two digits */
+			String flexible = local.replaceAll("d+", "d").replaceAll("M+", "M");
+			patterns.add(flexible.replaceAll("y+", "uuuu"));
+			patterns.add(flexible.replaceAll("y+", "uu"));
+		} catch (RuntimeException e) {
+			/* Only the fixed formats */
+		}
+		patterns.add("d.M.uu");
+		List<java.time.format.DateTimeFormatter> out = new ArrayList<>();
+		for (String pattern : patterns) {
+			try {
+				out.add(java.time.format.DateTimeFormatter.ofPattern(pattern).withResolverStyle(java.time.format.ResolverStyle.STRICT));
+			} catch (IllegalArgumentException e) {
+				/* A pattern of the system which can't be used */
+			}
+		}
+		return out;
+	}
+
+	private static java.time.LocalDate parseDate(String t) {
+		String d = t.matches("\\d{4}/\\d{1,2}/\\d{1,2}") ? t.replace('/', '-') : t;
+		for (java.time.format.DateTimeFormatter f : DATES) {
+			try {
+				return java.time.LocalDate.parse(d, f);
+			} catch (java.time.format.DateTimeParseException e) {
+				/* The next format */
+			}
+		}
+		throw new IllegalArgumentException(t);
+	}
+
+	/** The text of a value in the standard form of its type (2026-12-28, 2026-12-28 14:30:00, true); an error if it doesn't fit. */
+	static String normalized(FieldType type, String v) {
+		Object o = value(type, v);
+		return o == null ? "" : type == FieldType.INTEGER || type == FieldType.INTEGER64 || type == FieldType.REAL ? v.trim() : String.valueOf(o);
+	}
+
+	/** The format of a type for a tooltip, e.g. "date (2026-12-28)". */
+	static String formatHint(String type) {
+		return switch (type == null ? "" : type) {
+		case "integer" -> "integer (whole number)";
+		case "real" -> "real (number, e.g. 2.5)";
+		case "date" -> "date (2026-12-28; also 28.12.2026)";
+		case "datetime" -> "date and time (2026-12-28 14:30:00)";
+		case "boolean" -> "boolean (true or false; also yes/no, 1/0)";
+		default -> "text";
+		};
+	}
+
+	/*
+	 * The value of a field for GDAL (Long, Double, Boolean or text; dates as
+	 * 2026-12-28 14:30:00), null if empty; an error if it doesn't fit the type
+	 */
+	static Object value(FieldType type, String v) {
+		if (v == null || v.isBlank()) {
+			return null;
+		}
+		String t = v.trim();
+		try {
+			switch (type) {
+			case INTEGER, INTEGER64:
+				if (GdalExport.fieldType(List.of(t)) == FieldType.INTEGER64) {
+					return Long.valueOf(t);
+				}
+				break;
+			case REAL:
+				if (GdalExport.fieldType(List.of(t)) != FieldType.STRING) {
+					return Double.valueOf(t);
+				}
+				break;
+			case BOOLEAN:
+				switch (t.toLowerCase(Locale.ROOT)) {
+				case "true", "yes", "y", "1", "t":
+					return Boolean.TRUE;
+				case "false", "no", "n", "0", "f":
+					return Boolean.FALSE;
+				default:
+					break;
+				}
+				break;
+			case DATE:
+				return parseDate(t).toString();
+			case DATETIME: {
+				/* The date, then the time after a space or T (without: midnight) */
+				String[] parts = t.split("[ T]+", 2);
+				java.time.LocalDate d = parseDate(parts[0]);
+				java.time.LocalTime time = parts.length > 1 ? java.time.LocalTime.parse(parts[1], TIME) : java.time.LocalTime.MIDNIGHT;
+				return d + " " + time.format(java.time.format.DateTimeFormatter.ofPattern(time.getNano() != 0 ? "HH:mm:ss.SSS" : "HH:mm:ss"));
+			}
+			default:
+				return v;
+			}
+		} catch (RuntimeException e) {
+			/* Not a date */
+		}
+		throw new IllegalArgumentException("The value \"" + v + "\" is not " + switch (type) {
+		case INTEGER, INTEGER64 -> "an integer";
+		case REAL -> "a number";
+		case BOOLEAN -> "true or false (also yes/no, 1/0)";
+		case DATE -> "a date (e.g. 2026-12-28)";
+		default -> "a date and time (e.g. 2026-12-28 14:30:00)";
+		});
 	}
 
 	/** True for the fields written from the ROI itself (name, group, colours, ...). */
 	static boolean isFixed(String field) {
 		return GdalExport.isFixed(field);
+	}
+
+	/*
+	 * A dialog for a new field (name and type): the fields text with the new
+	 * field appended, null if cancelled
+	 */
+	static String addField(Shell shell, String current) {
+		String base = current == null ? "" : current.trim().replaceAll("[,;\\s]+$", "");
+		String[] result = new String[1];
+		org.eclipse.jface.dialogs.Dialog dialog = new org.eclipse.jface.dialogs.Dialog(shell) {
+			private org.eclipse.swt.widgets.Text name;
+			private org.eclipse.swt.widgets.Combo type;
+			private org.eclipse.swt.widgets.Label error;
+
+			@Override
+			protected void configureShell(Shell s) {
+				super.configureShell(s);
+				s.setText("Add Field");
+			}
+
+			@Override
+			protected org.eclipse.swt.widgets.Control createDialogArea(org.eclipse.swt.widgets.Composite parent) {
+				org.eclipse.swt.widgets.Composite c = (org.eclipse.swt.widgets.Composite) super.createDialogArea(parent);
+				c.setLayout(new org.eclipse.swt.layout.GridLayout(2, false));
+				new org.eclipse.swt.widgets.Label(c, SWT.NONE).setText("Name:");
+				name = new org.eclipse.swt.widgets.Text(c, SWT.BORDER);
+				org.eclipse.swt.layout.GridData nd = new org.eclipse.swt.layout.GridData(SWT.FILL, SWT.CENTER, true, false);
+				nd.widthHint = 220;
+				name.setLayoutData(nd);
+				name.setMessage("e.g. landuse");
+				name.setToolTipText("Letters, digits and _ (not first a digit)");
+				new org.eclipse.swt.widgets.Label(c, SWT.NONE).setText("Type:");
+				type = new org.eclipse.swt.widgets.Combo(c, SWT.READ_ONLY);
+				type.setItems(FIELD_TYPES);
+				type.select(0);
+				type.setToolTipText("text: any text, integer: whole numbers, real: numbers with decimals, date: 2026-12-28, "
+						+ "datetime: 2026-12-28 14:30:00, boolean: true or false");
+				error = new org.eclipse.swt.widgets.Label(c, SWT.WRAP);
+				org.eclipse.swt.layout.GridData ed = new org.eclipse.swt.layout.GridData(SWT.FILL, SWT.TOP, true, false, 2, 1);
+				ed.widthHint = 280;
+				/* Room for a message of two lines (the dialog doesn't grow) */
+				ed.heightHint = convertHeightInCharsToPixels(2);
+				error.setLayoutData(ed);
+				name.addListener(SWT.Modify, e -> validate());
+				type.addListener(SWT.Selection, e -> validate());
+				return c;
+			}
+
+			@Override
+			protected void createButtonsForButtonBar(org.eclipse.swt.widgets.Composite parent) {
+				super.createButtonsForButtonBar(parent);
+				validate();
+			}
+
+			/* The fields with the new one: checked like the typed fields */
+			private void validate() {
+				org.eclipse.swt.widgets.Button ok = getButton(OK);
+				if (ok == null) {
+					return;
+				}
+				String n = name.getText().trim();
+				String text = n.isEmpty() ? null : (base.isEmpty() ? "" : base + ", ") + n + ":" + type.getText();
+				String message = "";
+				if (text != null) {
+					try {
+						parseFields(text);
+					} catch (IllegalArgumentException ex) {
+						message = ex.getMessage();
+						text = null;
+					}
+				}
+				error.setText(message);
+				error.getParent().layout(true);
+				ok.setEnabled(text != null);
+				result[0] = text;
+			}
+		};
+		return dialog.open() == Window.OK ? result[0] : null;
 	}
 
 	/*
@@ -160,7 +371,10 @@ final class GeoVectorLayer {
 			case "text", "string", "str", "" -> "text";
 			case "integer", "int", "long" -> "integer";
 			case "real", "double", "float", "number", "numeric" -> "real";
-			default -> throw new IllegalArgumentException("The type \"" + type + "\" of the field " + name + " is not known: text, integer or real");
+			case "date" -> "date";
+			case "datetime", "date_time", "timestamp" -> "datetime";
+			case "boolean", "bool", "logical" -> "boolean";
+			default -> throw new IllegalArgumentException("The type \"" + type + "\" of the field " + name + " is not known: text, integer, real, date, datetime or boolean");
 			};
 			for (String k : m.keySet()) {
 				if (k.equalsIgnoreCase(name)) {
@@ -214,8 +428,10 @@ final class GeoVectorLayer {
 		int geometry = d.choice("Drawing tool (geometry):", DRAW, 0,
 				"The tool and the kind of the features of a new layer (areas, lines or points). Areas, lines and points are saved as polygons, lines and points "
 						+ "(rectangles and ovals as polygons). For a layer to continue: a tool of its geometry");
-		int fields = d.text("Fields (name:type, ...):", "", "E.g. \"landuse:text, height:real, count:integer\" (types: text, integer, real). "
+		int fields = d.text("Fields (name:type, ...):", "", "E.g. \"landuse:text, height:real, count:integer, visited:date\" (types: text, integer, real, "
+				+ "date, datetime, boolean; or add them with +). "
 				+ "For a layer to continue: additional fields (its fields are kept)");
+		d.button(fields, "+", "Adds a field: its name and type", current -> addField(d.getShell(), current));
 		int auto = d.check("Add each drawn feature automatically", true,
 				"A completed polygon or segmented line (double click), a rectangle, an oval, a freehand shape, a line or a point is added on the mouse release; "
 						+ "else (and for multi-point) each selection is added with \"Add Selection to the Layer\"");
@@ -890,13 +1106,10 @@ final class GeoVectorLayer {
 			Map<String, String> values = GdalExport.attributes(r);
 			for (Map.Entry<String, String> t : a.types.entrySet()) {
 				String v = values.get(t.getKey());
-				if (v == null || v.isBlank() || t.getValue().equals("text")) {
-					continue;
-				}
-				FieldType found = GdalExport.fieldType(List.of(v));
-				if (found == FieldType.STRING || t.getValue().equals("integer") && found != FieldType.INTEGER64) {
-					GeoAnalysis.info(shell, TITLE_SAVE, "The value \"" + v + "\" of the field " + t.getKey() + " (" + r.getName() + ") is not " + (t.getValue().equals("integer") ? "an integer" : "a number")
-							+ ": correct it in the Table view.");
+				try {
+					value(fieldType(t.getValue()), v);
+				} catch (IllegalArgumentException e) {
+					GeoAnalysis.info(shell, TITLE_SAVE, e.getMessage() + " (field " + t.getKey() + ", " + r.getName() + "): correct it in the Table view.");
 					return;
 				}
 			}

@@ -53,6 +53,8 @@ final class GdalExportDialog extends Dialog {
 	private static final java.util.List<GdalExport.Format> FORMATS = GdalExport.Format.available();
 	boolean groupLayers, withOverlays, withImage;
 	Roi[] rois;
+	/* Opened for the selected ROIs (e.g., a layer of the Layers view): only them */
+	static boolean preferSelected;
 
 	GdalExportDialog(Shell shell, ImagePlus imp) {
 		super(shell);
@@ -140,7 +142,7 @@ final class GdalExportDialog extends Dialog {
 		overlays = check(c, "The image overlays of the ROIs as raster layers", PREFS.getBoolean("overlays", true));
 		overlays.setEnabled(images > 0);
 		image = check(c, "The image as raster layer", PREFS.getBoolean("image", false));
-		onlySelected = check(c, "Only the selected ROIs" + (selected != null ? " (" + selected.length + ")" : ""), false);
+		onlySelected = check(c, "Only the selected ROIs" + (selected != null ? " (" + selected.length + ")" : ""), preferSelected && selected != null);
 		onlySelected.setEnabled(selected != null);
 		return c;
 	}

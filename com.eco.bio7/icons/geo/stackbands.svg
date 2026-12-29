@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Bio7 icon: stack bands (band files as layers of one raster) -->
+<svg xmlns="http://www.w3.org/2000/svg" version="1.1" width="16" height="16" viewBox="0 0 16 16">
+<path d="M8 1.5 L14.5 4.5 L8 7.5 L1.5 4.5 Z" fill="#638d43" fill-opacity="0.35" stroke="#638d43" stroke-width="1.1" stroke-linejoin="round"/>
+<path d="M1.5 8 L8 11 L14.5 8" fill="none" stroke="#638d43" stroke-width="1.2" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M1.5 11.5 L8 14.5 L14.5 11.5" fill="none" stroke="#638d43" stroke-width="1.2" stroke-linejoin="round" stroke-linecap="round"/>
+</svg>

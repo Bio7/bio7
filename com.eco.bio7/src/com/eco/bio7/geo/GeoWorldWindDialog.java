@@ -58,6 +58,8 @@ public class GeoWorldWindDialog extends Dialog {
 	/** The choice */
 	boolean withImage, withOverlays;
 	final Map<String, Roi[]> chosenGroups = new LinkedHashMap<String, Roi[]>();
+	/* Opened for a layer (e.g., of the Layers view): only this group checked */
+	static String onlyGroup;
 	Roi[] overlayRois = new Roi[0];
 
 	public GeoWorldWindDialog(Shell shell, ImagePlus imp, Roi[] rois) {
@@ -105,7 +107,7 @@ public class GeoWorldWindDialog extends Dialog {
 			TableItem it = new TableItem(table, SWT.NONE);
 			it.setText(e.getKey() + " (" + e.getValue().size() + (e.getValue().size() == 1 ? " ROI)" : " ROIs)"));
 			it.setData(e.getKey());
-			it.setChecked(true);
+			it.setChecked(onlyGroup == null || onlyGroup.equals(e.getKey()));
 		}
 		table.setEnabled(!groups.isEmpty());
 		Button all = new Button(c, SWT.PUSH);

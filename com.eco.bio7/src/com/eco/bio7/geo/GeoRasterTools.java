@@ -203,7 +203,7 @@ final class GeoRasterTools {
 					ds.band(1).sieve(mk != null ? mk.band(1) : null, ds.band(1), threshold, connect8);
 				}
 				ImagePlus res = GdalImageJ.open(in);
-				if (res.getBitDepth() == ip.getBitDepth() && res.getBitDepth() != 32) {
+				if (res.getBitDepth() == ip.getBitDepth() && res.getBitDepth() < 32) {
 					res.getProcessor().setColorModel(ip.getColorModel());
 				}
 				res.getProcessor().setMinAndMax(ip.getMin(), ip.getMax());
@@ -236,7 +236,7 @@ final class GeoRasterTools {
 		Object nd = imp.getProperty(GdalImageJ.NODATA);
 		GeoOptionsDialog d = new GeoOptionsDialog(shell, "Fill Gaps", "Fills the gaps of " + imp.getTitle()
 				+ " (the current channel) by interpolation from the pixels around them (gdal_fillnodata). The result is a 32 bit image.", "Fill");
-		int gaps = d.choice("Gaps:", GAPS, ip.getBitDepth() == 32 ? 0 : 1, null);
+		int gaps = d.choice("Gaps:", GAPS, ip.getBitDepth() >= 32 ? 0 : 1, null);
 		int value = d.text("Value of the gaps:", nd != null && !"nan".equalsIgnoreCase(String.valueOf(nd)) ? String.valueOf(nd) : "0", null);
 		int dist = d.text("Search distance (pixels):", "100", "Gaps farther from data are not filled");
 		int smooth = d.text("Smoothing passes:", "0", "3 x 3 smoothing of the filled pixels (0: none)");
@@ -250,13 +250,17 @@ final class GeoRasterTools {
 			return;
 		}
 		int k = d.index(gaps);
-		FloatProcessor fp = (FloatProcessor) ip.convertToFloat().duplicate();
-		float[] px = (float[]) fp.getPixels();
+		/* 64 bit: the values as doubles (else floats) */
+		boolean wide = ip instanceof ij.process.DoubleProcessor;
+		double[] px = new double[ip.getPixelCount()];
+		for (int i = 0; i < px.length; i++) {
+			px[i] = wide ? ((double[]) ip.getPixels())[i] : ip.getf(i);
+		}
 		if (k == 1) {
-			float v = (float) d.number(value, 0);
+			double v = wide ? d.number(value, 0) : (float) d.number(value, 0);
 			for (int i = 0; i < px.length; i++) {
 				if (px[i] == v) {
-					px[i] = Float.NaN;
+					px[i] = Double.NaN;
 				}
 			}
 		} else if (k == 2) {
@@ -264,19 +268,22 @@ final class GeoRasterTools {
 				GeoAnalysis.info(shell, "Fill Gaps", "Please add ROIs of the gaps to the ROI Manager or draw a selection.");
 				return;
 			}
-			ByteProcessor m = new ByteProcessor(fp.getWidth(), fp.getHeight());
+			ByteProcessor m = new ByteProcessor(ip.getWidth(), ip.getHeight());
 			burn(m, rois);
 			byte[] mb = (byte[]) m.getPixels();
 			for (int i = 0; i < px.length; i++) {
 				if (mb[i] != 0) {
-					px[i] = Float.NaN;
+					px[i] = Double.NaN;
 				}
 			}
 		}
-		long n = 0;
-		for (float v : px) {
-			if (Float.isNaN(v)) {
+		long n = 0, valid = 0;
+		double mean = 0;
+		for (double v : px) {
+			if (Double.isNaN(v)) {
 				n++;
+			} else {
+				mean += (v - mean) / ++valid;
 			}
 		}
 		if (n == 0) {
@@ -287,7 +294,17 @@ final class GeoRasterTools {
 		double maxDistance = Math.max(1, d.number(dist, 100));
 		int passes = (int) Math.max(0, d.number(smooth, 0));
 		String[] opts = d.index(method) == 1 ? new String[] { "INTERPOLATION=NEAREST" } : new String[0];
-		ImagePlus src = GeoAnalysis.single(imp, fp);
+		/*
+		 * gdal_fillnodata interpolates in 32 bit: 64-bit values are filled as their
+		 * differences to the mean (7 digits of the range instead of the values) and
+		 * the mean is added again in 64 bit
+		 */
+		double shift = wide && valid > 0 ? mean : 0;
+		float[] fpx = new float[px.length];
+		for (int i = 0; i < px.length; i++) {
+			fpx[i] = (float) (px[i] - shift);
+		}
+		ImagePlus src = GeoAnalysis.single(imp, new FloatProcessor(ip.getWidth(), ip.getHeight(), fpx));
 		String name = GeoAnalysis.base(imp) + "_filled";
 		GdalHandler.run("Fill gaps of " + imp.getTitle(), shell, () -> {
 			Path dir = Files.createTempDirectory("geofill");
@@ -298,12 +315,20 @@ final class GeoRasterTools {
 					ds.band(1).fillNoData(null, maxDistance, passes, opts);
 				}
 				ImagePlus res = GdalImageJ.open(in);
-				float[] r = (float[]) res.getProcessor().getPixels();
+				ImageProcessor rp = res.getProcessor();
 				long left = 0;
-				for (float v : r) {
-					if (Float.isNaN(v)) {
+				double[] out = new double[rp.getPixelCount()];
+				for (int i = 0; i < out.length; i++) {
+					/* The known values exactly as before, the filled ones with the mean added */
+					out[i] = Double.isNaN(px[i]) ? rp.getf(i) + shift : px[i];
+					if (Double.isNaN(out[i])) {
 						left++;
 					}
+				}
+				if (wide) {
+					ImageProcessor dp = new ij.process.DoubleProcessor(rp.getWidth(), rp.getHeight(), out);
+					dp.resetMinAndMax();
+					res.setProcessor(dp);
 				}
 				GeoAnalysis.show(res);
 				System.out.println("Fill gaps of " + imp.getTitle() + ": " + (gapPixels - left) + " of " + gapPixels + " pixels filled"
@@ -774,7 +799,7 @@ final class GeoRasterTools {
 		if (i < 0 || j < 0 || i >= ip.getWidth() || j >= ip.getHeight()) {
 			return Double.NaN;
 		}
-		return ip.getNChannels() > 1 ? ip.getPixel(i, j) & 0xffffff : ip.getPixelValue(i, j);
+		return ip.getNChannels() > 1 ? ip.getPixel(i, j) & 0xffffff : GeoFullRes.value(ip, i, j);
 	}
 
 	private static FloatPolygon centre(Roi roi) {

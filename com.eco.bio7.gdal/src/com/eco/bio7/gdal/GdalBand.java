@@ -93,6 +93,25 @@ public final class GdalBand {
 		}
 	}
 
+	/** The description of the band (its name, e.g. "B4 Red"), empty if it has none. */
+	public String description() {
+		try {
+			String d = GdalNative.string((MemorySegment) Gdal.native_().GDALGetDescription.invokeExact(h()));
+			return d == null ? "" : d;
+		} catch (Throwable t) {
+			throw Gdal.wrap(t);
+		}
+	}
+
+	/** Sets the description of the band (its name; written e.g. to GeoTIFF). */
+	public void setDescription(String description) {
+		try (Arena a = Arena.ofConfined()) {
+			Gdal.native_().GDALSetDescription.invokeExact(h(), GdalNative.cstring(a, description == null ? "" : description));
+		} catch (Throwable t) {
+			throw Gdal.wrap(t);
+		}
+	}
+
 	/** The color interpretation (e.g., "Gray", "Red", "Palette", "Alpha"). */
 	public String colorInterpretation() {
 		try {
@@ -212,6 +231,11 @@ public final class GdalBand {
 	 */
 	public float[] readFloats(int x, int y, int w, int h, int bufferWidth, int bufferHeight) {
 		return (float[]) read(x, y, w, h, bufferWidth, bufferHeight, GdalDataType.FLOAT32, ValueLayout.JAVA_FLOAT, new float[count(bufferWidth, bufferHeight)]);
+	}
+
+	/** As {@link #readFloats(int, int, int, int, int, int)}, 64 bit values. */
+	public double[] readDoubles(int x, int y, int w, int h, int bufferWidth, int bufferHeight) {
+		return (double[]) read(x, y, w, h, bufferWidth, bufferHeight, GdalDataType.FLOAT64, JAVA_DOUBLE, new double[count(bufferWidth, bufferHeight)]);
 	}
 
 	/** As {@link #readFloats(int, int, int, int, int, int)}, 8 bit values. */

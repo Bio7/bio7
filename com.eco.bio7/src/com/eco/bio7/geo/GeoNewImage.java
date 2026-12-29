@@ -38,8 +38,8 @@ final class GeoNewImage {
 	private static final String TITLE = "New Georeferenced Image";
 	/** The property with the attribution of the background map (e.g., for a map layout). */
 	static final String ATTRIBUTION = "Map attribution";
-	private static final String[] TYPES = { "8-bit", "16-bit", "32-bit (float)", "RGB" };
-	private static final int[] BIT_DEPTHS = { 8, 16, 32, 24 };
+	private static final String[] TYPES = { "8-bit", "16-bit", "32-bit (float)", "64-bit (double)", "RGB" };
+	private static final int[] BIT_DEPTHS = { 8, 16, 32, 64, 24 };
 	private static final String[] MAPS = { "None (empty image)", "OpenTopoMap (topographic)", "OpenStreetMap", "Satellite (Sentinel-2 cloudless 2016, EOX)" };
 	/* The names of the web maps of MapBackgrounds */
 	private static final String[] MAP_SOURCES = { null, "topo", "osm", "satellite" };
@@ -147,7 +147,7 @@ final class GeoNewImage {
 		/* Not remembered: an old pixel size would override the map detail */
 		d.fix(pixel);
 		int type = d.choice("Type (without a map):", TYPES, 0, null);
-		int fill = d.text("Value of the pixels:", "0", "32-bit: NaN for no data (transparent for background maps)");
+		int fill = d.text("Value of the pixels:", "0", "32 and 64-bit: NaN for no data (transparent for background maps)");
 		int save = d.check("Save the background map as GeoTIFF", false,
 				"Writes the background map (without the overlay) as compressed GeoTIFF; the attribution and the source are stored as TIFF tags "
 						+ "(TIFFTAG_COPYRIGHT, TIFFTAG_IMAGEDESCRIPTION), so the file can be used offline and in R or Python");
@@ -425,11 +425,11 @@ final class GeoNewImage {
 				ip.setValue((gray << 16) | (gray << 8) | gray);
 				ip.fill();
 			} else if (v != 0 || Double.isNaN(v)) {
-				ip.setValue(depth == 32 ? v : Math.max(0, Math.min(depth == 8 ? 255 : 65535, v)));
+				ip.setValue(depth >= 32 ? v : Math.max(0, Math.min(depth == 8 ? 255 : 65535, v)));
 				ip.fill();
 			}
 			ip.resetMinAndMax();
-			GdalImageJ.georeference(imp, g, wkt, depth == 32 && Double.isNaN(v) ? Double.valueOf(Double.NaN) : null);
+			GdalImageJ.georeference(imp, g, wkt, depth >= 32 && Double.isNaN(v) ? Double.valueOf(Double.NaN) : null);
 			imp.show();
 			GeoView.showFor(imp);
 			if (created != null) {

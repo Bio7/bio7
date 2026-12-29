@@ -176,6 +176,13 @@ final class GeoAttributes {
 		show(rois, imp.getTitle(), true);
 	}
 
+	/** Shows the attributes of some ROIs (e.g., of a layer of the Layers view) in the sheet of the image. UI thread. */
+	static void showRois(List<Roi> rois, ImagePlus imp) {
+		if (!rois.isEmpty()) {
+			show(rois, imp != null ? imp.getTitle() : "ROI Manager", false);
+		}
+	}
+
 	/* The sheet of the image (created or refilled) */
 	private static void show(List<Roi> rois, String image, boolean all) {
 		IWorkbenchPage page = PlatformUI.getWorkbench().getActiveWorkbenchWindow().getActivePage();
@@ -241,8 +248,15 @@ final class GeoAttributes {
 			for (int i = 0; i < rois.size(); i++) {
 				new GridItem(grid, SWT.NONE);
 			}
+			/* The declared types of the fields (vector layers): in the tooltips of the headers, the values checked */
+			Map<String, String> declared = new LinkedHashMap<>();
+			for (Roi r : rois) {
+				GeoVectorLayer.types(r).forEach(declared::putIfAbsent);
+			}
 			for (int c = 0; c < columns.size(); c++) {
 				grid.getColumn(c).setText(columns.get(c));
+				String type = declared.get(columns.get(c));
+				grid.getColumn(c).setHeaderTooltip(type != null ? columns.get(c) + ": " + GeoVectorLayer.formatHint(type) : null);
 			}
 			for (int i = 0; i < rois.size(); i++) {
 				Roi r = rois.get(i);
@@ -252,9 +266,11 @@ final class GeoAttributes {
 				item.setText(1, r.getName() != null ? r.getName() : "");
 				item.setText(2, r.getGroup() > 0 ? String.valueOf(r.getGroup()) : "");
 				item.setText(3, r.getTypeAsString());
+				Map<String, String> types = GeoVectorLayer.types(r);
 				for (int c = 4; c < columns.size(); c++) {
 					String v = a.get(columns.get(c));
 					item.setText(c, v != null ? v : "");
+					check(item, c, types.get(columns.get(c)), v);
 				}
 			}
 			/* The row header (the row numbers) is not sized again after the rows are replaced: else its numbers are drawn over the first column */
@@ -285,6 +301,70 @@ final class GeoAttributes {
 			write(grid, cells, cells == null);
 		});
 		grid.addListener(SWT.Selection, e -> select(grid));
+		/* Today and now in the selected cells (e.g., the date of a field record) */
+		org.eclipse.swt.widgets.Menu menu = grid.getMenu();
+		if (menu != null) {
+			new org.eclipse.swt.widgets.MenuItem(menu, SWT.SEPARATOR);
+			org.eclipse.swt.widgets.MenuItem today = new org.eclipse.swt.widgets.MenuItem(menu, SWT.PUSH);
+			today.setText("Insert Today");
+			today.addListener(SWT.Selection, e -> insert(grid, "Insert Today", java.time.LocalDate.now().toString()));
+			org.eclipse.swt.widgets.MenuItem now = new org.eclipse.swt.widgets.MenuItem(menu, SWT.PUSH);
+			now.setText("Insert Now");
+			now.addListener(SWT.Selection, e -> insert(grid, "Insert Now",
+					java.time.LocalDateTime.now().format(java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss"))));
+		}
+	}
+
+	/* A value in the selected cells of the attributes (not in the columns ROI, name, group and type); undoable */
+	private static void insert(Grid grid, String label, String value) {
+		List<Point> cells = new ArrayList<>();
+		for (Point p : grid.getCellSelection()) {
+			if (p.x >= 4 && p.y >= 0 && p.y < grid.getItemCount()) {
+				cells.add(p);
+			}
+		}
+		GridHistory history = GridHistory.of(grid);
+		if (cells.isEmpty() || history == null) {
+			return;
+		}
+		history.recordCells(label, cells, () -> {
+			for (Point p : cells) {
+				grid.getItem(p.y).setText(p.x, value);
+			}
+		});
+		grid.redraw();
+	}
+
+	/* Invalid values of a declared type: a light red cell with the reason as tooltip */
+	private static org.eclipse.swt.graphics.Color invalidLight, invalidDark;
+
+	/*
+	 * Checks a cell of a declared type: the value in its standard form (the value
+	 * itself if it doesn't fit: the cell is marked)
+	 */
+	private static String check(GridItem item, int column, String type, String v) {
+		String value = v == null ? "" : v.trim();
+		if (type == null || type.equals("text")) {
+			item.setBackground(column, null);
+			item.setToolTipText(column, null);
+			return value;
+		}
+		try {
+			String n = GeoVectorLayer.normalized(GeoVectorLayer.fieldType(type), value);
+			item.setBackground(column, null);
+			item.setToolTipText(column, null);
+			return n;
+		} catch (IllegalArgumentException e) {
+			if (invalidLight == null) {
+				invalidLight = new org.eclipse.swt.graphics.Color(255, 205, 205);
+				invalidDark = new org.eclipse.swt.graphics.Color(120, 45, 45);
+			}
+			org.eclipse.swt.graphics.RGB bg = item.getParent().getBackground().getRGB();
+			boolean dark = bg.red * 0.3 + bg.green * 0.59 + bg.blue * 0.11 < 128;
+			item.setBackground(column, dark ? invalidDark : invalidLight);
+			item.setToolTipText(column, e.getMessage());
+			return value;
+		}
 	}
 
 	/* The linked sheet of an image (by the title), null if none is open */
@@ -606,7 +686,13 @@ final class GeoAttributes {
 				continue;
 			}
 			present.add(h);
-			roi.setProperty(h, v.isEmpty() ? null : v);
+			/* A value of a declared type in its standard form (e.g. 28.12.2026: 2026-12-28), else marked */
+			String type = GeoVectorLayer.types(roi).get(h);
+			String n = check(item, c, type, v);
+			if (!n.equals(v)) {
+				item.setText(c, n);
+			}
+			roi.setProperty(h, n.isEmpty() ? null : n);
 		}
 		if (all) {
 			for (String k : GdalExport.attributes(roi).keySet()) {

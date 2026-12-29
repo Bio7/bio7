@@ -51,6 +51,7 @@ public class GeoPerspective implements IPerspectiveFactory {
 		/* As wide as the left side: a quarter of the window is a third of the rest (2/3 stays in the middle) */
 		IFolderLayout right = layout.createFolder("geoRight", IPageLayout.RIGHT, 0.6667f, editorArea);
 		right.addView(GeoView.ID);
+		right.addView(GeoLayersView.ID);
 		right.addView(GeoreferenceView.ID);
 
 		/*
@@ -67,6 +68,7 @@ public class GeoPerspective implements IPerspectiveFactory {
 
 		layout.addShowViewShortcut(GdalView.ID);
 		layout.addShowViewShortcut(GeoView.ID);
+		layout.addShowViewShortcut(GeoLayersView.ID);
 		layout.addShowViewShortcut(GeoreferenceView.ID);
 		layout.addShowViewShortcut(IMAGEJ);
 		layout.addShowViewShortcut(WORLDWIND);

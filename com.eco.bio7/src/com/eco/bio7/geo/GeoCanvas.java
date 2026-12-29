@@ -84,6 +84,12 @@ final class GeoCanvas {
 			}
 		};
 		PaintListener paint = e -> {
+			try {
+				/* The labels of the layers (Layers view) */
+				GeoLayersView.paintLabels(imp, viewport(c), e.gc);
+			} catch (RuntimeException ex) {
+				/* Optional */
+			}
 			if (active && (grid != Grid.NONE || scaleBar || northArrow)) {
 				try {
 					paint(imp, viewport(c), e.gc);

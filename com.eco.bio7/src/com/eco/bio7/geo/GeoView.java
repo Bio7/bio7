@@ -298,6 +298,8 @@ public class GeoView extends ViewPart {
 			}
 			updateScale();
 			tagNewRois(imp);
+			/* Without the layers hidden in the Layers view */
+			GeoLayersView.enforce(imp);
 			refreshValue();
 			/* The row of the selected ROI in a sheet of the attributes */
 			GeoAttributes.follow(imp != null ? imp.getRoi() : null);
@@ -455,7 +457,10 @@ public class GeoView extends ViewPart {
 		if (ix < 0 || iy < 0 || ix >= imp.getWidth() || iy >= imp.getHeight()) {
 			return "outside of the image";
 		}
-		float v = imp.getType() == ImagePlus.COLOR_RGB ? 0 : imp.getProcessor().getPixelValue(ix, iy);
+		double v = imp.getType() == ImagePlus.COLOR_RGB ? 0
+				: imp.getProcessor() instanceof ij.process.DoubleProcessor dp ? dp.getd(ix, iy) : imp.getProcessor().getPixelValue(ix, iy);
+		/* 64 bit: more digits */
+		String fmt = imp.getBitDepth() == 64 ? "%.15g" : "%.6g";
 		/* Of which slice (stacks) */
 		String slice = imp.getStackSize() > 1 ? " (slice " + imp.getCurrentSlice() + " of " + imp.getStackSize() + ")" : "";
 		/* A pyramid view: the value of the finest pixels it has loaded (the full resolution when zoomed in) */
@@ -472,17 +477,26 @@ public class GeoView extends ViewPart {
 				if (Double.isNaN(pv[0])) {
 					return "no data" + slice + detail;
 				}
-				return (pv[0] == Math.rint(pv[0]) && Math.abs(pv[0]) < 1e9 ? String.valueOf((long) pv[0]) : String.format(java.util.Locale.ROOT, "%.6g", pv[0])) + slice + detail;
+				return (pv[0] == Math.rint(pv[0]) && Math.abs(pv[0]) < 1e15 ? String.valueOf((long) pv[0]) : digits(fmt, pv[0])) + slice + detail;
 			}
 		}
 		if (imp.getType() == ImagePlus.COLOR_RGB) {
 			int[] rgb = imp.getPixel(ix, iy);
 			return "RGB " + rgb[0] + ", " + rgb[1] + ", " + rgb[2];
 		}
-		if (Float.isNaN(v)) {
+		if (Double.isNaN(v)) {
 			return "no data" + slice;
 		}
-		return (v == Math.rint(v) && Math.abs(v) < 1e9 ? String.valueOf((long) v) : String.format(java.util.Locale.ROOT, "%.6g", v)) + slice;
+		return (v == Math.rint(v) && Math.abs(v) < 1e15 ? String.valueOf((long) v) : digits(fmt, v)) + slice;
+	}
+
+	/* A value with the significant digits of the format, without trailing zeros (64 bit: 15 digits) */
+	private static String digits(String fmt, double v) {
+		String t = String.format(java.util.Locale.ROOT, fmt, v);
+		if (t.contains(".") && !t.contains("e")) {
+			t = t.replaceFirst("0+$", "").replaceFirst("\\.$", "");
+		}
+		return t;
 	}
 
 	/* ---------------------------------------------------------------- actions */

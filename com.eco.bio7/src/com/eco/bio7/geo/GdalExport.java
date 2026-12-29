@@ -137,7 +137,7 @@ public final class GdalExport {
 	private static final String KML_ICON = "http://maps.google.com/mapfiles/kml/shapes/placemark_circle.png";
 
 	/* The kinds of geometries (a layer has one kind) */
-	private static final String POINTS = "points", LINES = "lines", POLYGONS = "polygons";
+	static final String POINTS = "points", LINES = "lines", POLYGONS = "polygons";
 
 	private GdalExport() {
 	}
@@ -217,7 +217,7 @@ public final class GdalExport {
 		Map<String, List<Item>> layers = layers(rois, gt, groupLayers);
 		List<ImageRoi> images = new ArrayList<ImageRoi>();
 		for (Roi r : rois) {
-			if (r instanceof ImageRoi ir && overlays) {
+			if (r instanceof ImageRoi ir && overlays && !GeoImageLayers.hidden(ir)) {
 				images.add(ir);
 			}
 		}
@@ -234,6 +234,12 @@ public final class GdalExport {
 						try (GdalDataset ds = Gdal.createVector(file.toString(), format.driver)) {
 							for (Map.Entry<String, List<Item>> e : layers.entrySet()) {
 								written.put(e.getKey(), writeLayer(ds, e.getKey(), e.getValue(), srs, false, 0, ids));
+							}
+							/* The styles for QGIS (and the import) */
+							try {
+								GeoLayerStyle.writeGpkg(ds, styles(layers, gt));
+							} catch (RuntimeException ex) {
+								warnings.add("The styles of the layers could not be written: " + ex.getMessage());
 							}
 						}
 					}
@@ -263,6 +269,7 @@ public final class GdalExport {
 							for (Map.Entry<String, List<Item>> e : layers.entrySet()) {
 								written.put(e.getKey(), writeLayer(ds, e.getKey(), e.getValue(), srs, false, 10, ids));
 								files.add(folder.resolve(e.getKey() + ".shp"));
+								sidecar(folder.resolve(e.getKey() + ".shp"), e.getValue(), gt, warnings);
 							}
 						}
 					}
@@ -277,6 +284,7 @@ public final class GdalExport {
 						try (GdalDataset ds = Gdal.createVector(file.toString(), format.driver)) {
 							written.put(e.getKey(), writeLayer(ds, e.getKey(), e.getValue(), srs, false, 0, ids));
 						}
+						sidecar(file, e.getValue(), gt, warnings);
 						files.add(file);
 					}
 					rasterFiles(imp, gt, wkt, images, withImage, dir, base + "_", files, rasters, warnings);
@@ -302,6 +310,9 @@ public final class GdalExport {
 						deleteWithSidecars(file);
 						try (GdalDataset ds = Gdal.createVector(file.toString(), format.driver, format.datasetOptions)) {
 							written.put(e.getKey(), writeLayer(ds, e.getKey(), e.getValue(), srs, false, format == Format.MAPINFO ? 31 : format == Format.DXF ? -1 : 0, ids, format.layerOptions));
+						}
+						if (format != Format.DXF) {
+							sidecar(file, e.getValue(), gt, warnings);
 						}
 						files.add(file);
 					}
@@ -677,6 +688,25 @@ public final class GdalExport {
 	 * The features of the layers: a layer for each group (group 0: "rois"), divided
 	 * into points, lines and polygons if the group has several kinds
 	 */
+	/* The QGIS styles of the layers (layer name: QML) from their first features */
+	private static Map<String, String> styles(Map<String, List<Item>> layers, double[] gt) {
+		Map<String, String> m = new LinkedHashMap<String, String>();
+		for (Map.Entry<String, List<Item>> e : layers.entrySet()) {
+			Item first = e.getValue().get(0);
+			m.put(e.getKey(), GeoLayerStyle.qml(first.roi, first.kind, Math.abs(gt[1])));
+		}
+		return m;
+	}
+
+	/* The QGIS style next to a data file of one layer */
+	private static void sidecar(Path file, List<Item> items, double[] gt, List<String> warnings) {
+		try {
+			GeoLayerStyle.writeSidecar(file, GeoLayerStyle.qml(items.get(0).roi, items.get(0).kind, Math.abs(gt[1])));
+		} catch (IOException ex) {
+			warnings.add("The style " + GeoLayerStyle.sidecar(file).getFileName() + " could not be written: " + ex.getMessage());
+		}
+	}
+
 	static Map<String, List<Item>> layers(Roi[] rois, double[] gt, boolean groupLayers) {
 		Map<String, List<Item>> byGroup = new LinkedHashMap<String, List<Item>>();
 		for (Roi r : rois) {
@@ -804,12 +834,10 @@ public final class GdalExport {
 			if (declaredType != null) {
 				/* The values must fit the declared type */
 				for (int k = 0; k < values.size(); k++) {
-					String v = values.get(k);
-					if (v != null && !v.isBlank() && declaredType != FieldType.STRING && fieldType(List.of(v)) == FieldType.STRING) {
-						throw new GdalException("The value \"" + v + "\" of the field " + f.getKey() + " (ROI " + items.get(k).roi.getName() + ") is not a number");
-					}
-					if (v != null && !v.isBlank() && declaredType == FieldType.INTEGER64 && fieldType(List.of(v)) != FieldType.INTEGER64) {
-						throw new GdalException("The value \"" + v + "\" of the field " + f.getKey() + " (ROI " + items.get(k).roi.getName() + ") is not an integer");
+					try {
+						GeoVectorLayer.value(declaredType, values.get(k));
+					} catch (IllegalArgumentException e) {
+						throw new GdalException(e.getMessage() + " (field " + f.getKey() + ", ROI " + items.get(k).roi.getName() + ")");
 					}
 				}
 			}
@@ -837,7 +865,7 @@ public final class GdalExport {
 			for (Map.Entry<String, String> f : fields.entrySet()) {
 				String v = p.get(f.getKey());
 				FieldType t = types.get(f.getKey());
-				a.put(f.getValue(), v == null || v.isEmpty() ? null : t == FieldType.INTEGER64 ? (Object) Long.valueOf(v.trim()) : t == FieldType.REAL ? (Object) Double.valueOf(v.trim()) : v);
+				a.put(f.getValue(), v == null || v.isEmpty() ? null : t == FieldType.STRING ? v : GeoVectorLayer.value(t, v));
 			}
 			layer.addFeature(a, i.wkt, styles ? style(r, i.kind) : null);
 			n++;
@@ -1379,7 +1407,10 @@ public final class GdalExport {
 		if (imp.getStackSize() > 1) {
 			warnings.add("Only the current slice of the image is written to the GeoPackage (a GeoTIFF has all slices)");
 		}
-		if (depth == 16 || depth == 32) {
+		if (depth == 64) {
+			warnings.add("GeoPackage coverages hold 32-bit floats: the 64-bit image is written with 32-bit precision (a GeoTIFF keeps 64 bit)");
+		}
+		if (depth == 16 || depth == 32 || depth == 64) {
 			try (GdalDataset ds = Gdal.create(file.toString(), "GPKG", w, h, 1, depth == 16 ? GdalDataType.UINT16 : GdalDataType.FLOAT32,
 					gpkgOptions(newFile, table))) {
 				ds.setGeoTransform(gt);
@@ -1390,7 +1421,7 @@ public final class GdalExport {
 				if (depth == 16) {
 					b.write((short[]) ip.getPixels());
 				} else {
-					b.write((float[]) ip.getPixels());
+					b.write((float[]) ip.convertToFloat().getPixels());
 				}
 				return;
 			} catch (GdalException e) {

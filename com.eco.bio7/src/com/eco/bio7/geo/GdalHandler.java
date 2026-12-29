@@ -83,61 +83,15 @@ public class GdalHandler extends AbstractHandler {
 		switch (id) {
 		case OPEN_IMAGEJ -> {
 			Path file = file(event, shell, "Open a raster with GDAL", SWT.OPEN, GeoFormats.filters("Raster files", GeoFormats.RASTER));
-			if (file != null && GeoLargeRaster.isLarge(file)) {
-				/* A large raster: a level in memory with the pyramid view */
-				GeoLargeRaster.open(shell, file);
-			} else if (file != null) {
-				run("Open " + file.getFileName(), shell, () -> {
-					ImagePlus imp = GdalImageJ.open(file);
-					Display.getDefault().syncExec(imp::show);
-					GeoView.showFor(imp);
-				});
+			if (file != null) {
+				openRaster(shell, file);
 			}
 		}
 		case VECTOR_MAP -> {
 			Path chosen = file(event, shell, "Open a vector file (or a table with coordinates) as map", SWT.OPEN, GeoFormats.filters("Vector files and tables", GeoFormats.VECTOR));
-			if (chosen == null) {
-				return null;
+			if (chosen != null) {
+				vectorMap(shell, chosen);
 			}
-			/* A table (CSV) with coordinate columns: its points in a temporary GeoPackage */
-			Path file = GeoCsv.isTable(chosen) ? GeoCsv.toPoints(shell, chosen, null) : chosen;
-			if (file == null) {
-				return null;
-			}
-			java.util.Map<String, java.util.List<String>> fields;
-			try {
-				java.util.List<java.util.Map<String, java.util.List<String>>> r = new java.util.ArrayList<>();
-				org.eclipse.swt.custom.BusyIndicator.showWhile(shell.getDisplay(), () -> r.add(GdalVectorMap.numericFields(file)));
-				fields = r.get(0);
-			} catch (RuntimeException e) {
-				if (file != chosen) {
-					GeoCsv.delete(file);
-				}
-				MessageDialog.openError(shell, "GDAL", e.getMessage() == null ? e.toString() : e.getMessage());
-				return null;
-			}
-			GdalVectorMapDialog d = new GdalVectorMapDialog(shell, file, fields);
-			if (d.open() != Window.OK) {
-				if (file != chosen) {
-					GeoCsv.delete(file);
-				}
-				return null;
-			}
-			run("Map of " + file.getFileName(), shell, () -> {
-				ImagePlus imp = GdalVectorMap.create(file, d.chosenSize, d.fillLayer, d.fillField);
-				int[] n = new int[1];
-				Display.getDefault().syncExec(() -> {
-					imp.show();
-					if (d.withRois) {
-						RoiManager rm = RoiManager.getInstance2() != null ? RoiManager.getInstance2() : new RoiManager();
-						n[0] = GdalImageJ.addVectorRois(file, imp, rm);
-						rm.runCommand(imp, "Show All");
-					}
-				});
-				GeoView.showFor(imp);
-				System.out.println("GDAL: map of " + chosen.getFileName() + " (" + imp.getWidth() + " x " + imp.getHeight() + (d.fillField != null ? ", " + d.fillField : "")
-						+ (d.withRois ? ", " + n[0] + " ROIs" : "") + ")");
-			}, file == chosen ? null : () -> GeoCsv.delete(file));
 		}
 		case EXPORT_GEOTIFF -> {
 			ImagePlus imp = WindowManager.getCurrentImage();
@@ -154,22 +108,8 @@ public class GdalHandler extends AbstractHandler {
 				return null;
 			}
 			Path chosen = file(event, shell, "Vectors (or a table with coordinates) as ROIs of " + imp.getTitle(), SWT.OPEN, GeoFormats.filters("Vector files and tables", GeoFormats.VECTOR));
-			/* A table (CSV) with coordinate columns: its points in a temporary GeoPackage */
-			Path file = chosen != null && GeoCsv.isTable(chosen) ? GeoCsv.toPoints(shell, chosen, GdalExport.projection(imp)) : chosen;
-			if (file != null) {
-				run("ROIs of " + chosen.getFileName(), shell, () -> {
-					if (!extendIfNeeded(shell, imp, java.util.List.of(file))) {
-						return;
-					}
-					int[] n = new int[1];
-					Display.getDefault().syncExec(() -> {
-						RoiManager rm = RoiManager.getInstance2() != null ? RoiManager.getInstance2() : new RoiManager();
-						n[0] = GdalImageJ.addVectorRois(file, imp, rm);
-						rm.runCommand(imp, "Show All");
-						GeoAttributes.refresh(imp);
-					});
-					System.out.println("GDAL: " + n[0] + " ROIs of " + chosen.getFileName());
-				}, file == chosen ? null : () -> GeoCsv.delete(file));
+			if (chosen != null) {
+				vectorRois(shell, imp, chosen);
 			}
 		}
 		case EXPORT_ROI_LAYERS -> {
@@ -356,6 +296,87 @@ public class GdalHandler extends AbstractHandler {
 	 * If the layers reach beyond the image: asks to extend the image (in a job;
 	 * the dialog and the extension in the UI thread). False: canceled.
 	 */
+	/** Opens a raster with GDAL (a large raster: a level in memory with the pyramid view). */
+	static void openRaster(Shell shell, Path file) {
+		GeoFiles.remember(file, GeoFiles.Kind.RASTER);
+		if (GeoLargeRaster.isLarge(file)) {
+			GeoLargeRaster.open(shell, file);
+			return;
+		}
+		run("Open " + file.getFileName(), shell, () -> {
+			ImagePlus imp = GdalImageJ.open(file);
+			Display.getDefault().syncExec(imp::show);
+			GeoView.showFor(imp);
+		});
+	}
+
+	/** Adds the features of a vector file (or a table with coordinates) as ROIs to a georeferenced image. */
+	static void vectorRois(Shell shell, ImagePlus imp, Path chosen) {
+		GeoFiles.remember(chosen, GeoFiles.Kind.VECTOR);
+		/* A table (CSV) with coordinate columns: its points in a temporary GeoPackage */
+		Path file = GeoCsv.isTable(chosen) ? GeoCsv.toPoints(shell, chosen, GdalExport.projection(imp)) : chosen;
+		if (file == null) {
+			return;
+		}
+		run("ROIs of " + chosen.getFileName(), shell, () -> {
+			if (!extendIfNeeded(shell, imp, java.util.List.of(file))) {
+				return;
+			}
+			int[] n = new int[1];
+			Display.getDefault().syncExec(() -> {
+				RoiManager rm = RoiManager.getInstance2() != null ? RoiManager.getInstance2() : new RoiManager();
+				n[0] = GdalImageJ.addVectorRois(file, imp, rm);
+				rm.runCommand(imp, "Show All");
+				GeoAttributes.refresh(imp);
+			});
+			System.out.println("GDAL: " + n[0] + " ROIs of " + chosen.getFileName());
+		}, file == chosen ? null : () -> GeoCsv.delete(file));
+	}
+
+	/** Opens a vector file (or a table with coordinates) as map (a new georeferenced image). */
+	static void vectorMap(Shell shell, Path chosen) {
+		GeoFiles.remember(chosen, GeoFiles.Kind.VECTOR);
+		/* A table (CSV) with coordinate columns: its points in a temporary GeoPackage */
+		Path file = GeoCsv.isTable(chosen) ? GeoCsv.toPoints(shell, chosen, null) : chosen;
+		if (file == null) {
+			return;
+		}
+		java.util.Map<String, java.util.List<String>> fields;
+		try {
+			java.util.List<java.util.Map<String, java.util.List<String>>> r = new java.util.ArrayList<>();
+			org.eclipse.swt.custom.BusyIndicator.showWhile(shell.getDisplay(), () -> r.add(GdalVectorMap.numericFields(file)));
+			fields = r.get(0);
+		} catch (RuntimeException e) {
+			if (file != chosen) {
+				GeoCsv.delete(file);
+			}
+			MessageDialog.openError(shell, "GDAL", e.getMessage() == null ? e.toString() : e.getMessage());
+			return;
+		}
+		GdalVectorMapDialog d = new GdalVectorMapDialog(shell, file, fields);
+		if (d.open() != Window.OK) {
+			if (file != chosen) {
+				GeoCsv.delete(file);
+			}
+			return;
+		}
+		run("Map of " + file.getFileName(), shell, () -> {
+			ImagePlus imp = GdalVectorMap.create(file, d.chosenSize, d.fillLayer, d.fillField);
+			int[] n = new int[1];
+			Display.getDefault().syncExec(() -> {
+				imp.show();
+				if (d.withRois) {
+					RoiManager rm = RoiManager.getInstance2() != null ? RoiManager.getInstance2() : new RoiManager();
+					n[0] = GdalImageJ.addVectorRois(file, imp, rm);
+					rm.runCommand(imp, "Show All");
+				}
+			});
+			GeoView.showFor(imp);
+			System.out.println("GDAL: map of " + chosen.getFileName() + " (" + imp.getWidth() + " x " + imp.getHeight() + (d.fillField != null ? ", " + d.fillField : "")
+					+ (d.withRois ? ", " + n[0] + " ROIs" : "") + ")");
+		}, file == chosen ? null : () -> GeoCsv.delete(file));
+	}
+
 	static boolean extendIfNeeded(Shell shell, ImagePlus imp, java.util.List<Path> files) {
 		java.awt.Rectangle area = GdalVectorMap.extendedArea(imp, files);
 		if (area == null) {

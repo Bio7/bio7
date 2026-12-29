@@ -67,6 +67,7 @@ public class LasRasterHandler extends AbstractHandler {
 
 	/** Shows the settings of the raster and creates it in the background. */
 	public static void open(Shell shell, File file) {
+		GeoFiles.remember(file.toPath(), GeoFiles.Kind.POINT_CLOUD);
 		LasReader.Header header;
 		LasReader.Crs crs;
 		try {

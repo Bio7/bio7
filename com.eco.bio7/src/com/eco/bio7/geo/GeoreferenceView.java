@@ -587,7 +587,7 @@ public class GeoreferenceView extends ViewPart {
 		Path out = Path.of(f);
 		String wkt = srs, localUnit = srs == null ? unit.getText().trim() : null;
 		List<String> warp = new ArrayList<>(List.of("-overwrite", "-r", resampling.getText(), "-co", "COMPRESS=DEFLATE", "-co", "BIGTIFF=IF_SAFER", "-dstnodata",
-				imp.getBitDepth() == 32 ? "nan" : "0"));
+				imp.getBitDepth() >= 32 ? "nan" : "0"));
 		warp.addAll(m.warpOptions());
 		if (size != null) {
 			warp.addAll(List.of("-tr", Double.toString(size), Double.toString(size)));

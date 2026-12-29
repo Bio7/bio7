@@ -34,7 +34,7 @@ import com.eco.bio7.gdal.internal.GdalNative;
 public final class VectorLayer implements AutoCloseable {
 
 	/* OGRFieldType */
-	private static final int OFT_INTEGER = 0, OFT_REAL = 2, OFT_INTEGER64 = 12;
+	private static final int OFT_INTEGER = 0, OFT_REAL = 2, OFT_BINARY = 8, OFT_DATE = 9, OFT_DATETIME = 11, OFT_INTEGER64 = 12, OFST_BOOLEAN = 1;
 
 	private final GdalDataset dataset;
 	private MemorySegment handle;
@@ -118,6 +118,9 @@ public final class VectorLayer implements AutoCloseable {
 		try (Arena a = Arena.ofConfined()) {
 			MemorySegment fld = (MemorySegment) Gdal.native_().OGR_Fld_Create.invokeExact(GdalNative.cstring(a, name), type.code);
 			try {
+				if (type.subType != 0 && Gdal.native_().OGR_Fld_SetSubType != null) {
+					Gdal.native_().OGR_Fld_SetSubType.invokeExact(fld, type.subType);
+				}
 				int err = (int) Gdal.native_().OGR_L_CreateField.invokeExact(h(), fld, 1);
 				if (err != 0) {
 					throw Gdal.error("The field could not be created: " + name);
@@ -133,7 +136,7 @@ public final class VectorLayer implements AutoCloseable {
 	}
 
 	/**
-	 * Adds a feature: the attributes by field name (numbers, strings, booleans or
+	 * Adds a feature: the attributes by field name (numbers, strings, booleans, byte arrays or
 	 * null; unknown names are an error), the geometry as WKT (in the coordinates of
 	 * the layer; null: without geometry).
 	 *
@@ -173,6 +176,10 @@ public final class VectorLayer implements AutoCloseable {
 							g.OGR_F_SetFieldInteger64.invokeExact(f, i, ((Number) v).longValue());
 						} else if (v instanceof Number n) {
 							g.OGR_F_SetFieldDouble.invokeExact(f, i, n.doubleValue());
+						} else if (v instanceof byte[] bytes && g.OGR_F_SetFieldBinary != null) {
+							MemorySegment data = a.allocate(Math.max(1, bytes.length));
+							MemorySegment.copy(bytes, 0, data, java.lang.foreign.ValueLayout.JAVA_BYTE, 0, bytes.length);
+							g.OGR_F_SetFieldBinary.invokeExact(f, i, bytes.length, data);
 						} else if (v instanceof Boolean b) {
 							g.OGR_F_SetFieldInteger64.invokeExact(f, i, b ? 1L : 0L);
 						} else {
@@ -263,6 +270,43 @@ public final class VectorLayer implements AutoCloseable {
 		return out;
 	}
 
+	/**
+	 * The types of the fields by name (an integer field with the boolean subtype:
+	 * BOOLEAN; unknown types: STRING).
+	 */
+	public Map<String, FieldType> fieldTypes() {
+		Map<String, FieldType> out = new LinkedHashMap<>();
+		try {
+			MemorySegment defn = (MemorySegment) Gdal.native_().OGR_L_GetLayerDefn.invokeExact(h());
+			int n = (int) Gdal.native_().OGR_FD_GetFieldCount.invokeExact(defn);
+			for (int i = 0; i < n; i++) {
+				MemorySegment f = (MemorySegment) Gdal.native_().OGR_FD_GetFieldDefn.invokeExact(defn, i);
+				String name = GdalNative.string((MemorySegment) Gdal.native_().OGR_Fld_GetNameRef.invokeExact(f));
+				int type = (int) Gdal.native_().OGR_Fld_GetType.invokeExact(f);
+				out.put(name, type(type, subType(f)));
+			}
+		} catch (Throwable t) {
+			throw Gdal.wrap(t);
+		}
+		return out;
+	}
+
+	private static int subType(MemorySegment fieldDefn) throws Throwable {
+		return Gdal.native_().OGR_Fld_GetSubType == null ? 0 : (int) Gdal.native_().OGR_Fld_GetSubType.invokeExact(fieldDefn);
+	}
+
+	private static FieldType type(int code, int subType) {
+		if (code == OFT_INTEGER && subType == OFST_BOOLEAN) {
+			return FieldType.BOOLEAN;
+		}
+		for (FieldType t : FieldType.values()) {
+			if (t.code == code && t.subType == 0) {
+				return t;
+			}
+		}
+		return FieldType.STRING;
+	}
+
 	/** The type of the geometries (OGRwkbGeometryType: 1 point, 2 line string, 3 polygon, 4-6 multi..., 0 unknown). */
 	public int geometryType() {
 		try {
@@ -315,6 +359,10 @@ public final class VectorLayer implements AutoCloseable {
 				MemorySegment f = (MemorySegment) Gdal.native_().OGR_FD_GetFieldDefn.invokeExact(defn, i);
 				names[i] = GdalNative.string((MemorySegment) Gdal.native_().OGR_Fld_GetNameRef.invokeExact(f));
 				types[i] = (int) Gdal.native_().OGR_Fld_GetType.invokeExact(f);
+				/* Booleans: a type of their own here */
+				if (types[i] == OFT_INTEGER && subType(f) == OFST_BOOLEAN) {
+					types[i] = BOOLEAN_TYPE;
+				}
 			}
 			Gdal.native_().OGR_L_ResetReading.invokeExact(h());
 			while (true) {
@@ -335,6 +383,26 @@ public final class VectorLayer implements AutoCloseable {
 		}
 	}
 
+	/* An own code for boolean fields in read() */
+	private static final int BOOLEAN_TYPE = -1;
+
+	/* The bytes of a binary field (null without the function of GDAL) */
+	private static byte[] binary(MemorySegment f, int i) throws Throwable {
+		if (Gdal.native_().OGR_F_GetFieldAsBinary == null) {
+			return null;
+		}
+		try (Arena a = Arena.ofConfined()) {
+			MemorySegment n = a.allocate(java.lang.foreign.ValueLayout.JAVA_INT);
+			MemorySegment p = (MemorySegment) Gdal.native_().OGR_F_GetFieldAsBinary.invokeExact(f, i, n);
+			int size = n.get(java.lang.foreign.ValueLayout.JAVA_INT, 0);
+			return GdalNative.isNull(p) || size <= 0 ? new byte[0] : p.reinterpret(size).toArray(java.lang.foreign.ValueLayout.JAVA_BYTE);
+		}
+	}
+
+	private static String isoDate(String s) {
+		return s != null && s.length() >= 10 && s.charAt(4) == '/' && s.charAt(7) == '/' ? s.substring(0, 4) + "-" + s.substring(5, 7) + "-" + s.substring(8) : s;
+	}
+
 	private static Feature read(MemorySegment f, String[] names, int[] types) throws Throwable {
 		Map<String, Object> attributes = new LinkedHashMap<>();
 		for (int i = 0; i < names.length; i++) {
@@ -343,6 +411,10 @@ public final class VectorLayer implements AutoCloseable {
 				v = switch (types[i]) {
 				case OFT_INTEGER, OFT_INTEGER64 -> (long) Gdal.native_().OGR_F_GetFieldAsInteger64.invokeExact(f, i);
 				case OFT_REAL -> (double) Gdal.native_().OGR_F_GetFieldAsDouble.invokeExact(f, i);
+				case BOOLEAN_TYPE -> (long) Gdal.native_().OGR_F_GetFieldAsInteger64.invokeExact(f, i) != 0;
+				/* ISO dates: 2026-12-28, 2026-12-28 14:30:00 (OGR writes 2026/12/28) */
+				case OFT_BINARY -> binary(f, i);
+				case OFT_DATE, OFT_DATETIME -> isoDate(GdalNative.string((MemorySegment) Gdal.native_().OGR_F_GetFieldAsString.invokeExact(f, i)));
 				default -> GdalNative.string((MemorySegment) Gdal.native_().OGR_F_GetFieldAsString.invokeExact(f, i));
 				};
 			}

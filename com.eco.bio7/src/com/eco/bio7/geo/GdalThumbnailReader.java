@@ -253,6 +253,7 @@ public final class GdalThumbnailReader {
 		if (!GdalActivation.ensureLoaded(shell)) {
 			return;
 		}
+		GeoFiles.remember(file.toPath(), GeoFiles.Kind.RASTER);
 		/* A raster larger than the memory limit: the dialog of a level and the pyramid view */
 		if (GeoLargeRaster.isLarge(file.toPath())) {
 			GeoLargeRaster.open(shell != null ? shell : Display.getDefault().getActiveShell(), file.toPath());
