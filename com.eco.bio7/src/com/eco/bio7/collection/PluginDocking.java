@@ -63,6 +63,24 @@ public final class PluginDocking {
 	public static final String DOCKABLE = "swtimagej.dockable";
 	/** The data key of the menu command which opens the window (it shows the view again). */
 	public static final String DOCKABLE_COMMAND = "swtimagej.dockable.command";
+	/**
+	 * The data key (Boolean.TRUE) of a window which is closed with the view: the
+	 * controls go back into the shell, then the shell is closed (its ShellListener
+	 * saves the settings and stops the threads of the plugin).
+	 */
+	public static final String DOCKABLE_CLOSE = "swtimagej.dockable.close";
+
+	/*
+	 * The windows of ImageJ (Image > Adjust) with an option in the ImageJ
+	 * preferences of Bio7 (store of com.eco.bio7.image, default: a window) instead
+	 * of Preferences ImageJ > Plugin Windows.
+	 */
+	private static final java.util.Map<String, String> IMAGEJ_WINDOWS = java.util.Map.of(
+			"Brightness/Contrast", "BRIGHTNESS_CONTRAST_AS_VIEW",
+			"Window/Level", "WINDOW_LEVEL_AS_VIEW",
+			"Color Balance", "COLOR_BALANCE_AS_VIEW",
+			"Threshold", "THRESHOLD_AS_VIEW",
+			"Color Threshold", "COLOR_THRESHOLD_AS_VIEW");
 
 	/** The name of the LLM Assistant (the view and the preference). */
 	public static final String LLM_ASSISTANT = "LLM Assistant";
@@ -95,6 +113,10 @@ public final class PluginDocking {
 		final String name;
 		final String command;
 		final boolean llm;
+		/* Closed with the view (see DOCKABLE_CLOSE) */
+		boolean close;
+		/* The composite of the moved controls: the view or (DOCKABLE_CLOSE) a scrolled composite in it */
+		Composite holder;
 		Shell shell;
 		Composite content;
 		Listener closePlugin;
@@ -176,7 +198,9 @@ public final class PluginDocking {
 		Object name = s.getData(DOCKABLE);
 		if (name instanceof String && !((String) name).isBlank()) {
 			Object command = s.getData(DOCKABLE_COMMAND);
-			return new Docked((String) name, command instanceof String ? (String) command : null, false);
+			Docked d = new Docked((String) name, command instanceof String ? (String) command : null, false);
+			d.close = Boolean.TRUE.equals(s.getData(DOCKABLE_CLOSE));
+			return d;
 		}
 		String title = s.getText();
 		if (title.startsWith(LLM_TITLE_START) && title.endsWith(LLM_TITLE_END)) {
@@ -193,14 +217,41 @@ public final class PluginDocking {
 
 	/** True if the window of the plugin is shown in a view (the default), false: as a window. */
 	public static boolean isShownInView(String name) {
+		String imagejKey = IMAGEJ_WINDOWS.get(name);
+		if (imagejKey != null) {
+			return imageStore() != null && imageStore().getBoolean(imagejKey);
+		}
 		String key = PREF_VIEW + name;
 		IPreferenceStore store = store();
-		return !store.contains(key) || store.getBoolean(key);
+		store.setDefault(key, true);
+		return store.getBoolean(key);
 	}
 
 	/** Shows the window of the plugin in a view (true) or as a window (from the next opening). */
 	public static void setShownInView(String name, boolean view) {
-		store().setValue(PREF_VIEW + name, view);
+		String imagejKey = IMAGEJ_WINDOWS.get(name);
+		if (imagejKey != null) {
+			if (imageStore() != null) {
+				imageStore().setValue(imagejKey, view);
+			}
+			return;
+		}
+		/*
+		 * The default (in a view) is registered: the store removes a value which equals
+		 * the default, without it false (the default of a boolean) was never stored!
+		 */
+		String key = PREF_VIEW + name;
+		store().setDefault(key, true);
+		store().setValue(key, view);
+	}
+
+	/* The preferences of com.eco.bio7.image (the options of the ImageJ windows) or null */
+	private static IPreferenceStore imageStore() {
+		try {
+			return com.eco.bio7.image.ui.Activator.getDefault().getPreferenceStore();
+		} catch (RuntimeException | LinkageError e) {
+			return null;
+		}
 	}
 
 	/** The plugins with a dockable window which have been opened (the LLM Assistant always). */
@@ -216,6 +267,10 @@ public final class PluginDocking {
 	}
 
 	private static void remember(String name) {
+		/* The ImageJ windows have their options in the ImageJ preferences */
+		if (IMAGEJ_WINDOWS.containsKey(name)) {
+			return;
+		}
 		List<String> names = knownPlugins();
 		if (!names.contains(name)) {
 			names.add(name);
@@ -250,11 +305,26 @@ public final class PluginDocking {
 			return null;
 		}
 		Layout layout = s.getLayout();
-		parent.setLayout(layout);
+		Composite holder = parent;
+		org.eclipse.swt.custom.ScrolledComposite scrolled = null;
+		if (d.close) {
+			/* A dialog of ImageJ: scrolled in a small view (not squeezed below its own size) */
+			parent.setLayout(new org.eclipse.swt.layout.FillLayout());
+			scrolled = new org.eclipse.swt.custom.ScrolledComposite(parent, SWT.H_SCROLL | SWT.V_SCROLL);
+			scrolled.setExpandHorizontal(true);
+			scrolled.setExpandVertical(true);
+			holder = new Composite(scrolled, SWT.NONE);
+			scrolled.setContent(holder);
+		}
+		holder.setLayout(layout);
 		s.setLayout(null);
 		for (Control c : children) {
-			c.setParent(parent);
+			c.setParent(holder);
 		}
+		if (scrolled != null) {
+			scrolled.setMinSize(holder.computeSize(SWT.DEFAULT, SWT.DEFAULT));
+		}
+		d.holder = holder;
 		parent.layout(true, true);
 		return parent;
 	}
@@ -264,7 +334,7 @@ public final class PluginDocking {
 		if (s.isDisposed() || parent.isDisposed()) {
 			return;
 		}
-		Control[] children = parent.getChildren();
+		Control[] children = d.holder.getChildren();
 		s.setVisible(false);
 		d.shell = s;
 		d.content = parent;
@@ -284,9 +354,31 @@ public final class PluginDocking {
 		d.closePlugin = e -> {
 			Shell shell = d.shell;
 			forget(d);
-			if (shell != null && !shell.isDisposed()) {
-				shell.dispose();
+			if (shell == null || shell.isDisposed()) {
+				return;
 			}
+			if (!d.close) {
+				shell.dispose();
+				return;
+			}
+			/*
+			 * The Dispose event comes before the controls are disposed: they go back into
+			 * the shell, which is closed after the workbench has removed the view (its
+			 * ShellListener reads the controls, e.g., to save the settings)!
+			 */
+			Composite holder = d.holder != null && !d.holder.isDisposed() ? d.holder : parent;
+			shell.setLayout(holder.getLayout());
+			for (Control c : holder.getChildren()) {
+				c.setParent(shell);
+			}
+			shell.getDisplay().asyncExec(() -> {
+				if (!shell.isDisposed()) {
+					shell.close();
+					if (!shell.isDisposed()) {
+						shell.dispose();
+					}
+				}
+			});
 		};
 		parent.addListener(SWT.Dispose, d.closePlugin);
 		/* The window is closed by the plugin (shell disposed)! */
@@ -484,7 +576,8 @@ public final class PluginDocking {
 				undock(parent, d);
 			}
 		};
-		undock.setToolTipText("Open " + d.name + " in a separate window (Preferences ImageJ > Plugin Windows: always as a window)");
+		undock.setToolTipText("Open " + d.name + " in a separate window ("
+				+ (IMAGEJ_WINDOWS.containsKey(d.name) ? "Preferences ImageJ" : "Preferences ImageJ > Plugin Windows") + ": always as a window)");
 		undock.setImageDescriptor(Bio7Plugin.getImageDescriptor("/icons/views/openwindow.svg"));
 		tbm.add(undock);
 		customView.getViewSite().getActionBars().updateActionBars();
@@ -501,13 +594,20 @@ public final class PluginDocking {
 		s.setData(UNDOCKED, Boolean.TRUE);
 		s.setData(DOCKED, null);
 		restoreIcons(parent);
-		s.setLayout(parent.getLayout());
-		for (Control c : parent.getChildren()) {
+		Composite holder = d.holder != null && !d.holder.isDisposed() ? d.holder : parent;
+		s.setLayout(holder.getLayout());
+		for (Control c : holder.getChildren()) {
 			c.setParent(s);
 		}
-		Rectangle b = s.getBounds();
-		s.setBounds(b.x, b.y, Math.max(b.width, 500), Math.max(b.height, 400));
-		s.layout(true, true);
+		if (d.close) {
+			/* A dialog of ImageJ: its own size */
+			s.layout(true, true);
+			s.pack();
+		} else {
+			Rectangle b = s.getBounds();
+			s.setBounds(b.x, b.y, Math.max(b.width, 500), Math.max(b.height, 400));
+			s.layout(true, true);
+		}
 		s.setAlpha(255);
 		s.setVisible(true);
 		s.forceActive();

@@ -15,7 +15,10 @@ package com.eco.bio7.image.ui;
 
 import java.util.List;
 
+import org.eclipse.e4.ui.model.application.ui.MElementContainer;
 import org.eclipse.e4.ui.model.application.ui.MUIElement;
+import org.eclipse.e4.ui.model.application.ui.basic.MWindow;
+import org.eclipse.e4.ui.workbench.modeling.EModelService;
 import org.eclipse.e4.ui.model.application.ui.basic.MPart;
 import org.eclipse.e4.ui.model.application.ui.basic.MPartSashContainer;
 import org.eclipse.e4.ui.model.application.ui.basic.MPartSashContainerElement;
@@ -24,13 +27,20 @@ import org.eclipse.swt.events.ControlAdapter;
 import org.eclipse.swt.events.ControlEvent;
 import org.eclipse.swt.graphics.Color;
 import org.eclipse.swt.graphics.RGB;
+import org.eclipse.swt.graphics.Rectangle;
 import org.eclipse.swt.layout.FillLayout;
 import org.eclipse.swt.widgets.Composite;
 import org.eclipse.swt.widgets.Control;
+import org.eclipse.ui.IViewReference;
+import org.eclipse.ui.IWorkbenchPage;
+import org.eclipse.ui.IWorkbenchPart;
+import org.eclipse.ui.IWorkbenchWindow;
+import org.eclipse.ui.PartInitException;
 import org.eclipse.ui.part.ViewPart;
 
 import ij.IJ;
 import ij.ImageJ;
+import ij.gui.Toolbar;
 
 /**
  * The ImageJ-Toolbar view. Displays the SWT toolbar, status line and progress
@@ -40,6 +50,124 @@ import ij.ImageJ;
 public class IJtoolbar extends ViewPart {
 
 	public static IJtoolbar instance;
+
+	/* The folder of the (horizontal) toolbar above the canvas in the ImageJ Edit perspective */
+	public static final String TOP_FOLDER = "com.eco.bio7.ijtoolbar.top";
+	private static final String CANVAS = "com.eco.bio7.imagej";
+	public static final String ID = "com.eco.bio7.ijtoolbar";
+
+	private static boolean wasVertical;
+
+	/**
+	 * The toolbar switched to vertical is detached into a floating window, the view
+	 * (folder or window) follows the size of the toolbar (orientation, added tools),
+	 * the status text of the vertical toolbar goes to the status bar of the window.
+	 * Install once (UI thread).
+	 */
+	public static void installPlacement(IWorkbenchWindow window) {
+		if (window == null) {
+			return;
+		}
+		Toolbar.addLayoutListener(() -> {
+			boolean turnedVertical = Toolbar.isVertical() && !wasVertical;
+			wasVertical = Toolbar.isVertical();
+			later(window.getActivePage(), turnedVertical);
+		});
+		/* The status text of the vertical toolbar in the status bar of the workbench window */
+		ImageJ.setStatusHandler(text -> {
+			org.eclipse.jface.action.IStatusLineManager manager = statusLine(window);
+			if (manager != null) {
+				manager.setMessage(text);
+			}
+		});
+		wasVertical = Toolbar.isVertical();
+	}
+
+	private static org.eclipse.jface.action.IStatusLineManager statusLine(IWorkbenchWindow window) {
+		if (window instanceof org.eclipse.ui.internal.WorkbenchWindow workbenchWindow && window.getShell() != null && !window.getShell().isDisposed()) {
+			return workbenchWindow.getStatusLineManager();
+		}
+		return null;
+	}
+
+	/** Sizes a detached toolbar window or the folder of the toolbar to the toolbar (e.g. after opening it detached). */
+	public void fitToToolbar() {
+		if (ijComposite != null && !ijComposite.isDisposed()) {
+			Composite parent = ijComposite.getParent();
+			parent.layout(true, true);
+			parent.getDisplay().asyncExec(() -> ensureToolbarSize(parent, true));
+		}
+	}
+
+	/* detach: switched to vertical, a detached (floating) window; the folder or window fitted to the toolbar */
+	private static void later(IWorkbenchPage page, boolean detach) {
+		if (page == null || page.getWorkbenchWindow().getShell() == null) {
+			return;
+		}
+		page.getWorkbenchWindow().getShell().getDisplay().asyncExec(() -> {
+			if (page.getWorkbenchWindow().getShell().isDisposed() || page.getPerspective() == null) {
+				return;
+			}
+			boolean moved = detach && detach(page);
+			IJtoolbar view = instance;
+			if (view != null && view.ijComposite != null && !view.ijComposite.isDisposed()) {
+				view.fitToToolbar();
+				/* A new detached window is laid out later */
+				if (moved) {
+					view.ijComposite.getDisplay().timerExec(400, () -> {
+						IJtoolbar v = instance;
+						if (v != null) {
+							v.fitToToolbar();
+						}
+					});
+				}
+			}
+		});
+	}
+
+	/*
+	 * Detaches the toolbar view (opened if necessary) into a floating window beside
+	 * the left edge of the ImageJ-Canvas (or of the workbench window). False if it is
+	 * already detached.
+	 */
+	private static boolean detach(IWorkbenchPage page) {
+		try {
+			if (page.findViewReference(ID) == null || page.findViewReference(ID).getPart(false) == null) {
+				page.showView(ID, null, IWorkbenchPage.VIEW_VISIBLE);
+			}
+		} catch (PartInitException e) {
+			e.printStackTrace();
+			return false;
+		}
+		IWorkbenchPart toolbarPart = page.findViewReference(ID) == null ? null : page.findViewReference(ID).getPart(false);
+		EModelService modelService = page.getWorkbenchWindow().getService(EModelService.class);
+		MWindow window = page.getWorkbenchWindow().getService(MWindow.class);
+		MPart part = toolbarPart == null ? null : toolbarPart.getSite().getService(MPart.class);
+		if (modelService == null || window == null || part == null) {
+			return false;
+		}
+		MUIElement element = part.getCurSharedRef() != null ? part.getCurSharedRef() : part;
+		if (modelService.getTopLevelWindowFor(element) != window || !(element instanceof MPartSashContainerElement)) {
+			return false;
+		}
+		org.eclipse.swt.graphics.Point size = new org.eclipse.swt.graphics.Point(120, 420);
+		IJtoolbar view = instance;
+		if (view != null && view.ijComposite != null && !view.ijComposite.isDisposed()) {
+			org.eclipse.swt.graphics.Point need = view.ijComposite.computeSize(SWT.DEFAULT, SWT.DEFAULT);
+			size = new org.eclipse.swt.graphics.Point(need.x + 2 * DETACHED_MARGIN + 20, need.y + 60);
+		}
+		org.eclipse.swt.widgets.Shell shell = page.getWorkbenchWindow().getShell();
+		org.eclipse.swt.graphics.Point location = shell.toDisplay(20, 100);
+		IViewReference canvasRef = page.findViewReference(CANVAS);
+		IWorkbenchPart canvasPart = canvasRef == null ? null : canvasRef.getPart(false);
+		MPart canvas = canvasPart == null ? null : canvasPart.getSite().getService(MPart.class);
+		if (canvas != null && canvas.getWidget() instanceof Control control && control.isVisible()) {
+			location = control.toDisplay(12, 12);
+		}
+		modelService.detach((MPartSashContainerElement) element, location.x, location.y, size.x, size.y);
+		return true;
+	}
+
 
 	private Composite ijComposite;
 
@@ -69,7 +197,7 @@ public class IJtoolbar extends ViewPart {
 					return;
 				}
 				parent.removeControlListener(this);
-				parent.getDisplay().asyncExec(() -> ensureToolbarHeight(parent));
+				parent.getDisplay().asyncExec(() -> ensureToolbarSize(parent, false));
 			}
 		});
 		/* The dispose event is sent before the children are disposed! */
@@ -110,18 +238,15 @@ public class IJtoolbar extends ViewPart {
 		Bio7ImageJ.setTextColors(background.getRGB(), foreground.getRGB());
 	}
 
+
+
 	/*
-	 * Increases the weight of the part stack of this view in its (vertical) sash
-	 * container so that the complete ImageJ toolbar is visible.
+	 * Increases the weight of the part stack of this view in its sash container so
+	 * that the complete ImageJ toolbar is visible: the height in a vertical sash
+	 * container, the width of the vertical toolbar in a horizontal one.
 	 */
-	private void ensureToolbarHeight(Composite parent) {
+	private void ensureToolbarSize(Composite parent, boolean fit) {
 		if (parent.isDisposed() || ijComposite == null || ijComposite.isDisposed()) {
-			return;
-		}
-		int width = parent.getClientArea().width;
-		int needed = ijComposite.computeSize(width > 0 ? width : SWT.DEFAULT, SWT.DEFAULT).y;
-		int missing = needed - parent.getClientArea().height;
-		if (missing <= 0) {
 			return;
 		}
 		MPart part = getSite().getService(MPart.class);
@@ -132,26 +257,56 @@ public class IJtoolbar extends ViewPart {
 		/* The part is in a part stack which is a child of a sash container! */
 		MUIElement stack = element.getParent();
 		Object container = stack != null ? stack.getParent() : null;
+		if (container instanceof MWindow && parent.getShell() != getSite().getWorkbenchWindow().getShell()) {
+			/* A floating window with only the toolbar always follows the toolbar (also a restored or old window size) */
+			fitDetached(parent, fit || visibleChildren(stack) <= 1);
+			return;
+		}
 		if (!(container instanceof MPartSashContainer)) {
 			return;
 		}
 		MPartSashContainer sash = (MPartSashContainer) container;
-		if (sash.isHorizontal() || !(stack.getWidget() instanceof Control)) {
+		if (!(stack.getWidget() instanceof Control)) {
+			return;
+		}
+		boolean horizontal = sash.isHorizontal();
+		if (horizontal && !Toolbar.isVertical()) {
+			return;
+		}
+		int width = parent.getClientArea().width;
+		int height = parent.getClientArea().height;
+		int missing;
+		if (horizontal) {
+			missing = ijComposite.computeSize(SWT.DEFAULT, height > 0 ? height : SWT.DEFAULT).x - width;
+		} else {
+			missing = ijComposite.computeSize(width > 0 ? width : SWT.DEFAULT, SWT.DEFAULT).y - height;
+		}
+		/*
+		 * The folder of the vertical toolbar beside other views also gets smaller (in
+		 * the width of the toolbar): only on request (fit) and if the toolbar is alone in
+		 * its folder (never squeeze other views)
+		 */
+		if (missing == 0 || (missing < 0 && (!fit || !horizontal || missing > -4 || visibleChildren(stack) > 1))) {
 			return;
 		}
 		List<MPartSashContainerElement> children = sash.getChildren();
 		int sashHeight = 0;
 		double otherWeights = 0;
 		for (MUIElement child : children) {
-			if (!child.isToBeRendered() || !child.isVisible() || !(child.getWidget() instanceof Control)) {
+			if (!child.isToBeRendered() || !child.isVisible()) {
 				continue;
 			}
-			sashHeight += ((Control) child.getWidget()).getSize().y;
+			/* A nested sash container (e.g. the editor area and the canvas) has no control of its own */
+			Rectangle bounds = bounds(child);
+			if (bounds == null) {
+				continue;
+			}
+			sashHeight += horizontal ? bounds.width : bounds.height;
 			if (child != stack) {
 				otherWeights += weight(child);
 			}
 		}
-		int stackHeight = ((Control) stack.getWidget()).getSize().y;
+		int stackHeight = horizontal ? ((Control) stack.getWidget()).getSize().x : ((Control) stack.getWidget()).getSize().y;
 		if (sashHeight <= 0 || otherWeights <= 0) {
 			return;
 		}
@@ -162,6 +317,70 @@ public class IJtoolbar extends ViewPart {
 		}
 		double newWeight = fraction * otherWeights / (1 - fraction);
 		stack.setContainerData(Integer.toString((int) Math.ceil(newWeight)));
+	}
+
+	/* The margin left and right of the vertical toolbar in a detached window */
+	private static final int DETACHED_MARGIN = 8;
+
+	/*
+	 * A detached (floating) toolbar window in the size of the toolbar: the vertical
+	 * toolbar centered with a margin left and right. Made smaller only on request
+	 * (fit), larger if the toolbar does not fit.
+	 */
+	private void fitDetached(Composite parent, boolean fit) {
+		org.eclipse.swt.widgets.Shell shell = parent.getShell();
+		Rectangle client = parent.getClientArea();
+		if (client.width <= 0 || client.height <= 0) {
+			return;
+		}
+		org.eclipse.swt.graphics.Point need = ijComposite.computeSize(SWT.DEFAULT, SWT.DEFAULT);
+		int margin = Toolbar.isVertical() ? 2 * DETACHED_MARGIN : 0;
+		int dx = need.x + margin - client.width;
+		int dy = need.y - client.height;
+		if (!fit) {
+			dx = Math.max(0, dx);
+			dy = Math.max(0, dy);
+		}
+		if (dx == 0 && dy == 0) {
+			return;
+		}
+		org.eclipse.swt.graphics.Point size = shell.getSize();
+		shell.setSize(size.x + dx, size.y + dy);
+	}
+
+	private static int visibleChildren(MUIElement stack) {
+		int n = 0;
+		if (stack instanceof MElementContainer<?> container) {
+			for (Object child : container.getChildren()) {
+				if (child instanceof MUIElement e && e.isToBeRendered() && e.isVisible()) {
+					n++;
+				}
+			}
+		}
+		return n;
+	}
+
+	/*
+	 * The bounds of an element of a sash container: of its control or the union of
+	 * the controls of its children (in the same parent composite of the sash layout).
+	 */
+	private static Rectangle bounds(MUIElement element) {
+		if (element.getWidget() instanceof Control control) {
+			return control.isDisposed() || !control.isVisible() ? null : control.getBounds();
+		}
+		if (!(element instanceof MElementContainer<?> container)) {
+			return null;
+		}
+		Rectangle union = null;
+		for (Object child : container.getChildren()) {
+			if (child instanceof MUIElement e && e.isToBeRendered() && e.isVisible()) {
+				Rectangle b = bounds(e);
+				if (b != null) {
+					union = union == null ? b : union.union(b);
+				}
+			}
+		}
+		return union;
 	}
 
 	private static double weight(MUIElement element) {

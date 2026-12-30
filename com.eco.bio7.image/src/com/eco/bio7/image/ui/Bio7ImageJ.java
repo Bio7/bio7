@@ -18,6 +18,10 @@ import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Supplier;
 
 import org.eclipse.core.runtime.FileLocator;
+import org.eclipse.core.runtime.IProgressMonitor;
+import org.eclipse.core.runtime.IStatus;
+import org.eclipse.core.runtime.Status;
+import org.eclipse.core.runtime.jobs.Job;
 import org.eclipse.jface.preference.IPreferenceStore;
 import org.eclipse.swt.SWT;
 import org.eclipse.swt.custom.CTabItem;
@@ -285,6 +289,13 @@ public class Bio7ImageJ implements ImageJHost, ImageListener {
 
 	@Override
 	public Composite getImageParent(ImagePlus imp) {
+		/* A histogram in its own view beside the image (option of the preferences), not in a tab over it */
+		if (isHistogram(imp) && Activator.getDefault().getPreferenceStore().getBoolean("HISTOGRAM_AS_VIEW")) {
+			Composite holder = CustomDetachedImageJView.open(imp, true);
+			if (holder != null) {
+				return holder;
+			}
+		}
 		CanvasView view = CanvasView.getCanvas_view();
 		if (view == null || CanvasView.tabFolder == null || CanvasView.tabFolder.isDisposed()) {
 			showView(CanvasView.ID);
@@ -295,6 +306,11 @@ public class Bio7ImageJ implements ImageJHost, ImageListener {
 			return null;
 		}
 		return view.createImageTab(imp);
+	}
+
+	/* The image of a histogram window (Analyze > Histogram, also of the older HistogramWindow constructors) */
+	private static boolean isHistogram(ImagePlus imp) {
+		return imp instanceof ij.gui.HistogramPlot || (imp.getTitle() != null && imp.getTitle().startsWith("Histogram of "));
 	}
 
 	@Override
@@ -333,6 +349,94 @@ public class Bio7ImageJ implements ImageJHost, ImageListener {
 	@Override
 	public void showStatus(String message) {
 		postStatus(() -> message);
+		progressStatus = message;
+	}
+
+	/*
+	 * The progress of long ImageJ tasks in the Progress view of Bio7 (option of
+	 * the Bio7 ImageJ preferences): a job is displayed if a task runs longer than
+	 * PROGRESS_DELAY ms. Canceling the job aborts the task as the Escape key.
+	 */
+	private static final int PROGRESS_DELAY = 500;
+	/* A task without progress for this time is regarded as finished (a later progress shows it again) */
+	private static final int PROGRESS_TIMEOUT = 30000;
+	private final Object progressLock = new Object();
+	private volatile double progress = 1.0;
+	private volatile long progressTime;
+	private volatile String progressStatus = "";
+	private Job progressJob;
+
+	@Override
+	public void showProgress(double value) {
+		if (value >= 1.0 || value < 0) {
+			progress = 1.0;
+			synchronized (progressLock) {
+				/* Finished before the job was displayed */
+				if (progressJob != null && progressJob.getState() == Job.SLEEPING && progressJob.cancel()) {
+					progressJob = null;
+				}
+			}
+			return;
+		}
+		progress = value;
+		progressTime = System.currentTimeMillis();
+		synchronized (progressLock) {
+			if (progressJob != null || !Activator.getDefault().getPreferenceStore().getBoolean("IMAGEJ_PROGRESS_IN_ECLIPSE")) {
+				return;
+			}
+			String command = ij.Executer.getCommand();
+			Job job = new Job(command != null && !command.isEmpty() ? "ImageJ: " + command : "ImageJ") {
+				@Override
+				protected IStatus run(IProgressMonitor monitor) {
+					return runProgress(this, monitor);
+				}
+			};
+			job.setPriority(Job.SHORT);
+			progressJob = job;
+			job.schedule(PROGRESS_DELAY);
+		}
+	}
+
+	/* Displays the progress until the task has finished (in the thread of the job) */
+	private IStatus runProgress(Job job, IProgressMonitor monitor) {
+		monitor.beginTask(job.getName(), 1000);
+		int worked = 0;
+		String shownStatus = null;
+		try {
+			while (true) {
+				if (monitor.isCanceled()) {
+					IJ.abortTask();
+					progress = 1.0;
+					return Status.CANCEL_STATUS;
+				}
+				double p = progress;
+				if (p >= 1.0 || System.currentTimeMillis() - progressTime > PROGRESS_TIMEOUT) {
+					return Status.OK_STATUS;
+				}
+				int target = (int) (p * 1000);
+				if (target > worked) {
+					monitor.worked(target - worked);
+					worked = target;
+				}
+				String status = progressStatus;
+				if (status != null && !status.equals(shownStatus)) {
+					monitor.subTask(status);
+					shownStatus = status;
+				}
+				try {
+					Thread.sleep(100);
+				} catch (InterruptedException e) {
+					return Status.OK_STATUS;
+				}
+			}
+		} finally {
+			monitor.done();
+			synchronized (progressLock) {
+				if (progressJob == job) {
+					progressJob = null;
+				}
+			}
+		}
 	}
 
 	/*

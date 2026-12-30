@@ -39,6 +39,8 @@ final class IJToolbarStyle {
 			Toolbar.setButtonPainter(new Toolbar.ButtonPainter() {
 				/* The left edges of the groups (no separator before the first button of a group) */
 				private final java.util.List<Integer> groupX = new java.util.ArrayList<>();
+				/* The top of the group of the vertical toolbar */
+				private int groupTop;
 
 				/* One raised bar for a group of tools (like a segmented button) */
 				@Override
@@ -49,6 +51,7 @@ final class IJToolbarStyle {
 						groupX.clear();
 					}
 					groupX.add(x);
+					groupTop = y;
 					return true;
 				}
 
@@ -68,6 +71,18 @@ final class IJToolbarStyle {
 							gc.fillRoundRectangle(x + 3, y + 3, width - 6, height - 6, 10, 10);
 							gc.setAlpha(alpha);
 						}
+					} else if (Toolbar.isVertical()) {
+						/* The vertical toolbar: a separator above the rows below the first one and left of the second column */
+						int alpha = gc.getAlpha();
+						gc.setAlpha(dark ? 90 : 70);
+						gc.setForeground(gc.getDevice().getSystemColor(dark ? SWT.COLOR_BLACK : SWT.COLOR_DARK_GRAY));
+						if (y > groupTop + 2) {
+							gc.drawLine(x + 7, y, x + width - 9, y);
+						}
+						if (groupX.stream().noneMatch(g -> Math.abs(x - g) <= 2)) {
+							gc.drawLine(x, y + 7, x, y + height - 9);
+						}
+						gc.setAlpha(alpha);
 					} else if (groupX.stream().noneMatch(g -> Math.abs(x - g) <= 2)) {
 						int alpha = gc.getAlpha();
 						gc.setAlpha(dark ? 90 : 70);

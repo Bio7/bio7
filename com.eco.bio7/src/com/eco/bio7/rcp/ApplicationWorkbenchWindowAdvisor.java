@@ -1422,6 +1422,12 @@ public class ApplicationWorkbenchWindowAdvisor extends WorkbenchWindowAdvisor {
 		com.eco.bio7.collection.PluginDocking.install(getWindowConfigurer().getWindow().getShell().getDisplay());
 		/* The ROI Manager is docked into a custom view (option of the Bio7 ImageJ preferences)! */
 		com.eco.bio7.collection.RoiManagerDocking.install(getWindowConfigurer().getWindow().getShell().getDisplay());
+		/* The editor area of the ImageJ Edit perspective is hidden while no editor is open! */
+		com.eco.bio7.collection.EditorAreaAutoHide.install(getWindowConfigurer().getWindow());
+		/* The vertical ImageJ toolbar detached in its own size, its status text in the status bar! */
+		com.eco.bio7.image.ui.IJtoolbar.installPlacement(getWindowConfigurer().getWindow());
+		/* The ImageJ tables, the Log and other text windows are shown in Bio7 views (options of the Bio7 ImageJ preferences)! */
+		com.eco.bio7.collection.ImageJTextWindows.install(getWindowConfigurer().getWindow().getShell().getDisplay());
 		/* A view tool bar wrapped below the tabs gets the background of the tab folder! */
 		com.eco.bio7.collection.WrappedToolbarColors.install(getWindowConfigurer().getWindow().getShell().getDisplay());
 		/* The shortcut of "Paste Clipboard as File..." in the Project Explorer! */

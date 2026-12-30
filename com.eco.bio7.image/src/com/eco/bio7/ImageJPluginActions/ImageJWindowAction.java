@@ -93,6 +93,8 @@ public class ImageJWindowAction extends Action implements IMenuCreator {
 
 					public void widgetSelected(SelectionEvent e) {
 
+						/* The horizontal toolbar */
+						ij.gui.Toolbar.setVertical(false);
 						showtoolbar();
 
 					}
@@ -100,6 +102,14 @@ public class ImageJWindowAction extends Action implements IMenuCreator {
 					public void widgetDefaultSelected(SelectionEvent e) {
 
 					}
+				});
+
+				/* The vertical toolbar (two columns) in a detached window in its own size */
+				MenuItem verticalItem = new MenuItem(fMenu, SWT.PUSH);
+				verticalItem.setText("ImageJ-Toolbar Vertical");
+				verticalItem.addListener(SWT.Selection, _ -> {
+					ij.gui.Toolbar.setVertical(true);
+					showtoolbar();
 				});
 
 				if (bio7RCP) {
@@ -302,6 +312,13 @@ public class ImageJWindowAction extends Action implements IMenuCreator {
 		IPreferenceStore store = Activator.getDefault().getPreferenceStore();
 		int xSize = store.getInt("IMAGEJ_TOOLBAR_SIZE_X");
 		int ySize = store.getInt("IMAGEJ_TOOLBAR_SIZE_Y");
+		/* The vertical toolbar is detached in its own size (fitted when the view is shown) */
+		boolean vertical = ij.gui.Toolbar.isVertical();
+		if (vertical && ij.IJ.getInstance() != null && ij.IJ.getInstance().getComposite() != null && !ij.IJ.getInstance().getComposite().isDisposed()) {
+			org.eclipse.swt.graphics.Point need = ij.IJ.getInstance().getComposite().computeSize(org.eclipse.swt.SWT.DEFAULT, org.eclipse.swt.SWT.DEFAULT);
+			xSize = need.x + 40;
+			ySize = need.y + 60;
+		}
 
 		try {
 			part = page.showView("com.eco.bio7.ijtoolbar").getSite();
@@ -345,6 +362,9 @@ public class ImageJWindowAction extends Action implements IMenuCreator {
 		} else {
 
 			ref.getView(false).getViewSite().getShell().setSize(xSize, ySize);
+		}
+		if (vertical && com.eco.bio7.image.ui.IJtoolbar.instance != null) {
+			com.eco.bio7.image.ui.IJtoolbar.instance.fitToToolbar();
 		}
 
 	}

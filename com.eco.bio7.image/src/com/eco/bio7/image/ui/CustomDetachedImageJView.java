@@ -310,6 +310,41 @@ public class CustomDetachedImageJView extends ViewPart {
 	}
 
 	/**
+	 * Opens a new view for an image whose window is created next (e.g., a
+	 * histogram): the window is created directly in the view (not first in a tab
+	 * of the ImageJ-Canvas view, which would flash). Must be called in the SWT UI
+	 * thread or waits for it.
+	 *
+	 * @param imp      the image of the new window.
+	 * @param activate true to activate the view.
+	 * @return the parent of the image window (see Bio7ImageJ.getImageParent) or
+	 *         null if the view could not be opened.
+	 */
+	public static Composite open(ImagePlus imp, boolean activate) {
+		Composite[] result = new Composite[1];
+		Util.getDisplay().syncExec(() -> {
+			IWorkbenchPage page = Bio7ImageJ.getPage();
+			if (page == null) {
+				return;
+			}
+			try {
+				IViewPart part = page.showView(ID, Integer.toString(imp.getID()), activate ? IWorkbenchPage.VIEW_ACTIVATE : IWorkbenchPage.VIEW_VISIBLE);
+				if (!(part instanceof CustomDetachedImageJView view) || view.customViewParent == null || view.customViewParent.isDisposed()) {
+					return;
+				}
+				view.plus = imp;
+				view.setPartName(imp.getTitle());
+				Composite holder = Bio7ImageJ.createHolder(view.customViewParent, imp);
+				view.customViewParent.layout(true, true);
+				result[0] = holder;
+			} catch (PartInitException e) {
+				e.printStackTrace();
+			}
+		});
+		return result[0];
+	}
+
+	/**
 	 * Moves the image from its tab into a new view.
 	 *
 	 * @param imp the image displayed in a tab of the ImageJ-Canvas view.

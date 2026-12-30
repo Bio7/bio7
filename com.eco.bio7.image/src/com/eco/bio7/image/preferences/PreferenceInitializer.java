@@ -48,6 +48,17 @@ public class PreferenceInitializer extends AbstractPreferenceInitializer {
 		
 		store.setDefault("OPEN_IMAGES_AS_VIEWS", false);
 		store.setDefault("ROI_MANAGER_AS_VIEW", true);
+		/* The windows of Image > Adjust and the histogram in views (see PluginDocking), off: windows */
+		store.setDefault("BRIGHTNESS_CONTRAST_AS_VIEW", false);
+		store.setDefault("WINDOW_LEVEL_AS_VIEW", false);
+		store.setDefault("COLOR_BALANCE_AS_VIEW", false);
+		store.setDefault("THRESHOLD_AS_VIEW", false);
+		store.setDefault("COLOR_THRESHOLD_AS_VIEW", false);
+		store.setDefault("HISTOGRAM_AS_VIEW", false);
+		store.setDefault("IMAGEJ_TABLES_AS_SHEETS", true);
+		store.setDefault("IMAGEJ_LOG_IN_CONSOLE", true);
+		store.setDefault("IMAGEJ_TEXT_IN_EDITORS", true);
+		store.setDefault("IMAGEJ_PROGRESS_IN_ECLIPSE", true);
 		store.setDefault("ENABLE_DETACHED_VIEW_WINDOWS",true);
 		store.setDefault("DETACHED_IMAGE_POSITION_X", 100);
 		store.setDefault("DETACHED_IMAGE_POSITION_Y", 100);
