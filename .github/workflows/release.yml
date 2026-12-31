@@ -66,6 +66,11 @@ jobs:
     - name: Download the bundled JDKs (the latest Temurin release) with Nashorn into com.eco.bio7.jdk
       run: com.eco.bio7.jdk/fetch_jdks.sh
 
+    - name: Download the SWTImageJ plugins (the latest release of each plugin of the Plugin Manager catalog) into com.eco.bio7.image/plugins
+      env:
+        GITHUB_TOKEN: ${{ github.token }}
+      run: com.eco.bio7.image/fetch_plugins.sh
+
     - name: Build with Maven
       run: mvn -f com.eco.bio7.aggregator/pom.xml clean install --batch-mode --no-transfer-progress
 
@@ -117,8 +122,9 @@ jobs:
       env:
         GH_TOKEN: ${{ github.token }}
       run: |
-        # The version of Bio7 and of the bundled JDK (BIO7_JDK_RELEASE of fetch_jdks.sh, e.g., jdk-27.0.1.1+4)
-        sed -e "s/VERSION/$VERSION/g" -e "s/JDK_RELEASE/${BIO7_JDK_RELEASE#jdk-}/g" \
+        # The version of Bio7, of the bundled JDK (BIO7_JDK_RELEASE of fetch_jdks.sh, e.g., jdk-27.0.1.1+4)
+        # and of the bundled plugins (BIO7_PLUGINS of fetch_plugins.sh)
+        sed -e "s/VERSION/$VERSION/g" -e "s/JDK_RELEASE/${BIO7_JDK_RELEASE#jdk-}/g" -e "s|SWTIMAGEJ_PLUGINS|${BIO7_PLUGINS:-none}|g" \
           com.eco.bio7.product/release/release_notes.md > "$RUNNER_TEMP/notes.md"
         gh release create "$GITHUB_REF_NAME" dist/* --draft $PRERELEASE --title "Bio7 $VERSION" \
           --notes-file "$RUNNER_TEMP/notes.md" --generate-notes

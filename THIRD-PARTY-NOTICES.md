@@ -27,7 +27,25 @@ The JDK is bundled in the folder `jdk`, Nashorn in `jdk/nashorn` (macOS:
 | Eclipse Platform, SWT, JFace, Equinox, JDT, GEF, Nebula and other Eclipse projects | EPL-2.0 (some EPL-1.0) | https://github.com/eclipse-platform |
 | SWT ImageJ (ImageJ for SWT) | EPL-2.0 | https://github.com/eclipse-swtimagej |
 | ImageJ 1.x | Public domain | https://imagej.net/ij/ |
-| SWTImageJ LLM Assistant (ImageJ plugin) | Apache-2.0 | https://github.com/eclipse-swtimagej |
+
+## SWTImageJ plugins
+
+The releases of Bio7 include the latest release of these ImageJ plugins in
+`com.eco.bio7.image/plugins` (downloaded by `com.eco.bio7.image/fetch_plugins.sh`).
+Each jar contains its license and, if it contains libraries of others, their
+notices (`META-INF/THIRD-PARTY-NOTICES.md`).
+
+| Plugin | License | Libraries in the jar | Source |
+|---|---|---|---|
+| Plugin Manager | EPL-2.0 | none | https://github.com/Bio7/swtimagej-plugin-manager |
+| Bio-Formats (SWT) | EPL-2.0 | none (Bio-Formats itself, GPL, is not included: the plugin offers to download it) | https://github.com/Bio7/swtimagej-bioformats |
+| Zarr / Pyramid Reader | EPL-2.0 | zarr-java, blosc-java (MIT); c-blosc, Zstandard, zstd-jni, LZ4, netCDF-Java (BSD); bitshuffle (MIT); zlib (Zlib); Jackson, Guava, Apache Commons (Apache-2.0) | https://github.com/Bio7/swtimagej-zarr |
+| GPU Plugins | EPL-2.0 | none | https://github.com/Bio7/swtimagej-gpu |
+| AI Models | EPL-2.0 | none (learned values of SAM 2.1, Apache-2.0; ONNX Runtime, PyTorch and DJL are downloaded on request, with their licenses) | https://github.com/Bio7/swtimagej-ai-models |
+| FFmpeg Recorder | EPL-2.0 | none (FFmpeg is a separate program installed by the user) | https://github.com/Bio7/swtimagej-ffmpeg |
+| Thumbnail Viewer | EPL-2.0 | none | https://github.com/Bio7/swtimagej-thumbnails |
+| BoofCV (SWT) | EPL-2.0 | BoofCV, DDogleg, EJML, GeoRegression (Apache-2.0) | https://github.com/Bio7/swtimagej-boofcv |
+| LLM Assistant | Apache-2.0 | none | https://github.com/Bio7/swtimagej-llm-assistant |
 
 ## Libraries
 
