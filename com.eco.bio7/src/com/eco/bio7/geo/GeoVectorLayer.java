@@ -1082,26 +1082,34 @@ final class GeoVectorLayer {
 
 	/* ---------------------------------------------------------------- saving */
 
+	/** The layer being digitized: its name, image and ROIs (with the declared fields). */
+	record Layer(String name, ImagePlus imp, Roi[] rois) {
+	}
+
+	/** True if a layer is being digitized. */
+	static boolean isActive() {
+		return active != null;
+	}
+
 	/**
-	 * Saves the layer being edited (else asks for a layer of the ROI Manager) as
-	 * GeoPackage with the declared field types.
-	 *
-	 * @param as asks for the file (else the file of the layer, if any)
+	 * The ROIs of the layer being digitized with the declared fields for all
+	 * features (also those drawn before a field was added). Null with a message:
+	 * no layer, no features or a value which doesn't fit the type of its field.
 	 */
-	static void save(Shell shell, boolean as) {
+	static Layer declaredLayer(Shell shell, String title) {
 		RoiManager rm = RoiManager.getInstance2();
 		Active a = active;
 		ImagePlus imp = a != null && a.imp != null ? a.imp : WindowManager.getCurrentImage();
 		if (a == null || rm == null || imp == null) {
-			GeoAnalysis.info(shell, TITLE_SAVE, "Start a layer with \"Vector Layer\" first (also to continue a layer of the ROI Manager).");
-			return;
+			GeoAnalysis.info(shell, title, "Start a layer with \"Vector Layer\" first (also to continue a layer of the ROI Manager).");
+			return null;
 		}
 		List<Roi> rois = rois(rm, a.group);
 		if (rois.isEmpty()) {
-			GeoAnalysis.info(shell, TITLE_SAVE, "The layer " + a.name + " has no features.");
-			return;
+			GeoAnalysis.info(shell, title, "The layer " + a.name + " has no features.");
+			return null;
 		}
-		/* The values must fit the declared types (checked before a file is written) */
+		/* The values must fit the declared types (checked before anything is written) */
 		for (Roi r : rois) {
 			Map<String, String> values = GdalExport.attributes(r);
 			for (Map.Entry<String, String> t : a.types.entrySet()) {
@@ -1109,11 +1117,31 @@ final class GeoVectorLayer {
 				try {
 					value(fieldType(t.getValue()), v);
 				} catch (IllegalArgumentException e) {
-					GeoAnalysis.info(shell, TITLE_SAVE, e.getMessage() + " (field " + t.getKey() + ", " + r.getName() + "): correct it in the Table view.");
-					return;
+					GeoAnalysis.info(shell, title, e.getMessage() + " (field " + t.getKey() + ", " + r.getName() + "): correct it in the Table view.");
+					return null;
 				}
 			}
 		}
+		for (Roi r : rois) {
+			declare(r, a.name, a.types);
+		}
+		return new Layer(a.name, imp, rois.toArray(new Roi[0]));
+	}
+
+	/**
+	 * Saves the layer being edited (else asks for a layer of the ROI Manager) as
+	 * GeoPackage with the declared field types.
+	 *
+	 * @param as asks for the file (else the file of the layer, if any)
+	 */
+	static void save(Shell shell, boolean as) {
+		Layer layer = declaredLayer(shell, TITLE_SAVE);
+		if (layer == null) {
+			return;
+		}
+		Active a = active;
+		ImagePlus imp = layer.imp();
+		List<Roi> rois = List.of(layer.rois());
 		Path file = a.file;
 		if (file == null || as) {
 			FileDialog fd = new FileDialog(shell, SWT.SAVE);
@@ -1128,10 +1156,6 @@ final class GeoVectorLayer {
 				return;
 			}
 			file = Path.of(f.toLowerCase(Locale.ROOT).endsWith(".gpkg") ? f : f + ".gpkg");
-		}
-		/* The declared fields for all features (also those drawn before a field was added) */
-		for (Roi r : rois) {
-			declare(r, a.name, a.types);
 		}
 		Path target = file;
 		Exception[] failed = new Exception[1];

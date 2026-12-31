@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Bio7 icon (drawn in typical colors) for com.eco.bio7/icons/geo/databaseconnections.svg -->
+<svg xmlns="http://www.w3.org/2000/svg" version="1.1" width="16" height="16" viewBox="0 0 16 16">
+<path d="M1.5 3.5 V12 A4.5 1.8 0 0 0 10.5 12 V3.5" fill="#cedff7"  stroke="#2a62c0" stroke-width="1.1"/>
+<ellipse cx="6" cy="3.5" rx="4.5" ry="1.8" fill="#eef4fc" stroke="#2a62c0" stroke-width="1.1"/>
+<path d="M1.5 7.8 A4.5 1.8 0 0 0 10.5 7.8" fill="none" stroke="#2a62c0" stroke-width="0.9"/>
+<path d="M11.5 9.5 H15 V13.5 H11.5 Z M15 11.5 H16 M12.5 9.5 V8 M14 9.5 V8 M11.5 11.5 H9.5" fill="#13757d" fill-opacity="0.35" stroke="#13757d" stroke-width="1.1" stroke-linejoin="round" stroke-linecap="round"/>
+</svg>

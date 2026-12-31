@@ -77,7 +77,7 @@ public class CustomTheme {
 	public static final String[] STYLE_LABELS = { "Flat", "Gradient", "Raised" };
 	/* The styles of the push buttons in the views (see ThemeButtons) */
 	public static final String[] BUTTON_STYLES = { "native", "flat", "rounded", "round", "soft", "tinted", "glass", "milk", "modern" };
-	public static final String[] BUTTON_STYLE_LABELS = { "Native (or the icon preferences)", "Flat", "Rounded", "Round", "Soft raised", "Tinted raised",
+	public static final String[] BUTTON_STYLE_LABELS = { "Native (or the Bio7 view buttons style)", "Flat", "Rounded", "Round", "Soft raised", "Tinted raised",
 			"Glass", "Milk glass", "Modern" };
 	/* The icon styles ("": the icon style of the icon preferences, see IconColors) */
 	public static final String[] ICON_STYLES = { "", "original", "one", "typical", "drawn" };

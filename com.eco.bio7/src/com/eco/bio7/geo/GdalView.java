@@ -79,6 +79,10 @@ public class GdalView extends ViewPart {
 			{ "Export", "Save Georeferenced Image (GeoTIFF, COG, PNG, ...)", "icons/geo/saveraster.svg", "com.eco.bio7.gdal.exportGeoTiff", //
 					"Export ROIs as Vector Layers", "icons/geo/saverois.svg", EXPORT_ROIS, //
 					"Export ROIs as GPX (Waypoints, Tracks)", "icons/geo/savegpx.svg", "tool:savegpx" },
+			{ "Database", "Load from a Database (PostGIS, SpatiaLite, GeoPackage)", "icons/geo/opendatabase.svg", "tool:dbload", //
+					"Save to a Database (ROIs, Vector Layer, Vector File, Raster)", "icons/geo/savedatabase.svg", "tool:dbsave", //
+					"SQL Console (Queries and Commands)", "icons/geo/sqlconsole.svg", "tool:dbsql", //
+					"Database Connections", "icons/geo/databaseconnections.svg", "tool:dbconnections" },
 			{ "Map", "Map Layout (PDF, SVG, PNG)", "icons/geo/maplayout.svg", "tool:maplayout", //
 					"Last Map Layout Again", "icons/geo/maplayoutagain.svg", "tool:maplayoutagain", //
 					"Add a Plot or Image to the Map Preview (R, Python, SVG, ...)", "icons/geo/mapplot.svg", "tool:mapplot" },
@@ -141,6 +145,10 @@ public class GdalView extends ViewPart {
 			"tool:maplayout", "A printable map of the current image as PDF, SVG or PNG (or a preview): modern or classic styles with a title, a description, a grid (longitude/latitude or map coordinates), a north arrow or compass rose, a scale bar with the map scale, a legend (vector layers, raster classes or values), a calibration bar, an overview map, a text box, a logo and the credits with the coordinate system and the attribution of a background map; in the preview the elements can be moved and resized (double-click, drag), then Map Layout exports the preview", //
 			"tool:mapplot", "Adds the current plot of R or figure of Python (transferred as SVG: vectors in the SVG export), an image of ImageJ or a file to the map preview, to move and resize it; texts, arrows and shapes added to the preview overlay are exported too", //
 			"tool:maplayoutagain", "Writes the last map layout again with the same options (e.g., after editing the ROIs or the display range)", //
+			"tool:dbload", "Loads tables of a database (PostGIS, SpatiaLite, GeoPackage, File Geodatabase, DuckDB) or the result of an SQL query as map or as ROIs of the current image, rasters of PostGIS and GeoPackage as images: optionally only the area of the image and the features or tiles of a filter (WHERE)", //
+			"tool:dbsave", "Saves the ROIs of the current image, the vector layer being digitized or a vector file as tables of a database (PostGIS, SpatiaLite, GeoPackage, File Geodatabase, DuckDB), the pixels of the image as raster table (PostGIS in tiles with overviews, GeoPackage): new, overwritten or appended, optionally reprojected", //
+			"tool:dbsql", "Runs SQL statements with a database connection (PostGIS, SpatiaLite, GeoPackage, File Geodatabase, DuckDB, also over GeoParquet files): the rows of a query as sheet of the Table view, a query with geometries as map or ROIs, commands with the number of changed rows; asks before deleting data, a test is rolled back; history and R and Python code", //
+			"tool:dbconnections", "Adds, edits, tests and deletes the connections to databases (PostGIS server, SpatiaLite, GeoPackage, File Geodatabase or DuckDB file); a password is kept in the secure storage of Eclipse or for the session", //
 			"tool:savelayer", "Saves the layer being digitized as GeoPackage with the declared field types (again to the same file; open it with \"Vector as ROIs\" to continue)", //
 			"tool:tableattr", "Writes the current sheet to the attributes of the ROIs: a sheet of \"ROI Attributes to the Table\" (all columns), or a table with a column \"name\" (e.g. results of R) by the names of the ROIs", //
 			"tool:batch", "Processes the raster files of a folder and its subfolders: drone photos rectified with the position, view and lens of each photo, RPC orthorectification, reprojection, format conversion, clipping to polygons, terrain, band math or overviews; on several cores with progress, cancel and a log in the Table view", //
@@ -469,6 +477,10 @@ public class GdalView extends ViewPart {
 				case "mapplot" -> GeoMapLayout.addPlot(shell);
 				case "opengpx" -> GeoGpx.open(shell);
 				case "savegpx" -> GeoGpx.export(shell);
+				case "dbload" -> GeoDatabase.load(shell);
+				case "dbsave" -> GeoDatabase.save(shell);
+				case "dbsql" -> GeoDatabaseSql.open(shell);
+				case "dbconnections" -> GeoDatabase.connections(shell);
 				default -> {
 				}
 				}

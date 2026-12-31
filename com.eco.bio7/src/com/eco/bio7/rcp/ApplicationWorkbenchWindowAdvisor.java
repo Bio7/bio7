@@ -267,6 +267,12 @@ public class ApplicationWorkbenchWindowAdvisor extends WorkbenchWindowAdvisor {
 			/* The icons keep their colors! */
 			e.printStackTrace();
 		}
+		/* The icons of the toolbars, tabs and buttons in the sizes of the preferences */
+		try {
+			IconSize.install(PlatformUI.getWorkbench());
+		} catch (Throwable e) {
+			e.printStackTrace();
+		}
 		IWorkspace workspace = ResourcesPlugin.getWorkspace();
 		IResourceChangeListener listener = new IResourceChangeListener() {
 			public void resourceChanged(IResourceChangeEvent event) {

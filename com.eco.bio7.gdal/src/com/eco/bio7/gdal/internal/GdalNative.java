@@ -84,7 +84,7 @@ public final class GdalNative {
 			GDALWarp, GDALVectorTranslateOptionsNew, GDALVectorTranslateOptionsFree, GDALVectorTranslate, GDALInfoOptionsNew, GDALInfoOptionsFree,
 			GDALInfo;
 	/* ogr */
-	public final MethodHandle GDALDatasetGetLayerCount, GDALDatasetGetLayer, OGR_L_GetName, OGR_L_GetFeatureCount, OGR_L_ResetReading,
+	public final MethodHandle GDALDatasetGetLayerCount, GDALDatasetGetLayer, OGR_L_GetName, OGR_L_GetFIDColumn, OGR_L_GetFeatureCount, OGR_L_ResetReading,
 			OGR_L_GetNextFeature, OGR_L_GetLayerDefn, OGR_L_GetSpatialRef, OGR_L_GetGeomType, OGR_L_GetExtent, OGR_FD_GetFieldCount,
 			OGR_FD_GetFieldDefn, OGR_Fld_GetNameRef, OGR_Fld_GetType, OGR_Fld_GetSubType, OGR_Fld_SetSubType, OGR_F_GetFieldAsBinary, OGR_F_SetFieldBinary, OGR_F_IsFieldSetAndNotNull, OGR_F_GetFieldAsString,
 			OGR_F_GetFieldAsDouble, OGR_F_GetFieldAsInteger64, OGR_F_GetGeometryRef, OGR_F_GetFID, OGR_F_Destroy, OGR_G_ExportToWkt,
@@ -175,6 +175,7 @@ public final class GdalNative {
 		GDALDatasetGetLayerCount = need("GDALDatasetGetLayerCount", ip);
 		GDALDatasetGetLayer = need("GDALDatasetGetLayer", FunctionDescriptor.of(ADDRESS, ADDRESS, JAVA_INT));
 		OGR_L_GetName = need("OGR_L_GetName", pp);
+		OGR_L_GetFIDColumn = need("OGR_L_GetFIDColumn", pp);
 		OGR_L_GetFeatureCount = need("OGR_L_GetFeatureCount", FunctionDescriptor.of(JAVA_LONG, ADDRESS, JAVA_INT));
 		OGR_L_ResetReading = need("OGR_L_ResetReading", pv);
 		OGR_L_GetNextFeature = need("OGR_L_GetNextFeature", FunctionDescriptor.of(ADDRESS, ADDRESS));

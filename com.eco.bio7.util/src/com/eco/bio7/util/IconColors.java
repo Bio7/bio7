@@ -59,6 +59,14 @@ public final class IconColors {
 	public static final String DETAIL_DARK = "ICON_DETAIL_DARK";
 	/** Preference key: the icon style (original, one, typical or drawn). */
 	public static final String STYLE = "ICON_STYLE";
+	/** The size of the icons of the main toolbar in points (default 20, 16 is the size of Eclipse). */
+	public static final String TOOLBAR_ICON_SIZE = "TOOLBAR_ICON_SIZE";
+	/** The size of the tools of the ImageJ toolbar in points (16: the size of ImageJ). */
+	public static final String IMAGEJ_TOOLBAR_ICON_SIZE = "IMAGEJ_TOOLBAR_ICON_SIZE";
+	/** The size of the icons of the view toolbars and tabs in points. */
+	public static final String VIEW_ICON_SIZE = "VIEW_ICON_SIZE";
+	/** The size of the icons of the buttons of the Bio7 views in points. */
+	public static final String BUTTON_ICON_SIZE = "BUTTON_ICON_SIZE";
 	/** Icon style: the Bio7 green. */
 	public static final String STYLE_ORIGINAL = "original";
 	/** The icon style of the active custom theme (empty: the icon style of the preferences). */
@@ -113,6 +121,10 @@ public final class IconColors {
 		/* Without a stored style: the colors of earlier versions (one color if enabled) */
 		store.setDefault(STYLE, store.getBoolean(ENABLED) ? STYLE_ONE : STYLE_ORIGINAL);
 		store.setDefault(ButtonStyle.STYLE, ButtonStyle.NATIVE);
+		store.setDefault(TOOLBAR_ICON_SIZE, 20);
+		store.setDefault(VIEW_ICON_SIZE, 16);
+		store.setDefault(IMAGEJ_TOOLBAR_ICON_SIZE, 16);
+		store.setDefault(BUTTON_ICON_SIZE, 16);
 		return store;
 	}
 
@@ -229,13 +241,14 @@ public final class IconColors {
 	 * a *.svg icon is returned with the icon color.
 	 */
 	public static ImageDescriptor imageDescriptorFromPlugin(String bundleId, String path) {
+		/* The created images keep their source (rendered again in a larger icon size) */
 		if (isActive() && isSvg(path)) {
 			URL url = recolored(bundleId, path);
 			if (url != null) {
-				return ImageDescriptor.createFromURL(url);
+				return IconSources.track(ImageDescriptor.createFromURL(url));
 			}
 		}
-		return AbstractUIPlugin.imageDescriptorFromPlugin(bundleId, path);
+		return IconSources.track(AbstractUIPlugin.imageDescriptorFromPlugin(bundleId, path));
 	}
 
 	/**

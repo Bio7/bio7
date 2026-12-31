@@ -203,6 +203,7 @@ public final class VectorLayer implements AutoCloseable {
 					int unused = (int) g.OGR_F_SetGeometryDirectly.invokeExact(f, geom);
 				}
 				g.CPLErrorReset.invokeExact();
+				Gdal.clearErrors();
 				int err = (int) g.OGR_L_CreateFeature.invokeExact(h(), f);
 				if (err != 0) {
 					throw Gdal.error("The feature could not be added to " + name());
@@ -240,6 +241,16 @@ public final class VectorLayer implements AutoCloseable {
 	public String name() {
 		try {
 			return GdalNative.string((MemorySegment) Gdal.native_().OGR_L_GetName.invokeExact(h()));
+		} catch (Throwable t) {
+			throw Gdal.wrap(t);
+		}
+	}
+
+	/** The name of the column of the feature ids (e.g. "fid"), null if none. */
+	public String fidColumn() {
+		try {
+			String c = GdalNative.string((MemorySegment) Gdal.native_().OGR_L_GetFIDColumn.invokeExact(h()));
+			return c == null || c.isEmpty() ? null : c;
 		} catch (Throwable t) {
 			throw Gdal.wrap(t);
 		}

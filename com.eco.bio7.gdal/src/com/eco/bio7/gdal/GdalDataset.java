@@ -317,6 +317,7 @@ public final class GdalDataset implements AutoCloseable {
 	public VectorLayer createLayer(String name, SpatialReference srs, GeometryType type, String... options) {
 		try (Arena a = Arena.ofConfined()) {
 			Gdal.native_().CPLErrorReset.invokeExact();
+			Gdal.clearErrors();
 			/* A local variable: a conditional expression as argument of invokeExact has the type Object */
 			MemorySegment srsHandle = srs == null ? MemorySegment.NULL : srs.handle();
 			MemorySegment l = (MemorySegment) Gdal.native_().GDALDatasetCreateLayer.invokeExact(handle(), GdalNative.cstring(a, name), srsHandle,
@@ -345,6 +346,7 @@ public final class GdalDataset implements AutoCloseable {
 	public VectorLayer executeSql(String sql, String dialect) {
 		try (Arena a = Arena.ofConfined()) {
 			Gdal.native_().CPLErrorReset.invokeExact();
+			Gdal.clearErrors();
 			MemorySegment l = (MemorySegment) Gdal.native_().GDALDatasetExecuteSQL.invokeExact(handle(), GdalNative.cstring(a, sql), MemorySegment.NULL,
 					GdalNative.cstringOrNull(a, dialect));
 			if (GdalNative.isNull(l)) {

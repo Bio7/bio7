@@ -81,6 +81,21 @@ final class MapGraphics extends Graphics2D {
 		this.whiteTransparent = whiteTransparent;
 	}
 
+	/*
+	 * JSVG refuses documents with more than 2000 drawn elements by default; a plot
+	 * of R or Python with many points has far more (one path per point). The
+	 * nesting limits (against recursive files) stay as they are.
+	 */
+	private static final com.github.weisj.jsvg.parser.LoaderContext SVG_CONTEXT = com.github.weisj.jsvg.parser.LoaderContext.builder()
+			.documentLimits(new com.github.weisj.jsvg.parser.DocumentLimits(com.github.weisj.jsvg.parser.DocumentLimits.DEFAULT.maxNestingDepth(),
+					com.github.weisj.jsvg.parser.DocumentLimits.DEFAULT.maxUseNestingDepth(), 1_000_000))
+			.build();
+
+	/** Loads an SVG file (also a plot with many elements); null if it cannot be read. */
+	static com.github.weisj.jsvg.SVGDocument loadSvg(String file) throws IOException {
+		return new com.github.weisj.jsvg.parser.SVGLoader().load(Path.of(file).toUri().toURL(), SVG_CONTEXT);
+	}
+
 	/**
 	 * Draws an SVG file as vectors into the rectangle of the canvas (page units).
 	 *
@@ -89,7 +104,7 @@ final class MapGraphics extends Graphics2D {
 	static boolean drawSvg(MapCanvas canvas, String file, double x, double y, double w, double h, double opacity, boolean whiteTransparent) throws IOException {
 		com.github.weisj.jsvg.SVGDocument doc;
 		try {
-			doc = new com.github.weisj.jsvg.parser.SVGLoader().load(Path.of(file).toUri().toURL());
+			doc = loadSvg(file);
 		} catch (IOException | RuntimeException e) {
 			return false;
 		}

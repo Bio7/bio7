@@ -68,10 +68,22 @@ public class IJtoolbar extends ViewPart {
 		if (window == null) {
 			return;
 		}
+		/* Each perspective has its own orientation of the toolbar (default: horizontal) */
+		window.addPerspectiveListener(new org.eclipse.ui.PerspectiveAdapter() {
+			@Override
+			public void perspectiveActivated(IWorkbenchPage page, org.eclipse.ui.IPerspectiveDescriptor perspective) {
+				applyOrientation(page);
+			}
+		});
 		Toolbar.addLayoutListener(() -> {
+			boolean byUser = !applying;
+			if (byUser) {
+				rememberOrientation(window.getActivePage());
+			}
+			/* Switched to vertical by the user: detached; by the orientation of the perspective: only fitted */
 			boolean turnedVertical = Toolbar.isVertical() && !wasVertical;
 			wasVertical = Toolbar.isVertical();
-			later(window.getActivePage(), turnedVertical);
+			later(window.getActivePage(), byUser && turnedVertical);
 		});
 		/* The status text of the vertical toolbar in the status bar of the workbench window */
 		ImageJ.setStatusHandler(text -> {
@@ -80,7 +92,41 @@ public class IJtoolbar extends ViewPart {
 				manager.setMessage(text);
 			}
 		});
+		applyOrientation(window.getActivePage());
 		wasVertical = Toolbar.isVertical();
+	}
+
+	/* True while the orientation of the activated perspective is applied */
+	private static boolean applying;
+
+	private static String orientationKey(IWorkbenchPage page) {
+		return "IMAGEJ_TOOLBAR_VERTICAL_" + page.getPerspective().getId();
+	}
+
+	/* The orientation chosen in a perspective (stored, default: horizontal) */
+	private static void applyOrientation(IWorkbenchPage page) {
+		if (page == null || page.getPerspective() == null || !Toolbar.isVerticalAvailable()) {
+			return;
+		}
+		boolean vertical = Activator.getDefault().getPreferenceStore().getBoolean(orientationKey(page));
+		applying = true;
+		try {
+			Toolbar.setVertical(vertical);
+		} finally {
+			applying = false;
+		}
+	}
+
+	private static void rememberOrientation(IWorkbenchPage page) {
+		if (page == null || page.getPerspective() == null) {
+			return;
+		}
+		org.eclipse.jface.preference.IPreferenceStore store = Activator.getDefault().getPreferenceStore();
+		if (Toolbar.isVertical()) {
+			store.setValue(orientationKey(page), true);
+		} else {
+			store.setToDefault(orientationKey(page));
+		}
 	}
 
 	private static org.eclipse.jface.action.IStatusLineManager statusLine(IWorkbenchWindow window) {

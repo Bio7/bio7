@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Bio7 icon: SQL console of the databases (a database with a prompt) -->
+<svg xmlns="http://www.w3.org/2000/svg" version="1.1" width="16" height="16" viewBox="0 0 16 16">
+<path d="M1.5 3.5 V12 A4.5 1.8 0 0 0 10.5 12 V3.5" fill="#638d43" fill-opacity="0.3" stroke="#638d43" stroke-width="1.1"/>
+<ellipse cx="6" cy="3.5" rx="4.5" ry="1.8" fill="#ffffff" stroke="#638d43" stroke-width="1.1"/>
+<path d="M1.5 7.8 A4.5 1.8 0 0 0 10.5 7.8" fill="none" stroke="#638d43" stroke-width="0.9"/>
+<rect x="8.5" y="8.5" width="7" height="6.5" rx="0.8" fill="#ffffff" stroke="#638d43" stroke-width="1"/>
+<path d="M10 10.5 L11.8 11.8 L10 13.1 M12.6 13.3 H14.3" fill="none" stroke="#638d43" stroke-width="1" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

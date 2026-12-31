@@ -16,7 +16,11 @@ import static java.lang.foreign.ValueLayout.ADDRESS;
 import static java.lang.foreign.ValueLayout.JAVA_INT;
 
 import java.lang.foreign.Arena;
+import java.lang.foreign.FunctionDescriptor;
+import java.lang.foreign.Linker;
 import java.lang.foreign.MemorySegment;
+import java.lang.invoke.MethodHandles;
+import java.lang.invoke.MethodType;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -128,9 +132,13 @@ public final class Gdal {
 					g.CPLSetConfigOption.invokeExact(GdalNative.cstring(a, "PROJ_LIB"), GdalNative.cstring(a, proj.toString()));
 				}
 			}
-			/* The errors are exceptions (not printed by GDAL) */
-			if (g.CPLQuietErrorHandler != null) {
-				MemorySegment unused = (MemorySegment) g.CPLSetErrorHandler.invokeExact(g.CPLQuietErrorHandler);
+			/* The errors are exceptions (not printed by GDAL): the failures are recorded for the messages */
+			MemorySegment handler = errorHandler();
+			if (handler == null) {
+				handler = g.CPLQuietErrorHandler;
+			}
+			if (handler != null) {
+				MemorySegment unused = (MemorySegment) g.CPLSetErrorHandler.invokeExact(handler);
 			}
 			g.GDALAllRegister.invokeExact();
 			version = GdalNative.string((MemorySegment) g.GDALVersionInfo.invokeExact(GdalNative.cstring(a, "RELEASE_NAME")));
@@ -184,12 +192,41 @@ public final class Gdal {
 		return open(path, OF_RASTER | OF_VECTOR | OF_UPDATE);
 	}
 
+	/** Opens a vector dataset for reading (a file or a database, e.g. "PG:dbname='gis'"). */
+	public static GdalDataset openVector(String path) {
+		return open(path, OF_VECTOR);
+	}
+
+	/** Opens a raster dataset for reading (e.g., a raster of PostGIS: "PG:dbname='gis' table='dem' mode=2"). */
+	public static GdalDataset openRaster(String path) {
+		return open(path, OF_RASTER);
+	}
+
+	/** Opens a vector dataset for reading and writing (a file or a database). */
+	public static GdalDataset openVectorForUpdate(String path) {
+		return open(path, OF_VECTOR | OF_UPDATE);
+	}
+
 	static GdalDataset open(String path, int flags) {
+		return open(path, flags, new String[0]);
+	}
+
+	/**
+	 * Opens a vector dataset with open options of the driver (e.g.,
+	 * "ADBC_DRIVER=/path/libduckdb.dylib" for the ADBC driver).
+	 */
+	public static GdalDataset openVector(String path, String... openOptions) {
+		return open(path, OF_VECTOR, openOptions);
+	}
+
+	static GdalDataset open(String path, int flags, String[] openOptions) {
 		GdalNative g = native_();
 		try (Arena a = Arena.ofConfined()) {
 			g.CPLErrorReset.invokeExact();
+			clearErrors();
+			MemorySegment oo = openOptions == null || openOptions.length == 0 ? MemorySegment.NULL : GdalNative.stringList(a, Arrays.asList(openOptions));
 			MemorySegment h = (MemorySegment) g.GDALOpenEx.invokeExact(GdalNative.cstring(a, path), flags | OF_VERBOSE_ERROR, MemorySegment.NULL,
-					MemorySegment.NULL, MemorySegment.NULL);
+					oo, MemorySegment.NULL);
 			if (GdalNative.isNull(h)) {
 				throw error("The file could not be opened: " + path);
 			}
@@ -213,6 +250,7 @@ public final class Gdal {
 				throw new GdalException("Unknown GDAL driver: " + driver);
 			}
 			g.CPLErrorReset.invokeExact();
+			clearErrors();
 			MemorySegment h = (MemorySegment) g.GDALCreate.invokeExact(drv, GdalNative.cstring(a, path), width, height, bands, type.code,
 					GdalNative.stringList(a, Arrays.asList(options)));
 			if (GdalNative.isNull(h)) {
@@ -243,6 +281,7 @@ public final class Gdal {
 				throw new GdalException("Unknown GDAL driver: " + driver);
 			}
 			g.CPLErrorReset.invokeExact();
+			clearErrors();
 			MemorySegment h = (MemorySegment) g.GDALCreate.invokeExact(drv, GdalNative.cstring(a, path), 0, 0, 0, GdalDataType.UNKNOWN.code,
 					GdalNative.stringList(a, Arrays.asList(options)));
 			if (GdalNative.isNull(h)) {
@@ -307,6 +346,7 @@ public final class Gdal {
 			try {
 				MemorySegment usage = a.allocate(JAVA_INT);
 				g.CPLErrorReset.invokeExact();
+				clearErrors();
 				MemorySegment h = (MemorySegment) g.GDALTranslate.invokeExact(GdalNative.cstring(a, destination), source.handle(), opts, usage);
 				if (GdalNative.isNull(h)) {
 					throw error("gdal_translate failed: " + destination);
@@ -342,6 +382,7 @@ public final class Gdal {
 				sources.set(ADDRESS, 0, source.handle());
 				MemorySegment usage = a.allocate(JAVA_INT);
 				g.CPLErrorReset.invokeExact();
+				clearErrors();
 				MemorySegment h = (MemorySegment) g.GDALWarp.invokeExact(GdalNative.cstring(a, destination), MemorySegment.NULL, 1, sources, opts, usage);
 				if (GdalNative.isNull(h)) {
 					throw error("gdalwarp failed: " + destination);
@@ -378,6 +419,7 @@ public final class Gdal {
 				sources.set(ADDRESS, 0, source.handle());
 				MemorySegment usage = a.allocate(JAVA_INT);
 				g.CPLErrorReset.invokeExact();
+				clearErrors();
 				MemorySegment h = (MemorySegment) g.GDALVectorTranslate.invokeExact(GdalNative.cstring(a, destination), MemorySegment.NULL, 1, sources,
 						opts, usage);
 				if (GdalNative.isNull(h)) {
@@ -425,6 +467,7 @@ public final class Gdal {
 			}
 			try {
 				g.CPLErrorReset.invokeExact();
+				clearErrors();
 				MemorySegment h = (MemorySegment) g.GDALDEMProcessing.invokeExact(GdalNative.cstring(a, destination), source.handle(),
 						GdalNative.cstring(a, processing), GdalNative.cstringOrNull(a, colorFile), opts, a.allocate(JAVA_INT));
 				if (GdalNative.isNull(h)) {
@@ -474,6 +517,7 @@ public final class Gdal {
 					files = GdalNative.stringList(a, names);
 				}
 				g.CPLErrorReset.invokeExact();
+				clearErrors();
 				MemorySegment h = (MemorySegment) g.GDALBuildVRT.invokeExact(GdalNative.cstring(a, destination), n, handles, files, opts, a.allocate(JAVA_INT));
 				if (GdalNative.isNull(h)) {
 					throw error("gdalbuildvrt failed: " + destination);
@@ -518,6 +562,7 @@ public final class Gdal {
 			}
 			try {
 				g.CPLErrorReset.invokeExact();
+				clearErrors();
 				/* Local variables: a conditional expression as argument of invokeExact has the type Object */
 				MemorySegment dest = target == null ? GdalNative.cstring(a, destination) : MemorySegment.NULL;
 				MemorySegment targetHandle = target == null ? MemorySegment.NULL : target.handle();
@@ -557,6 +602,7 @@ public final class Gdal {
 			}
 			try {
 				g.CPLErrorReset.invokeExact();
+				clearErrors();
 				MemorySegment h = (MemorySegment) g.GDALGrid.invokeExact(GdalNative.cstring(a, destination), points.handle(), opts, a.allocate(JAVA_INT));
 				if (GdalNative.isNull(h)) {
 					throw error("gdal_grid failed: " + destination);
@@ -619,6 +665,7 @@ public final class Gdal {
 			}
 			try {
 				g.CPLErrorReset.invokeExact();
+				clearErrors();
 				double v = area ? (double) g.OGR_G_GeodesicArea.invokeExact(geom) : (double) g.OGR_G_GeodesicLength.invokeExact(geom);
 				if (v < 0) {
 					throw error("The " + (area ? "area" : "length") + " on the ellipsoid could not be computed");
@@ -732,7 +779,79 @@ public final class Gdal {
 				/* No message */
 			}
 		}
+		/*
+		 * The first failure is often the cause (e.g., an error of the database), the
+		 * last one a summary (e.g., "Terminating translation prematurely")
+		 */
+		String first = firstFailure();
+		if (first != null && !first.isBlank() && (msg == null || !msg.contains(first))) {
+			msg = msg == null || msg.isBlank() || first.contains(msg) ? first : first + "\n" + msg;
+		}
 		return new GdalException(msg == null || msg.isBlank() ? what : what + ": " + msg);
+	}
+
+	/*
+	 * The recent failures reported by GDAL with their number. Not per thread:
+	 * GDAL reports some errors on its worker threads (e.g., ogr2ogr reads the
+	 * features in a thread). An operation takes the first failure after its reset.
+	 */
+	private static final java.util.ArrayDeque<Object[]> FAILURES = new java.util.ArrayDeque<Object[]>();
+	private static long failureCount;
+	/* The number of the last failure when the operation of this thread started */
+	private static final ThreadLocal<Long> START = ThreadLocal.withInitial(() -> Long.MAX_VALUE);
+	private static MemorySegment errorHandler;
+
+	/** Starts an operation of this thread: older failures are not reported (with CPLErrorReset). */
+	static void clearErrors() {
+		synchronized (FAILURES) {
+			START.set(failureCount);
+		}
+	}
+
+	/* The first failure since the start of the operation of this thread (null: none) */
+	private static String firstFailure() {
+		synchronized (FAILURES) {
+			long start = START.get();
+			START.set(Long.MAX_VALUE);
+			for (Object[] f : FAILURES) {
+				if ((Long) f[0] > start) {
+					return ((String) f[1]).trim();
+				}
+			}
+			return null;
+		}
+	}
+
+	/* The error handler of GDAL (called on the thread of the error): records the failures, prints nothing */
+	@SuppressWarnings("unused")
+	private static void onError(int errorClass, int number, MemorySegment message) {
+		try {
+			/* CE_Failure 3, CE_Fatal 4 */
+			if (errorClass >= 3) {
+				String text = GdalNative.string(message);
+				synchronized (FAILURES) {
+					FAILURES.addLast(new Object[] { ++failureCount, text == null ? "" : text });
+					while (FAILURES.size() > 32) {
+						FAILURES.removeFirst();
+					}
+				}
+			}
+		} catch (Throwable t) {
+			/* Never an exception in the native code */
+		}
+	}
+
+	/* The upcall of the error handler (null if it can't be created: the quiet handler of GDAL) */
+	private static synchronized MemorySegment errorHandler() {
+		if (errorHandler == null) {
+			try {
+				var h = MethodHandles.lookup().findStatic(Gdal.class, "onError", MethodType.methodType(void.class, int.class, int.class, MemorySegment.class));
+				errorHandler = Linker.nativeLinker().upcallStub(h, FunctionDescriptor.ofVoid(JAVA_INT, JAVA_INT, GdalNative.C_POINTER), Arena.global());
+			} catch (ReflectiveOperationException | RuntimeException e) {
+				return null;
+			}
+		}
+		return errorHandler;
 	}
 
 	static GdalException wrap(Throwable t) {

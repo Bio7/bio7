@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!-- Bio7 icon from com.eco.bio7/icons/maintoolbar/Button_Template_Views.svg (g067) -->
-<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" version="1.1" width="16" height="16" viewBox="5587.360 -1407.330 990.490 990.490">
+<!-- Adapted from the R logo, (c) 2016 The R Foundation, licensed under CC BY-SA 4.0 (https://creativecommons.org/licenses/by-sa/4.0/); changes: simplified and redrawn for 16 pixels, recolored. This icon is licensed under CC BY-SA 4.0. -->
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" version="1.1" width="16" height="16" viewBox="5544.290 -1450.400 1076.620 1076.620">
   <defs
      id="defs1" />
   <g

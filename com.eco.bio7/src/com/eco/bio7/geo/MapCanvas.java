@@ -763,6 +763,15 @@ abstract class MapCanvas {
 		/* The contents of the pages before the current one */
 		private final List<String> pages = new ArrayList<>();
 		private final String title;
+		/* The images already in the file (the same image drawn again, e.g. on several pages): their index */
+		private final Map<String, Integer> imageIds = new LinkedHashMap<>();
+		/* The trim box (the page for a print shop) at the offset with the bleed around it, null without */
+		private double[] boxes;
+
+		/** The page (w x h at the offset) and its bleed for a print shop: the trim and bleed boxes of the pages. */
+		void boxes(double offset, double bleed, double w, double h) {
+			boxes = new double[] { offset, bleed, w, h };
+		}
 
 		Pdf(double width, double height, String title) {
 			super(width, height);
@@ -853,6 +862,15 @@ abstract class MapCanvas {
 
 		/* An image as XObject (with a soft mask for transparent pixels): its index */
 		private int addImage(int[] argb, int w, int h, boolean smooth) throws IOException {
+			long hash = 0xcbf29ce484222325L;
+			for (int v : argb) {
+				hash = (hash ^ v) * 0x100000001b3L;
+			}
+			String key = w + "x" + h + (smooth ? "s" : "") + ":" + java.util.Arrays.hashCode(argb) + ":" + hash;
+			Integer known = imageIds.get(key);
+			if (known != null) {
+				return known;
+			}
 			byte[] rgb = new byte[w * h * 3];
 			byte[] alpha = null;
 			for (int i = 0; i < argb.length; i++) {
@@ -874,6 +892,7 @@ abstract class MapCanvas {
 			int id = images.size();
 			images.add(new byte[][] { deflate(rgb), alpha == null ? null : deflate(alpha) });
 			imageInfo.add(new int[] { w, h, smooth ? 1 : 0 });
+			imageIds.put(key, id);
 			return id;
 		}
 
@@ -956,7 +975,13 @@ abstract class MapCanvas {
 				obj += im[1] == null ? 1 : 2;
 			}
 			for (int i = 0; i < all.size(); i++) {
-				objects.add(ascii("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 " + f(width) + " " + f(height) + "] /Resources " + res + " /Contents "
+				String box = "";
+				if (boxes != null) {
+					double o = boxes[0], b = boxes[1];
+					box = " /TrimBox [" + f(o) + " " + f(o) + " " + f(o + boxes[2]) + " " + f(o + boxes[3]) + "] /BleedBox [" + f(o - b) + " " + f(o - b) + " "
+							+ f(o + boxes[2] + b) + " " + f(o + boxes[3] + b) + "]";
+				}
+				objects.add(ascii("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 " + f(width) + " " + f(height) + "]" + box + " /Resources " + res + " /Contents "
 						+ (pageStart + 2 * i + 1) + " 0 R >>"));
 				objects.add(stream("", deflate(all.get(i).getBytes(WIN_ANSI))));
 			}

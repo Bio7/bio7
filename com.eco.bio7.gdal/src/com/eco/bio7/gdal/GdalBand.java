@@ -172,6 +172,7 @@ public final class GdalBand {
 			mm.set(JAVA_DOUBLE, 0, Double.NaN);
 			mm.set(JAVA_DOUBLE, 8, Double.NaN);
 			Gdal.native_().CPLErrorReset.invokeExact();
+			Gdal.clearErrors();
 			Gdal.native_().GDALComputeRasterMinMax.invokeExact(h(), approximate ? 1 : 0, mm);
 			return mm.toArray(JAVA_DOUBLE);
 		} catch (Throwable t) {
@@ -301,6 +302,7 @@ public final class GdalBand {
 		try (Arena a = Arena.ofConfined()) {
 			MemorySegment buf = a.allocate(layout, (long) bw * bh);
 			Gdal.native_().CPLErrorReset.invokeExact();
+			Gdal.clearErrors();
 			int err = (int) Gdal.native_().GDALRasterIO.invokeExact(h(), GF_READ, x, y, w, h, buf, bw, bh, type.code, 0, 0);
 			if (err != 0) {
 				throw Gdal.error("The pixels could not be read (band " + index + ")");
@@ -367,6 +369,7 @@ public final class GdalBand {
 			MemorySegment buf = a.allocate(layout, (long) w * h);
 			MemorySegment.copy(array, 0, buf, layout, 0, w * h);
 			Gdal.native_().CPLErrorReset.invokeExact();
+			Gdal.clearErrors();
 			int err = (int) Gdal.native_().GDALRasterIO.invokeExact(h(), GF_WRITE, x, y, w, h, buf, w, h, type.code, 0, 0);
 			if (err != 0) {
 				throw Gdal.error("The pixels could not be written (band " + index + ")");
@@ -412,6 +415,7 @@ public final class GdalBand {
 		opts.addAll(java.util.Arrays.asList(options));
 		try (Arena a = Arena.ofConfined()) {
 			g.CPLErrorReset.invokeExact();
+			Gdal.clearErrors();
 			int err = (int) g.GDALContourGenerateEx.invokeExact(h(), target.h(), GdalNative.stringList(a, opts), MemorySegment.NULL, MemorySegment.NULL);
 			if (err != 0) {
 				throw Gdal.error("The contours could not be computed");
@@ -440,6 +444,7 @@ public final class GdalBand {
 			MemorySegment mask = useMask ? (MemorySegment) g.GDALGetMaskBand.invokeExact(h()) : MemorySegment.NULL;
 			MemorySegment opts = GdalNative.stringList(a, java.util.Arrays.asList(options));
 			g.CPLErrorReset.invokeExact();
+			Gdal.clearErrors();
 			int err = real ? (int) g.GDALFPolygonize.invokeExact(h(), mask, target.h(), idx, opts, MemorySegment.NULL, MemorySegment.NULL)
 					: (int) g.GDALPolygonize.invokeExact(h(), mask, target.h(), idx, opts, MemorySegment.NULL, MemorySegment.NULL);
 			if (err != 0) {
@@ -467,6 +472,7 @@ public final class GdalBand {
 		}
 		try (Arena a = Arena.ofConfined()) {
 			g.CPLErrorReset.invokeExact();
+			Gdal.clearErrors();
 			int err = (int) g.GDALComputeProximity.invokeExact(h(), target.h(), GdalNative.stringList(a, java.util.Arrays.asList(options)),
 					MemorySegment.NULL, MemorySegment.NULL);
 			if (err != 0) {
@@ -494,6 +500,7 @@ public final class GdalBand {
 		try {
 			MemorySegment m = mask == null ? MemorySegment.NULL : mask.h();
 			g.CPLErrorReset.invokeExact();
+			Gdal.clearErrors();
 			int err = (int) g.GDALSieveFilter.invokeExact(h(), m, target.h(), threshold, eight ? 8 : 4, MemorySegment.NULL, MemorySegment.NULL,
 					MemorySegment.NULL);
 			if (err != 0) {
@@ -523,6 +530,7 @@ public final class GdalBand {
 		try (Arena a = Arena.ofConfined()) {
 			MemorySegment m = mask == null ? MemorySegment.NULL : mask.h();
 			g.CPLErrorReset.invokeExact();
+			Gdal.clearErrors();
 			int err = (int) g.GDALFillNodata.invokeExact(h(), m, maxDistance, 0, smoothing, GdalNative.stringList(a, java.util.Arrays.asList(options)),
 					MemorySegment.NULL, MemorySegment.NULL);
 			if (err != 0) {

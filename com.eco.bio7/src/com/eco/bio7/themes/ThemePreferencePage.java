@@ -101,6 +101,8 @@ public class ThemePreferencePage extends PreferencePage implements IWorkbenchPre
 	private Label tabImageLabel;
 	private Combo tabStyle;
 	private Combo buttonStyle;
+	/* The style of the buttons of the Bio7 views (all themes with native buttons) */
+	private Combo viewButtons;
 	private Combo iconStyle;
 	/* The window layout of the theme (Eclipse 4.42): perspective switcher, main toolbar, perspective bar */
 	private Combo switcherSide;
@@ -202,6 +204,20 @@ public class ThemePreferencePage extends PreferencePage implements IWorkbenchPre
 		dialogOption(dialogGroup, com.eco.bio7.util.ThemedDialogs.MESSAGE, "Bio7 message boxes",
 				"The messages and questions of Bio7 follow the theme.\nOff: the native message boxes of the system (on Windows always light).");
 
+		/* The style of the buttons of the Bio7 views (the themes with native buttons), applied after a restart */
+		Group buttonGroup = new Group(area, SWT.NONE);
+		buttonGroup.setText("Buttons of the Bio7 views (all themes)");
+		buttonGroup.setLayout(new GridLayout(2, false));
+		buttonGroup.setLayoutData(new GridData(SWT.FILL, SWT.TOP, true, false, 2, 1));
+		new Label(buttonGroup, SWT.NONE).setText("Style:");
+		viewButtons = new Combo(buttonGroup, SWT.READ_ONLY);
+		for (String[] st : com.eco.bio7.util.ButtonStyle.STYLES) {
+			viewButtons.add(st[0]);
+		}
+		viewButtons.select(buttonIndex(com.eco.bio7.util.IconColors.getPreferenceStore().getString(com.eco.bio7.util.ButtonStyle.STYLE)));
+		viewButtons.setToolTipText("The look of the push buttons of the Bio7 views (applied after a restart).\n"
+				+ "A theme with an own button style (Buttons below) uses its style.");
+
 		editor = new Composite(area, SWT.NONE);
 		editor.setLayout(new GridLayout(4, false));
 		editor.setLayoutData(new GridData(SWT.FILL, SWT.FILL, true, false, 2, 1));
@@ -225,9 +241,9 @@ public class ThemePreferencePage extends PreferencePage implements IWorkbenchPre
 		new Label(editor, SWT.NONE).setText("Buttons:");
 		buttonStyle = new Combo(editor, SWT.READ_ONLY);
 		buttonStyle.setItems(CustomTheme.BUTTON_STYLE_LABELS);
-		buttonStyle.setToolTipText("The push buttons of the views (not of the dialogs):\nNative: the buttons of the system (or the button style of the icon preferences).\n"
+		buttonStyle.setToolTipText("The push buttons of the views (not of the dialogs):\nNative: the buttons of the system (or the style of 'Buttons of the Bio7 views' above).\n"
 				+ "Flat: boxes in the colors 'Buttons' and 'Buttons text'\nwith the color 'Group border'. Rounded: the boxes with rounded corners.\nRound: the ends of the boxes are half circles.\n"
-				+ "Soft raised, Tinted raised, Glass, Milk glass, Modern: the button styles of the icon preferences\nin the color 'Buttons' (also the ImageJ toolbar, applied after a restart).");
+				+ "Soft raised, Tinted raised, Glass, Milk glass, Modern: the button styles of 'Buttons of the Bio7 views'\nin the color 'Buttons' (also the ImageJ toolbar, applied after a restart).");
 		buttonStyle.addListener(SWT.Selection, e -> changed());
 		new Label(editor, SWT.NONE).setText("Icons:");
 		iconStyle = new Combo(editor, SWT.READ_ONLY);
@@ -924,8 +940,34 @@ public class ThemePreferencePage extends PreferencePage implements IWorkbenchPre
 		});
 	}
 
+	/* The index of a button style in the combo (native if unknown) */
+	private static int buttonIndex(String value) {
+		String[][] styles = com.eco.bio7.util.ButtonStyle.STYLES;
+		for (int i = 0; i < styles.length; i++) {
+			if (styles[i][1].equals(value)) {
+				return i;
+			}
+		}
+		return 0;
+	}
+
+	@Override
+	protected void performDefaults() {
+		super.performDefaults();
+		if (viewButtons != null && !viewButtons.isDisposed()) {
+			viewButtons.select(buttonIndex(com.eco.bio7.util.IconColors.getPreferenceStore().getDefaultString(com.eco.bio7.util.ButtonStyle.STYLE)));
+		}
+	}
+
 	@Override
 	public boolean performOk() {
+		/* The button style of the Bio7 views */
+		boolean buttonsChanged = false;
+		if (viewButtons != null && !viewButtons.isDisposed()) {
+			org.eclipse.jface.preference.IPreferenceStore store = com.eco.bio7.util.IconColors.getPreferenceStore();
+			store.setValue(com.eco.bio7.util.ButtonStyle.STYLE, com.eco.bio7.util.ButtonStyle.STYLES[Math.max(0, viewButtons.getSelectionIndex())][1]);
+			buttonsChanged = !com.eco.bio7.util.ButtonStyle.getPreferenceStyle().equals(com.eco.bio7.util.ButtonStyle.getStyle());
+		}
 		saveCurrent();
 		/*
 		 * The changes of the active theme are applied! The active theme of the
@@ -945,6 +987,10 @@ public class ThemePreferencePage extends PreferencePage implements IWorkbenchPre
 			if (MessageDialog.openQuestion(getShell(), "Theme",
 					"The changes of the active theme have been applied. Some colors (e.g., of the icons and of open editors) are applied completely after a restart.\n\nRestart Bio7 now?")) {
 				/* After the preferences dialog was closed */
+				ThemeStore.restartWhenDialogsClosed();
+			}
+		} else if (buttonsChanged) {
+			if (MessageDialog.openQuestion(getShell(), "Theme", "The style of the buttons of the Bio7 views is applied after a restart. Restart Bio7 now?")) {
 				ThemeStore.restartWhenDialogsClosed();
 			}
 		}

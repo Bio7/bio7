@@ -68,8 +68,22 @@ final class GeoMapLayout {
 	/* The styles */
 	private static final String[] STYLES = { "Modern light", "Modern dark", "Modern with sidebar", "Minimal", "Classic", "Atlas (classic with sidebar)",
 			"Watercolor (illustrated)", "Vintage", "Antique (parchment)", "Monochrome minimal", "Blueprint" };
-	private static final String[] PAGES = { "A4", "A3", "A2", "Letter", "Fit to the map" };
-	private static final double[][] PAGE_SIZES = { { 595.28, 841.89 }, { 841.89, 1190.55 }, { 1190.55, 1683.78 }, { 612, 792 }, { 0, 0 } };
+	/*
+	 * The pages: A1 and A0 for posters (all sizes scale with the page), journal
+	 * figures (the width of a column, the height fitted to the map), slides, a
+	 * square, a custom size (mm) and the proportions of the map
+	 */
+	private static final String[] PAGES = { "A4", "A3", "A2", "A1 (poster)", "A0 (poster)", "Letter", "Journal, single column (85 mm)",
+			"Journal, double column (180 mm)", "Slide 16:9", "Slide 4:3", "Square", "Custom size", "Fit to the map" };
+	private static final double[][] PAGE_SIZES = { { 595.28, 841.89 }, { 841.89, 1190.55 }, { 1190.55, 1683.78 }, { 1683.78, 2383.94 }, { 2383.94, 3370.39 },
+			{ 612, 792 }, { 240.94, 0 }, { 510.24, 0 }, { 960, 540 }, { 960, 720 }, { 600, 600 }, { 0, 0 }, { 0, 0 } };
+	private static final int JOURNAL_SINGLE = 6, JOURNAL_DOUBLE = 7, SLIDE_WIDE = 8, SLIDE = 9, SQUARE = 10, CUSTOM_PAGE = 11, FIT_PAGE = 12;
+	/* Points per millimeter */
+	static final double MM = 72 / 25.4;
+	/* For a print shop: the bleed (3 mm, the background beyond the page) and the crop marks outside of it */
+	private static final String[] PRINTS = { "Page only", "3 mm bleed", "3 mm bleed and crop marks" };
+	/* A poster printed on sheets of an office printer (with overlaps to glue) */
+	private static final String[] TILES = { "None", "A4 sheets (an extra PDF)", "A3 sheets (an extra PDF)" };
 	private static final String[] ORIENTATIONS = { "Like the map", "Landscape", "Portrait" };
 	private static final String[] AREAS = { "Visible area of the image", "Whole image", "Bounds of the selection" };
 	private static final String[] GRIDS = { "None", "Longitude/latitude", "Map coordinates" };
@@ -253,24 +267,39 @@ final class GeoMapLayout {
 		return s;
 	}
 
+	/*
+	 * The page and print options: the custom size (mm, height 0: fitted to the
+	 * map), the poster header (authors, affiliation), the text of a QR code, the
+	 * bleed (1: 3 mm, 2: with crop marks) and the tiles (1: A4, 2: A3 sheets)
+	 */
+	private record Print(double width, double height, String authors, String affiliation, String qr, int bleed, int tiles) {
+	}
+
 	/* The options of a layout */
 	private record Settings(int style, int page, int orientation, int area, String title, String description, String credits, int grid, int compass,
 			int legend, boolean scaleBar, boolean scaleText, boolean rois, boolean overlay, int resolution, int format, boolean open, boolean keep,
-			int calBar, boolean overview, String note, String logo, MapStack.Options stack) {
+			int calBar, boolean overview, String note, String logo, MapStack.Options stack, Print print) {
 
 		Settings withFormat(int f, boolean o) {
 			return new Settings(style, page, orientation, area, title, description, credits, grid, compass, legend, scaleBar, scaleText, rois, overlay,
-					resolution, f, o, true, calBar, overview, note, logo, stack);
+					resolution, f, o, true, calBar, overview, note, logo, stack, print);
 		}
 
 		Settings withStack(MapStack.Options st) {
 			return new Settings(style, page, orientation, area, title, description, credits, grid, compass, legend, scaleBar, scaleText, rois, overlay,
-					resolution, format, open, keep, calBar, overview, note, logo, st);
+					resolution, format, open, keep, calBar, overview, note, logo, st, print);
+		}
+
+		/* Other print options (a preview exported for a print shop or on sheets) */
+		Settings withPrint(int bleed, int tiles) {
+			Print q = new Print(print.width(), print.height(), print.authors(), print.affiliation(), print.qr(), bleed, tiles);
+			return new Settings(style, page, orientation, area, title, description, credits, grid, compass, legend, scaleBar, scaleText, rois, overlay,
+					resolution, format, open, keep, calBar, overview, note, logo, stack, q);
 		}
 
 		Settings withTitle(String t) {
 			return new Settings(style, page, orientation, area, t, description, credits, grid, compass, legend, scaleBar, scaleText, rois, overlay,
-					resolution, format, open, keep, calBar, overview, note, logo, stack);
+					resolution, format, open, keep, calBar, overview, note, logo, stack, print);
 		}
 
 		/* The options of a stack layout: map coordinates instead of the grid (a series: the grid of map coordinates), no overview map;
@@ -283,18 +312,18 @@ final class GeoMapLayout {
 			boolean tilted = l == MapStack.LAYERS || l == MapStack.VOLUME;
 			if (l == MapStack.SERIES) {
 				return new Settings(style, page, orientation, area, title, description, credits, grid == 0 && stack.coords() != 2 ? 2 : grid, compass, legend,
-						scaleBar, scaleText, rois, overlay, resolution, format, open, keep, calBar, overview, note, logo, stack);
+						scaleBar, scaleText, rois, overlay, resolution, format, open, keep, calBar, overview, note, logo, stack, print);
 			}
 			boolean side = GeoMapLayout.style(style).sidebar;
 			int cb = l == MapStack.LAYERS ? 3 : side || calBar == 3 ? calBar : 2;
 			return new Settings(style, page, orientation, area, title, description, credits, 0, tilted ? 1 : compass, legend, !tilted && scaleBar,
-					!tilted && scaleText, rois, overlay, resolution, format, open, keep, cb, false, note, logo, stack);
+					!tilted && scaleText, rois, overlay, resolution, format, open, keep, cb, false, note, logo, stack, print);
 		}
 	}
 
 	/* The elements of a page which can be moved, resized or hidden in the preview */
 	private static final String TITLE_ELEMENT = "Title", LEGEND = "Legend", NORTH = "North arrow", SCALE = "Scale bar", CREDITS = "Credits",
-			CALBAR = "Calibration bar", INSET = "Overview map", NOTE = "Text box", LOGO = "Logo";
+			CALBAR = "Calibration bar", INSET = "Overview map", NOTE = "Text box", LOGO = "Logo", QR = "QR code";
 	/* The elements whose texts are text overlays in the preview (edited there), and the names of these overlays */
 	private static final java.util.Set<String> TEXT_ELEMENTS = java.util.Set.of(TITLE_ELEMENT, CREDITS, NOTE);
 	private static final String TEXT_PREFIX = "Text: ";
@@ -363,9 +392,6 @@ final class GeoMapLayout {
 				"Modern light/dark: a header and cards in the map; sidebar: title, legend and scale beside the map; minimal: the map with a small footer; "
 						+ "classic: serif fonts, a neat line, the grid labels outside, a compass rose; atlas: classic with title, legend and scale in a panel beside the map; watercolor: a painted map with soft edges on washed paper; "
 						+ "vintage: aged paper and a light sepia; antique: parchment, sepia and an ornate frame; monochrome: black, white and grays; blueprint: white lines on blue");
-		int page = d.choice("Page:", PAGES, 0, "Fit to the map: the page has the proportions of the map (800 points wide or high)");
-		int orientation = d.choice("Orientation:", ORIENTATIONS, 0, null);
-		int area = d.choice("Area:", AREAS, 0, null);
 		int title = d.text("Title:", base(imp), null);
 		d.fix(title);
 		int description = d.text("Description:", "", "A text below the title (wrapped)");
@@ -379,7 +405,6 @@ final class GeoMapLayout {
 				"The colors of a single band raster with their values (or classes): in the legend, as an own bar (vertical or horizontal) or none");
 		int overview = d.check("Overview map (the whole image with the area)", false, null);
 		int note = d.text("Text box:", "", "A note in a box on the map (e.g., the method or a remark; \\n for a new line)");
-		int logo = d.file("Logo (image file):", "An image (PNG, JPEG, ...) at the top of the page, e.g. the logo of an institution or project");
 		int rois = d.check("ROIs and vector layers of the ROI Manager", true, null);
 		int overlay = d.check("Overlay of the image (not the map attribution)", true, null);
 		int resolution = d.choice("Raster resolution:", RESOLUTIONS, 1, "The pixels of the raster in the file (fewer for a large image)");
@@ -387,9 +412,27 @@ final class GeoMapLayout {
 		int open = d.check("Open the file afterwards", true, null);
 		int keep = d.check("Keep the elements moved in the preview", true,
 				"The title, legend, north arrow, scale bar and credits where they were moved or resized in the preview (Preview in ImageJ: double-click an element, drag it or its handles, then Map Layout exports the preview)");
+		/* The page, the poster and the print options in a second column */
+		d.column();
+		int page = d.choice("Page:", PAGES, 0, "Posters: A1, A0; journal figures: the width of a column, the height fitted to the map; slides; "
+				+ "custom size: below; fit to the map: the page has the proportions of the map (800 points wide or high)");
+		int custom = d.text("Custom size (mm):", "500 x 700", "Width x height in millimeters (for the page Custom size); only the width: the height fitted to the map");
+		int orientation = d.choice("Orientation:", ORIENTATIONS, 0, "Not for slides, squares, journal figures and custom sizes");
+		int area = d.choice("Area:", AREAS, 0, null);
+		int authors = d.text("Authors:", "", "The authors below the title, e.g. of a poster");
+		int affiliation = d.text("Affiliation:", "", "The institutions of the authors below their names");
+		int logo = d.file("Logos (image files):", "Images (PNG, JPEG, ...) at the top of the page, e.g. the logos of institutions or projects (several files separated by ;)");
+		int qr = d.text("QR code (URL or text):", "", "A QR code at the bottom of the page, e.g. the URL of the data (DOI) or of a project (up to 213 bytes)");
+		int print = d.choice("Print shop:", PRINTS, 0, "The background 3 mm beyond the page (bleed) and the crop marks outside of it, as print shops ask for (PDF, SVG and PNG)");
+		int tiles = d.choice("Tiles:", TILES, 0,
+				"The page also on sheets of an office printer: an extra PDF with a sheet for each part, 10 mm overlaps to cut and glue (e.g. a poster on A4 sheets)");
 		d.onChange(x -> {
 			boolean file = !FORMATS[4].equals(x.live(format));
 			x.enable(open, file);
+			int pageIndex = List.of(PAGES).indexOf(x.live(page));
+			x.enable(custom, pageIndex == CUSTOM_PAGE);
+			x.enable(orientation, pageIndex < JOURNAL_SINGLE || pageIndex == FIT_PAGE);
+			x.enable(tiles, file);
 			x.setStatus(AREAS[2].equals(x.live(area)) && imp.getRoi() == null ? "There is no selection: the visible area is used." : null);
 		});
 		if (d.open() != Window.OK) {
@@ -397,7 +440,12 @@ final class GeoMapLayout {
 		}
 		Settings s = new Settings(d.index(style), d.index(page), d.index(orientation), d.index(area), d.get(title), d.get(description), d.get(credits),
 				d.index(grid), d.index(compass), d.index(legend), d.bool(scaleBar), d.bool(scaleText), d.bool(rois), d.bool(overlay), d.index(resolution),
-				d.index(format), d.bool(open), d.bool(keep), d.index(calBar), d.bool(overview), d.get(note), d.get(logo), null);
+				d.index(format), d.bool(open), d.bool(keep), d.index(calBar), d.bool(overview), d.get(note), d.get(logo), null,
+				new Print(size(d.get(custom), 0), size(d.get(custom), 1), d.get(authors), d.get(affiliation), d.get(qr), d.index(print), d.index(tiles)));
+		if (!s.print.qr().isBlank() && QrCode.of(s.print.qr()) == null) {
+			GeoAnalysis.info(shell, TITLE, "The text of the QR code is too long (up to 213 bytes, e.g. a URL of up to about 200 characters).");
+			return;
+		}
 		if (MapStack.isStack(imp)) {
 			/* A stack or hyperstack: the layout of the planes */
 			MapStack.Options so = MapStack.dialog(shell, imp, TITLE);
@@ -422,6 +470,19 @@ final class GeoMapLayout {
 		lastFile = file;
 		lastImage = imp;
 		run(shell, imp, s, file, null);
+	}
+
+	/* The width (index 0) or height (1) of a custom size "width x height" in millimeters (0: missing) */
+	private static double size(String text, int index) {
+		String[] parts = text.trim().split("\\s*[x\u00d7*,;]\\s*|\\s+");
+		if (index >= parts.length) {
+			return 0;
+		}
+		try {
+			return Math.max(0, Double.parseDouble(parts[index]));
+		} catch (NumberFormatException e) {
+			return 0;
+		}
 	}
 
 	/* The file of the layout (null if canceled) */
@@ -515,6 +576,9 @@ final class GeoMapLayout {
 		}
 		String[] formats = java.util.Arrays.copyOf(FORMATS, 4);
 		int format = d.choice("Format:", formats, 0, null);
+		int print = d.choice("Print shop:", PRINTS, p.set.print.bleed(), "The background 3 mm beyond the page (bleed) and the crop marks outside of it, as print shops ask for");
+		int tiles = d.choice("Tiles:", TILES, p.set.print.tiles(),
+				"The page also on sheets of an office printer: an extra PDF with a sheet for each part, 10 mm overlaps to cut and glue (e.g. a poster on A4 sheets)");
 		int open = d.check("Open the file afterwards", true, null);
 		if (d.open() != Window.OK) {
 			return;
@@ -529,7 +593,7 @@ final class GeoMapLayout {
 			}
 		}
 		EDITS.put(p.source, new Edits(p.pageW, p.pageH, layoutKey(p.set), rects, hidden, extras, p.scale, previewTexts(p)));
-		Settings s = p.set.withFormat(d.index(format), d.bool(open));
+		Settings s = p.set.withFormat(d.index(format), d.bool(open)).withPrint(d.index(print), d.index(tiles));
 		Path file = choose(shell, s, p.source);
 		if (file == null) {
 			return;
@@ -576,17 +640,24 @@ final class GeoMapLayout {
 				} else {
 					if (s.format == 0 || s.format == 2) {
 						Path pdf = s.format == 2 ? sibling(file, "pdf") : file;
-						map.write(new MapCanvas.Pdf(map.pageW, map.pageH, s.title), pdf);
+						map.write(map.pdf(s.title), pdf);
 						written.add(pdf);
 					}
 					if (s.format == 1 || s.format == 2) {
 						Path svg = s.format == 2 ? sibling(file, "svg") : file;
-						map.write(new MapCanvas.Svg(map.pageW, map.pageH), svg);
+						map.write(new MapCanvas.Svg(map.canvasW(), map.canvasH()), svg);
 						written.add(svg);
 					}
 					if (s.format == 3) {
-						map.write(new MapCanvas.Picture(map.pageW, map.pageH, 300 / 72.0), file);
+						map.write(new MapCanvas.Picture(map.canvasW(), map.canvasH(), 300 / 72.0), file);
 						written.add(file);
+					}
+					if (s.print.tiles() > 0) {
+						/* The page on A4 or A3 sheets */
+						boolean a3 = s.print.tiles() == 2;
+						Path tiles = file.resolveSibling(file.getFileName().toString().replaceFirst("\\.[^.]+$", "") + "_tiles_" + (a3 ? "A3" : "A4") + ".pdf");
+						map.tiles(tiles, a3 ? PAGE_SIZES[1][0] : PAGE_SIZES[0][0], a3 ? PAGE_SIZES[1][1] : PAGE_SIZES[0][1], s.title);
+						written.add(tiles);
 					}
 				}
 			} catch (IOException | RuntimeException e) {
@@ -720,21 +791,21 @@ final class GeoMapLayout {
 					}
 					if (s.format == 0 || s.format == 2) {
 						if (pdf == null) {
-							pdf = new MapCanvas.Pdf(map.pageW, map.pageH, s.title);
+							pdf = map.pdf(s.title);
 						} else {
 							pdf.nextPage();
 						}
-						map.paint(pdf);
+						map.print(pdf);
 					}
 					String number = String.format(Locale.ROOT, "_%03d", i + 1);
 					if (s.format == 1 || s.format == 2) {
 						Path svg = numbered(sibling(file, "svg"), number);
-						map.write(new MapCanvas.Svg(map.pageW, map.pageH), svg);
+						map.write(new MapCanvas.Svg(map.canvasW(), map.canvasH()), svg);
 						written.add(svg);
 					}
 					if (s.format == 3) {
 						Path png = numbered(file, number);
-						map.write(new MapCanvas.Picture(map.pageW, map.pageH, 300 / 72.0), png);
+						map.write(new MapCanvas.Picture(map.canvasW(), map.canvasH(), 300 / 72.0), png);
 						written.add(png);
 					}
 				}
@@ -815,8 +886,18 @@ final class GeoMapLayout {
 		double[] calRect;
 		/* The top of the free space of the sidebar below the legend */
 		double sideFree;
-		/* The logo (null without) */
-		java.awt.image.BufferedImage logoImage;
+		/* The logos (none: empty) */
+		final List<java.awt.image.BufferedImage> logoImages = new ArrayList<>();
+		/* The QR code (null without), the lines of the authors and of the affiliation (in the header) */
+		QrCode qr;
+		String[] authorLines = new String[0], affLines = new String[0];
+		/* A page of a fixed width with the height fitted to the map (journal figures, a custom width) */
+		boolean widthFitted;
+		/* The small pages (journal figures, custom sizes): readable texts (k at least 0.9), smaller margins (mf) */
+		boolean small;
+		double mf = 1;
+		/* Print: the bleed and the slug with the crop marks around the page (points) */
+		double bleedPt, slugPt;
 		double rampMin, rampMax;
 		String rampTitle;
 		final List<Entry> classes = new ArrayList<>();
@@ -995,10 +1076,19 @@ final class GeoMapLayout {
 					classes.clear();
 				}
 			}
-			logoImage = logo(set.logo);
+			for (String file : (set.logo == null ? "" : set.logo).split(";")) {
+				java.awt.image.BufferedImage b = logo(file);
+				if (b != null) {
+					logoImages.add(b);
+				}
+			}
+			qr = QrCode.of(set.print.qr());
+			bleedPt = set.print.bleed() > 0 ? 3 * MM : 0;
+			slugPt = set.print.bleed() == 2 ? 10 * MM : 0;
 			attribution = attribution(imp);
-			if (set.description != null && !set.description.isBlank()) {
-				descLines = new String[] { set.description.trim() };
+			String desc = descriptionText();
+			if (!desc.isBlank()) {
+				descLines = new String[] { desc };
 			}
 		}
 
@@ -1161,7 +1251,12 @@ final class GeoMapLayout {
 			parts();
 			double aspect = (vw + fw / 0.8) / (vh + fh / 0.8);
 			boolean landscape = set.orientation == 1 || (set.orientation == 0 && aspect >= 1);
-			if (set.page == 4) {
+			int pg = set.page;
+			double cw = set.print.width() * MM, ch = set.print.height() * MM;
+			double fixedW = pg == JOURNAL_SINGLE || pg == JOURNAL_DOUBLE ? PAGE_SIZES[pg][0] : pg == CUSTOM_PAGE && cw > 0 && ch <= 0 ? cw : 0;
+			widthFitted = fixedW > 0;
+			small = pg == JOURNAL_SINGLE || pg == JOURNAL_DOUBLE || pg == CUSTOM_PAGE;
+			if (pg == FIT_PAGE) {
 				/* The page with the proportions of the map: the reserved space measured with a first layout */
 				pageW = landscape ? 800 : 600;
 				pageH = landscape ? 600 : 800;
@@ -1173,8 +1268,22 @@ final class GeoMapLayout {
 				} else {
 					pageW = (areaH - fh) / vh * vw + fw + reservedW;
 				}
+			} else if (widthFitted) {
+				/* The width of a column: the height of the map with the reserved space measured with a first layout (journal figures: up to 247 mm) */
+				pageW = Math.min(fixedW, 14400);
+				pageH = pageW * 0.75;
+				place();
+				double reservedH = pageH - areaH;
+				pageH = Math.max(72, Math.min((areaW - fw) / vw * vh + fh + reservedH, pg == CUSTOM_PAGE ? 14400 : 247 * MM));
+			} else if (pg == CUSTOM_PAGE) {
+				/* Width x height as given (PDF pages up to 200 inches); without a size: A4 */
+				pageW = cw > 0 ? Math.min(cw, 14400) : PAGE_SIZES[0][0];
+				pageH = ch > 0 ? Math.min(ch, 14400) : PAGE_SIZES[0][1];
+			} else if (pg == SLIDE_WIDE || pg == SLIDE || pg == SQUARE) {
+				pageW = PAGE_SIZES[pg][0];
+				pageH = PAGE_SIZES[pg][1];
 			} else {
-				double[] p = PAGE_SIZES[set.page];
+				double[] p = PAGE_SIZES[pg];
 				pageW = landscape ? p[1] : p[0];
 				pageH = landscape ? p[0] : p[1];
 			}
@@ -1185,14 +1294,21 @@ final class GeoMapLayout {
 
 		/* The places of the map, the header, the panel and the footer */
 		private void place() {
-			k = Math.min(pageW, pageH) / 595.0;
-			double margin = (st.classic ? 34 : st.minimal ? 30 : 28) * k;
+			double ref = widthFitted ? pageW : Math.min(pageW, pageH);
+			k = small ? Math.max(ref / 595.0, 0.9) : ref / 595.0;
+			mf = small ? Math.min(1, ref / (595.0 * 0.9)) : 1;
+			double margin = margin();
 			double top = margin, bottom = pageH - margin, left = margin, right = pageW - margin;
-			/* The header with title and description (not in the panel styles) */
-			if (!st.sidebar && !st.minimal) {
-				double tw = right - left;
-				descLines = wrap(set.description, family(), false, descSize(), tw * (st.classic ? 0.8 : 1));
+			/* The header with title, authors, affiliation and description (not in the panel styles, not without texts), left of the logos */
+			if (!st.sidebar && !st.minimal && hasHeader()) {
+				double tw = (right - left - (logoImages.isEmpty() || st.classic ? 0 : logosSize()[0] + 10 * k)) * (st.classic ? 0.8 : 1);
+				descLines = wrap(set.description, family(), false, descSize(), tw);
+				authorLines = wrap(set.print.authors(), family(), false, authorSize(), tw);
+				affLines = wrap(set.print.affiliation(), family(), false, descSize(), tw);
 				top += titleSize() * 1.05;
+				if (authorLines.length + affLines.length > 0) {
+					top += authorLines.length * authorSize() * 1.35 + affLines.length * descSize() * 1.35 + 2 * k;
+				}
 				if (descLines.length > 0) {
 					top += descLines.length * descSize() * 1.35 + 2 * k;
 				}
@@ -1200,9 +1316,19 @@ final class GeoMapLayout {
 			}
 			/* The footer: the credits and the elements below the map (see below()) */
 			if (st.minimal) {
-				descLines = wrap(set.description, family(), false, descSize(), (right - left) * 0.6);
+				descLines = wrap(descriptionText(), family(), false, descSize(), (right - left) * 0.6);
 			}
-			double footer = creditLines(right - left).size() * creditSize() * 1.4 + below(mw > 0 ? mw : right - left);
+			/* The logos at the top: the space below them (the styles without header) */
+			double logoBottom = logoImages.isEmpty() ? 0 : (st.classic ? 34 : 28) * k * mf * 0.6 + logosSize()[1] + 10 * k;
+			if (st.minimal) {
+				top = Math.max(top, logoBottom);
+			}
+			double credits = creditLines(creditWidth(right - left)).size() * creditSize() * 1.4;
+			if (qr != null && !st.sidebar) {
+				/* The QR code beside the credits */
+				credits = Math.max(credits, qrSize() + 4 * k);
+			}
+			double footer = credits + below(mw > 0 ? mw : right - left);
 			bottom -= footer;
 			/* The panel beside the map */
 			boolean panel = st.sidebar || legend == Legend.PANEL;
@@ -1216,6 +1342,10 @@ final class GeoMapLayout {
 					/* Only the legend: below the header */
 					py = top;
 					ph = bottom - top;
+				} else if (logoBottom > py) {
+					/* The sidebar below the logos */
+					ph -= logoBottom - py;
+					py = logoBottom;
 				}
 			}
 			/* The neat line and the grid labels outside of the map (classic) */
@@ -1241,6 +1371,62 @@ final class GeoMapLayout {
 			}
 		}
 
+		/* A header (title, authors, affiliation or description): not without any of them (e.g. a journal figure) */
+		boolean hasHeader() {
+			for (String t : new String[] { set.title, set.description, set.print.authors(), set.print.affiliation() }) {
+				if (t != null && !t.isBlank()) {
+					return true;
+				}
+			}
+			return false;
+		}
+
+		/* The margin of the page */
+		double margin() {
+			return (st.classic ? 34 : st.minimal ? 30 : 28) * k * mf;
+		}
+
+		double authorSize() {
+			return descSize() * 1.15;
+		}
+
+		/* The description; in the styles without header (sidebar, minimal) after the authors and the affiliation */
+		String descriptionText() {
+			String d = set.description == null ? "" : set.description.trim();
+			if (!st.sidebar && !st.minimal) {
+				return d;
+			}
+			List<String> parts = new ArrayList<>();
+			for (String t : new String[] { set.print.authors(), set.print.affiliation(), d }) {
+				if (t != null && !t.isBlank()) {
+					parts.add(t.trim());
+				}
+			}
+			return String.join("\n", parts);
+		}
+
+		/* The width of the credits beside the QR code (centered in the classic styles: on both sides) */
+		double creditWidth(double width) {
+			return qr == null ? width : width - (st.classic && !st.sidebar ? 2 : 1) * (qrSize() + 10 * k);
+		}
+
+		/* The side of the QR code with its light margin (about 2 cm on A4, 8 cm on A0) */
+		double qrSize() {
+			return 56 * k;
+		}
+
+		/* The width of the logos side by side, their height */
+		double[] logosSize() {
+			double h = Math.max(titleSize() * 1.5, 30 * k), gap = 8 * k, sum = 0;
+			for (java.awt.image.BufferedImage b : logoImages) {
+				sum += h * b.getWidth() / b.getHeight();
+			}
+			int n = logoImages.size();
+			double maxW = n == 1 ? Math.min(150 * k, pageW * 0.25) : Math.min(150 * k * n, pageW * 0.45);
+			double f = sum + gap * (n - 1) > maxW ? Math.max(0.05, (maxW - gap * (n - 1)) / sum) : 1;
+			return new double[] { sum * f + gap * (n - 1), h * f };
+		}
+
 		/* The space of the classic frame outside of the map */
 		double frameOut() {
 			return st.classic ? (set.grid > 0 ? 20 : 7) * k : 0;
@@ -1248,7 +1434,8 @@ final class GeoMapLayout {
 
 		/* The height of the title and description below the map (minimal) */
 		double minimalText() {
-			return st.minimal ? 12 * k + titleSize() * 0.75 + descLines.length * descSize() * 1.35 : 0;
+			boolean title = set.title != null && !set.title.isBlank();
+			return st.minimal && (title || descLines.length > 0) ? 12 * k + (title ? titleSize() * 0.75 : 0) + descLines.length * descSize() * 1.35 : 0;
 		}
 
 		boolean classicScale() {
@@ -1350,15 +1537,122 @@ final class GeoMapLayout {
 		}
 
 		void write(MapCanvas c, Path file) throws IOException {
-			paint(c);
+			print(c);
 			c.write(file);
 		}
 
+		/* The size of a file: the page with the bleed and the slug of the crop marks */
+		double canvasW() {
+			return pageW + 2 * (bleedPt + slugPt);
+		}
+
+		double canvasH() {
+			return pageH + 2 * (bleedPt + slugPt);
+		}
+
+		/* A PDF of the page (with the trim and bleed boxes for a print shop) */
+		MapCanvas.Pdf pdf(String title) {
+			MapCanvas.Pdf pdf = new MapCanvas.Pdf(canvasW(), canvasH(), title);
+			if (bleedPt > 0) {
+				pdf.boxes(bleedPt + slugPt, bleedPt, pageW, pageH);
+			}
+			return pdf;
+		}
+
+		/* The page of a file: inside the bleed and the slug, with the crop marks */
+		void print(MapCanvas c) throws IOException {
+			double o = bleedPt + slugPt;
+			if (o == 0) {
+				paint(c);
+				return;
+			}
+			c.pushTransform(1, 1, o, o);
+			paint(c);
+			c.popTransform();
+			if (slugPt > 0) {
+				/* The crop marks at the corners of the page, outside of the bleed */
+				Shape marks = new Shape();
+				double from = bleedPt, len = 5 * MM;
+				for (double x : new double[] { o, o + pageW }) {
+					marks.moveTo(x, o - from - len).lineTo(x, o - from);
+					marks.moveTo(x, o + pageH + from).lineTo(x, o + pageH + from + len);
+				}
+				for (double y : new double[] { o, o + pageH }) {
+					marks.moveTo(o - from - len, y).lineTo(o - from, y);
+					marks.moveTo(o + pageW + from, y).lineTo(o + pageW + from + len, y);
+				}
+				c.draw(marks, Paint.stroke(Color.BLACK, 0.25, 1));
+			}
+		}
+
+		/*
+		 * The page on sheets of an office printer (sheetW x sheetH points, upright or
+		 * turned: the fewer sheets) in a PDF: 10 mm margins, 10 mm overlaps. Each sheet
+		 * (not in the first column or row) is cut at the marks on its left and top and
+		 * glued onto the overlap of its neighbor.
+		 */
+		void tiles(Path file, double sheetW, double sheetH, String title) throws IOException {
+			double margin = 10 * MM, overlap = 10 * MM;
+			int cols = 0, rows = 0;
+			double sw = sheetW, sh = sheetH;
+			for (int turn = 0; turn < 2; turn++) {
+				double w = turn == 0 ? sheetW : sheetH, h = turn == 0 ? sheetH : sheetW;
+				int nc = Math.max(1, (int) Math.ceil((pageW - overlap) / (w - 2 * margin - overlap) - 1e-9));
+				int nr = Math.max(1, (int) Math.ceil((pageH - overlap) / (h - 2 * margin - overlap) - 1e-9));
+				if (turn == 0 || nc * nr < cols * rows) {
+					cols = nc;
+					rows = nr;
+					sw = w;
+					sh = h;
+				}
+			}
+			double tw = sw - 2 * margin, th = sh - 2 * margin;
+			String name = title == null || title.isBlank() ? "Map" : title;
+			MapCanvas.Pdf pdf = new MapCanvas.Pdf(sw, sh, name + " (tiles)");
+			Color gray = new Color(0x70, 0x70, 0x70);
+			double tick0 = 2 * MM, tick1 = 8 * MM;
+			for (int r = 0; r < rows; r++) {
+				for (int col = 0; col < cols; col++) {
+					if (r > 0 || col > 0) {
+						pdf.nextPage();
+					}
+					double x0 = col * (tw - overlap), y0 = r * (th - overlap);
+					pdf.pushClip(margin, margin, tw, th);
+					pdf.pushTransform(1, 1, margin - x0, margin - y0);
+					paint(pdf);
+					pdf.popTransform();
+					pdf.popClip();
+					/* The edges of the part (cut the white margins of the outer sheets) and the cut lines of the overlaps */
+					Shape edge = new Shape(), cut = new Shape();
+					for (double x : new double[] { margin, margin + tw }) {
+						edge.moveTo(x, tick0).lineTo(x, tick1).moveTo(x, sh - tick1).lineTo(x, sh - tick0);
+					}
+					for (double y : new double[] { margin, margin + th }) {
+						edge.moveTo(tick0, y).lineTo(tick1, y).moveTo(sw - tick1, y).lineTo(sw - tick0, y);
+					}
+					if (col > 0) {
+						cut.moveTo(margin + overlap, tick0).lineTo(margin + overlap, tick1).moveTo(margin + overlap, sh - tick1).lineTo(margin + overlap, sh - tick0);
+					}
+					if (r > 0) {
+						cut.moveTo(tick0, margin + overlap).lineTo(tick1, margin + overlap).moveTo(sw - tick1, margin + overlap).lineTo(sw - tick0, margin + overlap);
+					}
+					pdf.draw(edge, Paint.stroke(gray, 0.3, 1));
+					pdf.draw(cut, Paint.stroke(Color.BLACK, 0.6, 1).dashed(2, 1.5));
+					String label = name + "  \u00b7  row " + (r + 1) + " of " + rows + ", column " + (col + 1) + " of " + cols
+							+ (r > 0 || col > 0 ? "  \u00b7  cut at the dashed marks (left, top), glue onto the 10 mm overlap of the neighbor" : "");
+					pdf.text(label, margin + 3 * MM, margin - 3 * MM, Family.SANS, false, false, 7, Anchor.START, gray, 1, 0);
+				}
+			}
+			pdf.write(file);
+		}
+
 		private void paint(MapCanvas c) throws IOException {
-			c.draw(new Shape().rect(0, 0, pageW, pageH), Paint.fill(st.page, 1));
+			/* The background also in the bleed (a page for a print shop) */
+			double b = bleedPt;
+			c.draw(new Shape().rect(-b, -b, pageW + 2 * b, pageH + 2 * b), Paint.fill(st.page, 1));
 			paper(c);
 			if (st.sidebar && st.sidebarBg != null) {
-				c.draw(new Shape().rect(px - 10 * k, 0, pageW - px + 10 * k, pageH), Paint.fill(st.sidebarBg, 1));
+				c.draw(new Shape().rect(px - 10 * k, -b, pageW - px + 10 * k + b, pageH + 2 * b), Paint.fill(st.sidebarBg, 1));
 			}
 			if (plan()) {
 				switch (stack.o.layout()) {
@@ -1395,6 +1689,7 @@ final class GeoMapLayout {
 				grid(c, true);
 			}
 			footer(c);
+			qrCode(c);
 			if (elements == null) {
 				/* On top: the overlays added in the preview (in a preview they are overlays again) */
 				added(c);
@@ -1958,21 +2253,22 @@ final class GeoMapLayout {
 
 		/* The paper of the style (a texture of about 0.75 pixels per point, smoothly scaled) and the blueprint grid */
 		private void paper(MapCanvas c) throws IOException {
+			/* Also in the bleed */
+			double b = bleedPt;
 			if (st.paper != MapEffects.Paper.PLAIN) {
-				int w = (int) Math.max(16, Math.round(pageW * 0.75)), h = (int) Math.max(16, Math.round(pageH * 0.75));
+				int w = (int) Math.max(16, Math.round((pageW + 2 * b) * 0.75)), h = (int) Math.max(16, Math.round((pageH + 2 * b) * 0.75));
 				int[] px = MapEffects.paper(st.paper, w, h, st.page);
-				c.image(px, w, h, 0, 0, pageW, pageH, true);
+				c.image(px, w, h, -b, -b, pageW + 2 * b, pageH + 2 * b, true);
 			}
 			if (st.tone == MapEffects.Tone.BLUEPRINT) {
 				double step = 14 * k;
 				Shape fine = new Shape(), bold = new Shape();
-				int n = 0;
-				for (double x = 0; x <= pageW; x += step, n++) {
-					(n % 5 == 0 ? bold : fine).moveTo(x, 0).lineTo(x, pageH);
+				int n0 = (int) Math.ceil(b / step);
+				for (int n = -n0; n * step <= pageW + b; n++) {
+					(Math.floorMod(n, 5) == 0 ? bold : fine).moveTo(n * step, -b).lineTo(n * step, pageH + b);
 				}
-				n = 0;
-				for (double y = 0; y <= pageH; y += step, n++) {
-					(n % 5 == 0 ? bold : fine).moveTo(0, y).lineTo(pageW, y);
+				for (int n = -n0; n * step <= pageH + b; n++) {
+					(Math.floorMod(n, 5) == 0 ? bold : fine).moveTo(-b, n * step).lineTo(pageW + b, n * step);
 				}
 				c.draw(fine, Paint.stroke(Color.WHITE, 0.25 * k, 0.10));
 				c.draw(bold, Paint.stroke(Color.WHITE, 0.4 * k, 0.16));
@@ -2252,11 +2548,11 @@ final class GeoMapLayout {
 		/* ---------------------------------------------------------- texts */
 
 		private void header(MapCanvas c) {
-			if (st.sidebar || st.minimal) {
+			if (st.sidebar || st.minimal || !hasHeader()) {
 				return;
 			}
 			element(c, TITLE_ELEMENT, cc -> {
-				double margin = (st.classic ? 34 : 28) * k;
+				double margin = (st.classic ? 34 : 28) * k * mf;
 				String t = st.caps ? set.title.toUpperCase(Locale.ROOT) : set.title;
 				double y = margin + titleSize() * 0.8;
 				if (st.classic) {
@@ -2265,6 +2561,17 @@ final class GeoMapLayout {
 					double w = Math.min(pageW * 0.5, MapCanvas.textWidth(t, family(), true, titleSize()) * 0.7);
 					y += titleSize() * 0.35;
 					cc.draw(new Shape().moveTo(mx + mw / 2 - w / 2, y).lineTo(mx + mw / 2 + w / 2, y), Paint.stroke(st.accent, 0.8 * k, 1));
+					for (String line : authorLines) {
+						y += authorSize() * 1.35;
+						cc.text(line, mx + mw / 2, y, family(), false, false, authorSize(), Anchor.MIDDLE, st.ink, 1, 0);
+					}
+					for (String line : affLines) {
+						y += descSize() * 1.35;
+						cc.text(line, mx + mw / 2, y, family(), false, true, descSize(), Anchor.MIDDLE, st.muted, 1, 0);
+					}
+					if (authorLines.length + affLines.length > 0) {
+						y += 2 * k;
+					}
 					for (String line : descLines) {
 						y += descSize() * 1.35;
 						cc.text(line, mx + mw / 2, y, family(), false, true, descSize(), Anchor.MIDDLE, st.muted, 1, 0);
@@ -2273,6 +2580,17 @@ final class GeoMapLayout {
 					/* An accent mark left of the title */
 					cc.draw(new Shape().roundRect(mx, margin + titleSize() * 0.02, 3.2 * k, titleSize() * 0.85, 1.5 * k), Paint.fill(st.accent, 1));
 					cc.text(t, mx + 9 * k, y, family(), true, st.italicTitle, titleSize(), Anchor.START, st.ink, 1, 0);
+					for (String line : authorLines) {
+						y += authorSize() * 1.35;
+						cc.text(line, mx + 9 * k, y + 2 * k, family(), false, false, authorSize(), Anchor.START, st.ink, 1, 0);
+					}
+					for (String line : affLines) {
+						y += descSize() * 1.35;
+						cc.text(line, mx + 9 * k, y + 2 * k, family(), false, false, descSize(), Anchor.START, st.muted, 1, 0);
+					}
+					if (authorLines.length + affLines.length > 0) {
+						y += 2 * k;
+					}
 					for (String line : descLines) {
 						y += descSize() * 1.35;
 						cc.text(line, mx + 9 * k, y + 2 * k, family(), false, false, descSize(), Anchor.START, st.muted, 1, 0);
@@ -2307,11 +2625,11 @@ final class GeoMapLayout {
 				/* In the sidebar (see sidebar) */
 				return;
 			}
-			double margin = (st.classic ? 34 : st.minimal ? 30 : 28) * k;
+			double margin = margin();
 			double left = st.classic ? margin : mx, right = st.classic ? pageW - margin : mx + mw;
 			element(c, CREDITS, cc -> {
 				double y = pageH - margin;
-				List<String> lines = creditLines(right - left);
+				List<String> lines = creditLines(creditWidth(right - left));
 				for (int i = lines.size() - 1; i >= 0; i--) {
 					cc.text(lines.get(i), st.classic ? mx + mw / 2 : left, y, family(), false, st.classic, creditSize(),
 							st.classic ? Anchor.MIDDLE : Anchor.START, st.muted, 1, 0);
@@ -2390,7 +2708,7 @@ final class GeoMapLayout {
 			double x = px, w = pw;
 			String t = st.caps ? set.title.toUpperCase(Locale.ROOT) : set.title;
 			double ts = titleSize() * 0.9;
-			String[] titleLines = wrap(t, family(), true, ts, w), desc = wrap(set.description, family(), false, descSize(), w);
+			String[] titleLines = wrap(t, family(), true, ts, w), desc = wrap(descriptionText(), family(), false, descSize(), w);
 			element(c, TITLE_ELEMENT, cc -> {
 				double y = py;
 				cc.draw(new Shape().rect(x, y, 26 * k, 3 * k), Paint.fill(st.accent, 1));
@@ -2415,8 +2733,8 @@ final class GeoMapLayout {
 				element(c, LEGEND, this::legendBox);
 			}
 			/* The bottom: the north, the scale bar and the credits */
-			List<String> credits = creditLines(w);
-			double cy = py + ph - credits.size() * creditSize() * 1.4;
+			List<String> credits = creditLines(creditWidth(w));
+			double cy = py + ph - Math.max(credits.size() * creditSize() * 1.4, qr == null ? 0 : qrSize() + 4 * k);
 			element(c, CREDITS, cc -> {
 				double yy = cy + creditSize();
 				for (String line : credits) {
@@ -2666,25 +2984,57 @@ final class GeoMapLayout {
 					}
 				});
 			}
-			if (logoImage != null) {
-				double h = Math.max(titleSize() * 1.5, 30 * k), w = h * logoImage.getWidth() / logoImage.getHeight();
-				double maxW = Math.min(150 * k, pageW * 0.25);
-				if (w > maxW) {
-					w = maxW;
-					h = w * logoImage.getHeight() / logoImage.getWidth();
-				}
-				double margin = (st.classic ? 34 : 28) * k;
-				double x = st.sidebar ? px + pw - w : pageW - margin - w, y = st.sidebar ? margin * 0.6 : margin * 0.6, lw = w, lh = h;
+			if (!logoImages.isEmpty()) {
+				/* The logos side by side at the top right */
+				double[] size = logosSize();
+				double h = size[1], gap = 8 * k;
+				double margin = (st.classic ? 34 : 28) * k * mf;
+				double x0 = (st.sidebar ? px + pw : pageW - margin) - size[0], y = margin * 0.6;
 				element(c, LOGO, cc -> {
-					java.awt.image.BufferedImage b = logoImage;
-					int[] argb = b.getRGB(0, 0, b.getWidth(), b.getHeight(), null, 0, b.getWidth());
-					try {
-						cc.image(argb, b.getWidth(), b.getHeight(), x, y, lw, lh, true);
-					} catch (IOException e) {
-						throw new java.io.UncheckedIOException(e);
+					double x = x0;
+					for (java.awt.image.BufferedImage b : logoImages) {
+						double w = h * b.getWidth() / b.getHeight();
+						int[] argb = b.getRGB(0, 0, b.getWidth(), b.getHeight(), null, 0, b.getWidth());
+						try {
+							cc.image(argb, b.getWidth(), b.getHeight(), x, y, w, h, true);
+						} catch (IOException e) {
+							throw new java.io.UncheckedIOException(e);
+						}
+						x += w + gap;
 					}
 				});
 			}
+		}
+
+		/* The QR code at the bottom right (right of the credits), black on white with a light margin of 4 modules */
+		private void qrCode(MapCanvas c) {
+			if (qr == null) {
+				return;
+			}
+			double size = qrSize(), margin = margin();
+			double right = st.sidebar ? px + pw : st.classic ? pageW - margin : mx + mw;
+			double x = right - size, y = pageH - margin - size;
+			element(c, QR, cc -> {
+				double m = size / (qr.size + 8);
+				cc.draw(new Shape().rect(x, y, size, size), Paint.fill(Color.WHITE, 1));
+				Shape dark = new Shape();
+				for (int row = 0; row < qr.size; row++) {
+					int col = 0;
+					while (col < qr.size) {
+						if (!qr.modules[row][col]) {
+							col++;
+							continue;
+						}
+						int start = col;
+						while (col < qr.size && qr.modules[row][col]) {
+							col++;
+						}
+						/* A little higher than a module: no light seams between the rows */
+						dark.rect(x + (start + 4) * m, y + (row + 4) * m, (col - start) * m, m * (row + 1 < qr.size ? 1.06 : 1));
+					}
+				}
+				cc.draw(dark, Paint.fill(Color.BLACK, 1));
+			});
 		}
 
 		/* The width and height of the calibration bar (without the card) */
@@ -3007,6 +3357,15 @@ final class GeoMapLayout {
 				c.draw(new Shape().rect(x0, barY, len, h), Paint.stroke(ink, 0.6 * k, 1));
 				/* The labels: 0, the half and the length with the unit */
 				double[] at = st.minimal ? new double[] { 0, 1 } : new double[] { 0, 0.5, 1 };
+				if (at.length == 3) {
+					/* The half only if it does not touch the labels at the ends (a short bar, e.g. on a small page) */
+					double w0 = MapCanvas.textWidth("0", fam, false, size), wh = MapCanvas.textWidth(plain(km ? value / 2000 : value / 2), fam, false, size);
+					double w1 = MapCanvas.textWidth(plain(km ? value / 1000 : value) + (unit.isEmpty() ? "" : " " + unit), fam, false, size);
+					double free0 = len / 2 - wh / 2 - (compact ? w0 : w0 / 2), free1 = len / 2 - wh / 2 - (compact ? w1 : w1 / 2);
+					if (Math.min(free0, free1) < 3 * k) {
+						at = new double[] { 0, 1 };
+					}
+				}
 				for (double t : at) {
 					double v = value * t;
 					String label = plain(km ? v / 1000 : v);
@@ -3519,7 +3878,7 @@ final class GeoMapLayout {
 	/* The size of an SVG file (null if it cannot be read) */
 	private static java.awt.Dimension svgSize(String file) {
 		try {
-			com.github.weisj.jsvg.SVGDocument doc = new com.github.weisj.jsvg.parser.SVGLoader().load(Path.of(file).toUri().toURL());
+			com.github.weisj.jsvg.SVGDocument doc = MapGraphics.loadSvg(file);
 			if (doc == null) {
 				return null;
 			}
@@ -3533,7 +3892,7 @@ final class GeoMapLayout {
 	/* An SVG file rendered to w x h pixels (null if it cannot be read) */
 	private static java.awt.image.BufferedImage renderSvg(String file, int w, int h) {
 		try {
-			com.github.weisj.jsvg.SVGDocument doc = new com.github.weisj.jsvg.parser.SVGLoader().load(Path.of(file).toUri().toURL());
+			com.github.weisj.jsvg.SVGDocument doc = MapGraphics.loadSvg(file);
 			if (doc == null || w < 1 || h < 1) {
 				return null;
 			}

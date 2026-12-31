@@ -97,6 +97,14 @@ final class GeoOptionsDialog extends Dialog {
 		buttons.put(field, new TextButton(label, tip, action));
 	}
 
+	/* The fields which start a new column (a dialog with many options) */
+	private final java.util.Set<Integer> columns = new java.util.HashSet<>();
+
+	/** The next fields in a new column right of the previous ones. */
+	void column() {
+		columns.add(fields.size());
+	}
+
 	/** The field opens with its given value, not the remembered one (the value is still remembered). */
 	void fix(int field) {
 		fixed.add(field);
@@ -158,8 +166,24 @@ final class GeoOptionsDialog extends Dialog {
 			d.widthHint = 440;
 			m.setLayoutData(d);
 		}
+		Composite outer = c;
+		Composite row = null;
+		if (!columns.isEmpty()) {
+			/* The columns of fields side by side */
+			row = new Composite(c, SWT.NONE);
+			GridLayout l = new GridLayout(columns.size() + 1, false);
+			l.marginWidth = 0;
+			l.marginHeight = 0;
+			l.horizontalSpacing = 24;
+			row.setLayout(l);
+			row.setLayoutData(new GridData(SWT.FILL, SWT.TOP, true, false, 3, 1));
+			c = column(row);
+		}
 		for (int n = 0; n < fields.size(); n++) {
 			Field f = fields.get(n);
+			if (row != null && n > 0 && columns.contains(n)) {
+				c = column(row);
+			}
 			String key = f.label().replaceAll("[^A-Za-z0-9]", "");
 			String stored = fixed.contains(n) ? f.value() : prefs.get(key, f.value());
 			Control control;
@@ -229,12 +253,24 @@ final class GeoOptionsDialog extends Dialog {
 			}
 			controls.add(control);
 		}
+		c = outer;
 		status = new Label(c, SWT.WRAP);
 		GridData d = new GridData(SWT.FILL, SWT.TOP, true, false, 3, 1);
 		d.widthHint = 440;
 		status.setLayoutData(d);
 		getShell().getDisplay().asyncExec(this::changed);
 		return area;
+	}
+
+	/* A column of fields (label, field, button) */
+	private static Composite column(Composite row) {
+		Composite col = new Composite(row, SWT.NONE);
+		GridLayout l = new GridLayout(3, false);
+		l.marginWidth = 0;
+		l.marginHeight = 0;
+		col.setLayout(l);
+		col.setLayoutData(new GridData(SWT.FILL, SWT.TOP, true, false));
+		return col;
 	}
 
 	@Override

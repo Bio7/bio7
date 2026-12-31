@@ -81,7 +81,6 @@ public class IconColorPreferences extends FieldEditorPreferencePage implements I
 	private ColorFieldEditor dark;
 	private ColorFieldEditor detailLight;
 	private ColorFieldEditor detailDark;
-	private RadioGroupFieldEditor buttons;
 	private String styleValue;
 	private String buttonValue;
 	private final List<ColorSelector[]> groupSelectors = new ArrayList<>();
@@ -96,13 +95,11 @@ public class IconColorPreferences extends FieldEditorPreferencePage implements I
 	public IconColorPreferences() {
 		super(GRID);
 		setPreferenceStore(IconColors.getPreferenceStore());
-		String description = "The look of the Bio7 icons (*.svg) and of the buttons of the Bio7 views.\nThe Eclipse icons and the Bio7 logo keep their colors.\nA change is applied after a restart.";
+		String description = "The look of the Bio7 icons (*.svg).\nThe Eclipse icons and the Bio7 logo keep their colors.\nA change of the style or colors is applied after a restart, the icon sizes at once.";
 		/* The styles of the active custom theme win (Preferences > Theme) */
 		String themeIcons = IconColors.getPreferenceStore().getString(IconColors.THEME_STYLE);
-		String themeButtons = IconColors.getPreferenceStore().getString(ButtonStyle.THEME_STYLE);
-		if (!themeIcons.isEmpty() || !themeButtons.isEmpty()) {
-			description += "\nThe active theme sets the " + (!themeIcons.isEmpty() && !themeButtons.isEmpty() ? "icon and button style"
-					: !themeIcons.isEmpty() ? "icon style" : "button style") + " (Preferences > Theme): the setting below applies with the other themes.";
+		if (!themeIcons.isEmpty()) {
+			description += "\nThe active theme sets the icon style (Preferences Appearance): the setting below applies with the other themes.";
 		}
 		setDescription(description);
 	}
@@ -116,7 +113,8 @@ public class IconColorPreferences extends FieldEditorPreferencePage implements I
 		Composite parent = getFieldEditorParent();
 		IPreferenceStore store = getPreferenceStore();
 		styleValue = store.getString(IconColors.STYLE);
-		buttonValue = store.getString(ButtonStyle.STYLE);
+		/* The buttons of the preview in the button style (Preferences Appearance) */
+		buttonValue = ButtonStyle.getPreferenceStyle();
 		style = new RadioGroupFieldEditor(IconColors.STYLE, "Icon style", 1,
 				new String[][] { { "Bio7 green (original)", IconColors.STYLE_ORIGINAL }, { "One color (icon and detail color below)", IconColors.STYLE_ONE },
 						{ "Typical colors, recolored by function (group colors below)", IconColors.STYLE_TYPICAL },
@@ -132,8 +130,15 @@ public class IconColorPreferences extends FieldEditorPreferencePage implements I
 		detailDark = new com.eco.bio7.util.ThemedColorFieldEditor(IconColors.DETAIL_DARK, "Detail color (dark theme)", parent);
 		addField(detailDark);
 		groupTable(parent);
-		buttons = new RadioGroupFieldEditor(ButtonStyle.STYLE, "Buttons of the Bio7 views", 3, ButtonStyle.STYLES, parent, true);
-		addField(buttons);
+		/* The icon sizes (the *.svg icons rendered sharp, others scaled) */
+		addField(new org.eclipse.jface.preference.ComboFieldEditor(IconColors.TOOLBAR_ICON_SIZE, "Main toolbar icon size (points):",
+				com.eco.bio7.rcp.IconSize.MAIN_SIZES, parent));
+		addField(new org.eclipse.jface.preference.ComboFieldEditor(IconColors.IMAGEJ_TOOLBAR_ICON_SIZE, "ImageJ toolbar icon size (points):",
+				com.eco.bio7.rcp.IconSize.SIZES, parent));
+		addField(new org.eclipse.jface.preference.ComboFieldEditor(IconColors.VIEW_ICON_SIZE, "View toolbar and tab icon size (points):",
+				com.eco.bio7.rcp.IconSize.SIZES, parent));
+		addField(new org.eclipse.jface.preference.ComboFieldEditor(IconColors.BUTTON_ICON_SIZE, "Button icon size of the Bio7 views (points):",
+				com.eco.bio7.rcp.IconSize.SIZES, parent));
 		Label label = new Label(parent, SWT.NONE);
 		label.setText("Preview (light and dark theme):");
 		GridData gd = new GridData(SWT.FILL, SWT.TOP, true, false, 3, 1);
@@ -253,8 +258,6 @@ public class IconColorPreferences extends FieldEditorPreferencePage implements I
 		super.propertyChange(event);
 		if (event.getSource() == style && event.getNewValue() instanceof String v) {
 			styleValue = v;
-		} else if (event.getSource() == buttons && event.getNewValue() instanceof String v) {
-			buttonValue = v;
 		}
 		updatePreview();
 	}
@@ -264,7 +267,6 @@ public class IconColorPreferences extends FieldEditorPreferencePage implements I
 		super.performDefaults();
 		IPreferenceStore store = getPreferenceStore();
 		styleValue = store.getDefaultString(IconColors.STYLE);
-		buttonValue = store.getDefaultString(ButtonStyle.STYLE);
 		for (int i = 0; i < IconGroups.GROUPS.size(); i++) {
 			IconGroups.Group g = IconGroups.GROUPS.get(i);
 			RGB[] d = { g.light(), g.lightDetail(), g.dark(), g.darkDetail() };
@@ -391,13 +393,12 @@ public class IconColorPreferences extends FieldEditorPreferencePage implements I
 		boolean darkTheme = com.eco.bio7.util.Util.isDarkTheme();
 		boolean changed = !IconColors.getPreferenceStyle().equals(IconColors.getStyle())
 				|| !IconColors.getPreferenceColor(darkTheme).equals(IconColors.getColor())
-				|| !IconColors.getPreferenceDetail(darkTheme).equals(IconColors.getDetailColor())
-				|| !ButtonStyle.getPreferenceStyle().equals(ButtonStyle.getStyle());
+				|| !IconColors.getPreferenceDetail(darkTheme).equals(IconColors.getDetailColor());
 		if (!changed && (IconColors.STYLE_TYPICAL.equals(IconColors.getStyle()) || IconColors.STYLE_DRAWN.equals(IconColors.getStyle()))) {
 			changed = !IconColors.getPreferenceGroups().equals(sessionGroupsText());
 		}
 		if (changed) {
-			if (MessageDialog.openQuestion(getShell(), "Icons", "The icon and button settings are applied after a restart. Restart Bio7 now?")) {
+			if (MessageDialog.openQuestion(getShell(), "Icons", "The icon settings are applied after a restart. Restart Bio7 now?")) {
 				/* After the preferences dialog was closed (a restart with an open dialog can fail) */
 				com.eco.bio7.themes.ThemeStore.restartWhenDialogsClosed();
 			}

@@ -463,7 +463,13 @@ public final class IconColorModel {
 	}
 
 	private static Image tabImage(URL url) {
-		return TAB_IMAGES.computeIfAbsent(url, u -> ImageDescriptor.createFromURL(u).createImage(false));
+		return TAB_IMAGES.computeIfAbsent(url, u -> {
+			ImageDescriptor descriptor = ImageDescriptor.createFromURL(u);
+			Image image = descriptor.createImage(false);
+			/* The source (rendered again in a larger icon size) */
+			com.eco.bio7.util.IconSources.register(image, descriptor);
+			return image;
+		});
 	}
 
 	private static void recolorSwitcherLater(IWorkbenchWindow window) {
@@ -544,7 +550,7 @@ public final class IconColorModel {
 		}
 	}
 
-	private static URL switcherIcon(ToolItem item) {
+	static URL switcherIcon(ToolItem item) {
 		if (item.isDisposed() || !(item.getData() instanceof MPerspective)) {
 			return null;
 		}

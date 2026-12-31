@@ -100,6 +100,19 @@ unmodified; their complete source code is available here:
 | JavaBeans Activation Framework | CDDL-1.0 | https://github.com/javaee/activation |
 | JAXB | CDDL-1.1 or GPL-2.0 with Classpath Exception | https://github.com/javaee/jaxb-v2 |
 
+## Icons
+
+| Icons | Origin | License |
+|---|---|---|
+| The R icons with the R logo (the ring and the R; in both icon styles, e.g. `icons/maintoolbar/r.svg`, `icons/views/rview.svg`, `icons/perspective/rpersp.svg`, and the drawing `icons/maintoolbar/Button_Template_Views.svg`) | Adapted from the R logo, © 2016 The R Foundation (https://www.r-project.org/logo/); simplified and redrawn for 16 pixels, recolored | CC BY-SA 4.0 (https://creativecommons.org/licenses/by-sa/4.0/); the adapted icons are under the same license |
+| The Python icons (e.g. `com.eco.bio7.pythonedit/icons/python.svg`, `icons/editor/python.svg`, `icons/perspective/pythonpersp.svg`) | The Python logo™ from https://www.python.org/community/logos/, with its shape unaltered (only scaled; in the green icon style recolored; play triangle and bug placed beside it) | Used according to the trademark usage policy of the Python Software Foundation (https://www.python.org/psf/trademarks/) |
+| The HTML5 icon of the web perspective (`com.eco.bio7.browser/pics/webpersp.svg`) | The HTML5 logo by W3C (https://www.w3.org/html/logo/), in the Font Awesome 4 version, recolored | CC BY 3.0 (https://creativecommons.org/licenses/by/3.0/) |
+| Symbols in many green icons and in `icons/maintoolbar/Button_Template_Views.svg` (e.g. circle, square, arrows, file and chart symbols) | Font Awesome 4 by Dave Gandy (https://fontawesome.com/v4/) | SIL Open Font License 1.1 (https://openfontlicense.org) |
+
+"Python" and the Python logos are trademarks or registered trademarks of the
+Python Software Foundation. Bio7 is not affiliated with the Python Software
+Foundation.
+
 ## Not included
 
 Bio7 can use R, Python, GDAL and OpenCV, but doesn't include them: they are

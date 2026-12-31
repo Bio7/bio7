@@ -298,7 +298,14 @@ public class GdalHandler extends AbstractHandler {
 	 */
 	/** Opens a raster with GDAL (a large raster: a level in memory with the pyramid view). */
 	static void openRaster(Shell shell, Path file) {
-		GeoFiles.remember(file, GeoFiles.Kind.RASTER);
+		openRaster(shell, file, true);
+	}
+
+	/* remember: in the recent files (not a temporary file, e.g., of a database) */
+	static void openRaster(Shell shell, Path file, boolean remember) {
+		if (remember) {
+			GeoFiles.remember(file, GeoFiles.Kind.RASTER);
+		}
 		if (GeoLargeRaster.isLarge(file)) {
 			GeoLargeRaster.open(shell, file);
 			return;
@@ -312,7 +319,14 @@ public class GdalHandler extends AbstractHandler {
 
 	/** Adds the features of a vector file (or a table with coordinates) as ROIs to a georeferenced image. */
 	static void vectorRois(Shell shell, ImagePlus imp, Path chosen) {
-		GeoFiles.remember(chosen, GeoFiles.Kind.VECTOR);
+		vectorRois(shell, imp, chosen, true);
+	}
+
+	/* remember: in the recent files (not a temporary file, e.g., of a database) */
+	static void vectorRois(Shell shell, ImagePlus imp, Path chosen, boolean remember) {
+		if (remember) {
+			GeoFiles.remember(chosen, GeoFiles.Kind.VECTOR);
+		}
 		/* A table (CSV) with coordinate columns: its points in a temporary GeoPackage */
 		Path file = GeoCsv.isTable(chosen) ? GeoCsv.toPoints(shell, chosen, GdalExport.projection(imp)) : chosen;
 		if (file == null) {
@@ -335,7 +349,14 @@ public class GdalHandler extends AbstractHandler {
 
 	/** Opens a vector file (or a table with coordinates) as map (a new georeferenced image). */
 	static void vectorMap(Shell shell, Path chosen) {
-		GeoFiles.remember(chosen, GeoFiles.Kind.VECTOR);
+		vectorMap(shell, chosen, true);
+	}
+
+	/* remember: in the recent files (not a temporary file, e.g., of a database) */
+	static void vectorMap(Shell shell, Path chosen, boolean remember) {
+		if (remember) {
+			GeoFiles.remember(chosen, GeoFiles.Kind.VECTOR);
+		}
 		/* A table (CSV) with coordinate columns: its points in a temporary GeoPackage */
 		Path file = GeoCsv.isTable(chosen) ? GeoCsv.toPoints(shell, chosen, null) : chosen;
 		if (file == null) {

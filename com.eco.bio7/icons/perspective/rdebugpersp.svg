@@ -1,18 +1,9 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!-- Bio7 icon from com.eco.bio7/icons/maintoolbar/Button_Template_Views.svg (g025) -->
+<!-- Adapted from the R logo, (c) 2016 The R Foundation, licensed under CC BY-SA 4.0 (https://creativecommons.org/licenses/by-sa/4.0/); changes: simplified and redrawn for 16 pixels, recolored. This icon is licensed under CC BY-SA 4.0. -->
 <svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" version="1.1" width="16" height="16" viewBox="-5194.430 -6120.650 1035.230 1035.230">
   <defs
      id="defs1">
-    <symbol
-       id="hacker-news"
-       class="Brand-Icons">
-      <title
-         id="title81646">Hacker News</title>
-      <path
-         transform="matrix(0.05,0,0,-0.05,0,76.8)"
-         d="M825 547l343 588h-150q-21 -39 -63.5 -118.5t-68 -128.5t-59.5 -118.5t-60 -128.5h-3q-21 48 -44.5 97t-52 105.5t-46.5 92t-54 104.5t-49 95h-150l323 -589v-435h134v436zM1536 1120v-960q0 -119 -84.5 -203.5t-203.5 -84.5h-960q-119 0 -203.5 84.5t-84.5 203.5v960 q0 119 84.5 203.5t203.5 84.5h960q119 0 203.5 -84.5t84.5 -203.5z"
-         id="path81648" />
-    </symbol>
     <symbol
        id="bug"
        class="Web-Application-Icons">

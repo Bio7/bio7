@@ -3081,26 +3081,6 @@
          id="path81493" />
     </symbol>
     <symbol
-       id="codepen"
-       class="Brand-Icons">
-      <title
-         id="title81606">Codepen</title>
-      <path
-         transform="matrix(0.05,0,0,-0.05,0,76.8)"
-         d="M216 367l603 -402v359l-334 223zM154 511l193 129l-193 129v-258zM973 -35l603 402l-269 180l-334 -223v-359zM896 458l272 182l-272 182l-272 -182zM485 733l334 223v359l-603 -402zM1445 640l193 -129v258zM1307 733l269 180l-603 402v-359zM1792 913v-546 q0 -41 -34 -64l-819 -546q-21 -13 -43 -13t-43 13l-819 546q-34 23 -34 64v546q0 41 34 64l819 546q21 13 43 13t43 -13l819 -546q34 -23 34 -64z"
-         id="path81608" />
-    </symbol>
-    <symbol
-       id="hacker-news"
-       class="Brand-Icons">
-      <title
-         id="title81646">Hacker News</title>
-      <path
-         transform="matrix(0.05,0,0,-0.05,0,76.8)"
-         d="M825 547l343 588h-150q-21 -39 -63.5 -118.5t-68 -128.5t-59.5 -118.5t-60 -128.5h-3q-21 48 -44.5 97t-52 105.5t-46.5 92t-54 104.5t-49 95h-150l323 -589v-435h134v436zM1536 1120v-960q0 -119 -84.5 -203.5t-203.5 -84.5h-960q-119 0 -203.5 84.5t-84.5 203.5v960 q0 119 84.5 203.5t203.5 84.5h960q119 0 203.5 -84.5t84.5 -203.5z"
-         id="path81648" />
-    </symbol>
-    <symbol
        id="file-text-o"
        class="Text-Editor-Icons File-Type-Icons">
       <title
@@ -3547,16 +3527,6 @@
          id="feGaussianBlur84721-1" />
     </filter>
     <symbol
-       id="file-pdf-o"
-       class="Web-Application-Icons File-Type-Icons">
-      <title
-         id="title81866">PDF File Outlined</title>
-      <path
-         transform="matrix(0.05,0,0,-0.05,0,76.8)"
-         d="M1468 1156q28 -28 48 -76t20 -88v-1152q0 -40 -28 -68t-68 -28h-1344q-40 0 -68 28t-28 68v1600q0 40 28 68t68 28h896q40 0 88 -20t76 -48zM1024 1400v-376h376q-10 29 -22 41l-313 313q-12 12 -41 22zM1408 -128v1024h-416q-40 0 -68 28t-28 68v416h-768v-1536h1280z M894 465q33 -26 84 -56q59 7 117 7q147 0 177 -49q16 -22 2 -52q0 -1 -1 -2l-2 -2v-1q-6 -38 -71 -38q-48 0 -115 20t-130 53q-221 -24 -392 -83q-153 -262 -242 -262q-15 0 -28 7l-24 12q-1 1 -6 5q-10 10 -6 36q9 40 56 91.5t132 96.5q14 9 23 -6q2 -2 2 -4q52 85 107 197 q68 136 104 262q-24 82 -30.5 159.5t6.5 127.5q11 40 42 40h21h1q23 0 35 -15q18 -21 9 -68q-2 -6 -4 -8q1 -3 1 -8v-30q-2 -123 -14 -192q55 -164 146 -238zM318 54q52 24 137 158q-51 -40 -87.5 -84t-49.5 -74zM716 974q-15 -42 -2 -132q1 7 7 44q0 3 7 43q1 4 4 8 q-1 1 -1 2t-0.5 1.5t-0.5 1.5q-1 22 -13 36q0 -1 -1 -2v-2zM592 313q135 54 284 81q-2 1 -13 9.5t-16 13.5q-76 67 -127 176q-27 -86 -83 -197q-30 -56 -45 -83zM1238 329q-24 24 -140 24q76 -28 124 -28q14 0 18 1q0 1 -2 3z"
-         id="path81868" />
-    </symbol>
-    <symbol
        id="file-image-o"
        class="Web-Application-Icons File-Type-Icons">
       <title
@@ -3876,35 +3846,6 @@
          style="fill:#638d43;fill-opacity:1;fill-rule:evenodd;stroke:none;stroke-width:0;stroke-linecap:butt;stroke-linejoin:miter;stroke-miterlimit:4;stroke-dasharray:none;stroke-opacity:1" />
     </g>
     <g
-       id="libre_office"
-       transform="matrix(0.29157928,0,0,0.30345385,-672.65361,-5376.0477)"
-       style="fill:#638d43;fill-opacity:1;stroke:none;stroke-width:15.74493694;stroke-miterlimit:70.19999695;stroke-dasharray:none"
-       inkscape:export-xdpi="1.9335974"
-       inkscape:export-ydpi="1.9335974">
-      <title
-         id="title321289">libre_office</title>
-      <g
-         style="fill:#638d43;fill-opacity:1;stroke:none;stroke-width:1.16472483;stroke-miterlimit:70.19999695;stroke-dasharray:none;stroke-opacity:1"
-         transform="matrix(13.518161,0,0,13.518161,340.5,38.00848)"
-         id="g318911">
-        <path
-           inkscape:connector-curvature="0"
-           d="m 123.5,6.5 -117,0 0,251 206,0 0,-162.03125 L 123.5,6.5 Z"
-           id="sheet"
-           style="fill:#638d43;fill-opacity:1;stroke:none;stroke-width:1.16472483;stroke-linejoin:round;stroke-miterlimit:70.19999695;stroke-dasharray:none;stroke-opacity:1" />
-        <path
-           inkscape:connector-curvature="0"
-           d="m 212.5,61.53125 0,-55.03125 -55,0 55,55.03125 z"
-           id="corner"
-           style="fill:#638d43;fill-opacity:1;stroke:none;stroke-width:1.16472483;stroke-linejoin:round;stroke-miterlimit:70.19999695;stroke-dasharray:none;stroke-opacity:1" />
-      </g>
-      <path
-         inkscape:connector-curvature="0"
-         id="path318951"
-         d="m 2580.9398,151.14096 627.5572,0 -8.8388,645.23494 z"
-         style="fill:#638d43;fill-opacity:1;fill-rule:evenodd;stroke:none;stroke-width:15.74493694;stroke-linecap:butt;stroke-linejoin:miter;stroke-miterlimit:70.19999695;stroke-dasharray:none;stroke-opacity:1" />
-    </g>
-    <g
        id="g84372"
        transform="matrix(0.98841656,0,0,0.98841656,-7749.6631,1919.3084)"
        style="opacity:1;fill:#638d43;fill-opacity:1">
@@ -3970,15 +3911,6 @@
          transform="matrix(1,-0.00839072,0,1.0164253,-9.5637967,-47.918459)"
          id="g84331-6"
          style="display:inline">
-        <use
-           id="use84254-1"
-           xlink:href="#hacker-news"
-           transform="matrix(13.258045,0,0,13.258045,20.438611,2526.5116)"
-           x="0"
-           y="0"
-           width="100%"
-           height="100%"
-           style="fill:#638d43;fill-opacity:1" />
         <rect
            style="opacity:1;fill:#638d43;fill-opacity:1;stroke:#005a00;stroke-width:0;stroke-miterlimit:37.09999847;stroke-dasharray:none;stroke-opacity:1"
            id="rect84281-0"
@@ -4655,15 +4587,6 @@
     <g
        id="g84331-33"
        transform="translate(3428.7146,-6160.5074)">
-      <use
-         style="fill:#638d43;fill-opacity:1"
-         height="100%"
-         width="100%"
-         y="0"
-         x="0"
-         transform="matrix(13.258045,0,0,13.258045,20.438611,2526.5116)"
-         xlink:href="#hacker-news"
-         id="use84254-15" />
       <rect
          y="2700.1963"
          x="168.11035"
@@ -4687,15 +4610,6 @@
       <g
          transform="translate(-17.547539,-7.6689)"
          id="g84331-33-6">
-        <use
-           id="use84254-15-5"
-           xlink:href="#hacker-news"
-           transform="matrix(13.258045,0,0,13.258045,20.438611,2526.5116)"
-           x="0"
-           y="0"
-           width="100%"
-           height="100%"
-           style="fill:#638d43;fill-opacity:1" />
         <rect
            style="opacity:1;fill:#638d43;fill-opacity:1;stroke:#005a00;stroke-width:0;stroke-miterlimit:37.09999847;stroke-dasharray:none;stroke-opacity:1"
            id="rect84281-8-4"
@@ -4792,27 +4706,9 @@
         </g>
       </g>
     </g>
-    <use
-       id="use84181"
-       xlink:href="#codepen"
-       transform="matrix(11.319273,0,0,11.319273,-8270.4082,-268.35499)"
-       x="0"
-       y="0"
-       width="100%"
-       height="100%"
-       style="fill:#638d43;fill-opacity:1" />
     <g
        id="g84331"
        transform="translate(-3211.2696,-4521.9293)">
-      <use
-         style="fill:#638d43;fill-opacity:1"
-         height="100%"
-         width="100%"
-         y="0"
-         x="0"
-         transform="matrix(13.258045,0,0,13.258045,20.438611,2526.5116)"
-         xlink:href="#hacker-news"
-         id="use84254" />
       <rect
          y="2700.1963"
          x="168.11035"
@@ -4892,15 +4788,6 @@
       <g
          transform="translate(-16.811,-8.4055)"
          id="g84331-3">
-        <use
-           id="use84254-0"
-           xlink:href="#hacker-news"
-           transform="matrix(13.258045,0,0,13.258045,20.438611,2526.5116)"
-           x="0"
-           y="0"
-           width="100%"
-           height="100%"
-           style="fill:#638d43;fill-opacity:1" />
         <rect
            style="opacity:1;fill:#638d43;fill-opacity:1;stroke:#005a00;stroke-width:0;stroke-miterlimit:37.09999847;stroke-dasharray:none;stroke-opacity:1"
            id="rect84281-66"
@@ -5248,25 +5135,6 @@
        width="100%"
        height="100%"
        style="fill:#638d43;fill-opacity:1;stroke:#638d43;stroke-width:49.55981445;stroke-miterlimit:4;stroke-dasharray:none;stroke-opacity:1" />
-    <g
-       id="Layer_7"
-       transform="matrix(1.9752529,0,0,1.9752529,-10048.224,1227.9436)"
-       style="fill:#638d43;fill-opacity:1">
-      <g
-         id="g84024"
-         style="fill:#638d43;fill-opacity:1">
-        <path
-           id="path1948_1_"
-           d="m 253.806,1.783 c -20.678,0.098 -40.426,1.859 -57.803,4.935 -51.187,9.044 -60.48,27.97 -60.48,62.877 l 0,46.103 120.963,0 0,15.366 -120.964,0 -45.396,0 c -35.155,0 -65.937,21.13 -75.563,61.325 -11.107,46.075 -11.603,74.83 0,122.939 8.599,35.808 29.13,61.324 64.286,61.324 l 41.589,0 0,-55.269 c 0,-39.921 34.544,-75.143 75.564,-75.143 l 120.822,0 c 33.632,0 60.479,-27.689 60.479,-61.466 l 0,-115.18 C 377.303,36.818 349.65,12.188 316.824,6.717 296.045,3.257 274.483,1.684 253.806,1.783 Z M 188.391,38.86 c 12.494,0 22.699,10.37 22.699,23.12 0,12.705 -10.205,22.982 -22.699,22.982 -12.542,0 -22.699,-10.277 -22.699,-22.982 0,-12.75 10.157,-23.12 22.699,-23.12 z"
-           inkscape:connector-curvature="0"
-           style="fill:#638d43;fill-opacity:1" />
-        <path
-           id="path1950_1_"
-           d="m 392.387,131.062 0,53.712 c 0,41.648 -35.303,76.692 -75.562,76.692 l -120.823,0 c -33.094,0 -60.48,28.327 -60.48,61.469 l 0,115.186 c 0,32.777 28.503,52.063 60.48,61.463 38.291,11.259 75.004,13.3 120.822,0 30.451,-8.812 60.479,-26.561 60.479,-61.463 l 0,-46.105 -120.818,0 0,-15.364 120.817,0 60.479,0 c 35.157,0 48.26,-24.519 60.482,-61.324 12.629,-37.895 12.093,-74.335 0,-122.939 -8.687,-34.993 -25.281,-61.325 -60.482,-61.325 l -45.394,0 z M 324.438,422.75 c 12.539,0 22.698,10.269 22.698,22.975 0,12.749 -10.159,23.124 -22.698,23.124 -12.493,0 -22.696,-10.375 -22.696,-23.124 -0.001,-12.706 10.202,-22.975 22.696,-22.975 z"
-           inkscape:connector-curvature="0"
-           style="fill:#638d43;fill-opacity:1" />
-      </g>
-    </g>
     <g
        id="g163980-2"
        transform="translate(-7394.1341,1498.6392)"
@@ -6146,15 +6014,6 @@
       </g>
     </g>
     <use
-       id="use84183"
-       xlink:href="#file-pdf-o"
-       transform="matrix(11.484344,0,0,11.484344,1642.8329,-1696.9147)"
-       x="0"
-       y="0"
-       width="100%"
-       height="100%"
-       style="fill:#638d43;fill-opacity:1" />
-    <use
        id="use84221"
        xlink:href="#file-image-o"
        transform="matrix(11.39798,0,0,11.39798,2951.0191,-1700.9915)"
@@ -6168,15 +6027,6 @@
        transform="translate(5378.3892,-6081.1757)"
        inkscape:transform-center-x="23.774393"
        inkscape:transform-center-y="35.66159">
-      <use
-         style="fill:#638d43;fill-opacity:1"
-         height="100%"
-         width="100%"
-         y="0"
-         x="0"
-         transform="matrix(13.258045,0,0,13.258045,20.438611,2526.5116)"
-         xlink:href="#hacker-news"
-         id="use84254-08" />
       <rect
          y="2700.1963"
          x="168.11035"
@@ -6223,14 +6073,5 @@
        width="100%"
        height="100%"
        style="display:inline;fill:#ffffff;fill-opacity:1;stroke-width:3.98064518;stroke-miterlimit:4;stroke-dasharray:none" />
-    <use
-       id="use84254-2"
-       xlink:href="#hacker-news"
-       transform="matrix(13.258045,0,0,13.258045,6172.9376,-349.3239)"
-       x="0"
-       y="0"
-       width="100%"
-       height="100%"
-       style="fill:#638d43;fill-opacity:0" />
   </g>
 </svg>

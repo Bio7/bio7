@@ -78,8 +78,8 @@ public class GazetteerPanel extends AbstractFeature implements FeaturePanel
         field.setToolTipText(tt);
 
         JLabel label = new JLabel(
-            ImageLibrary.getIcon("gov/nasa/worldwindx/applications/worldwindow/images/safari-24x24.png"));
-//            new ImageIcon(getClass().getResource("gov/nasa/worldwindx/applications/worldwindow/images/safari-24x24.png")));
+            ImageLibrary.getIcon("gov/nasa/worldwindx/applications/worldwindow/images/search-24x24.png"));
+//            new ImageIcon(getClass().getResource("gov/nasa/worldwindx/applications/worldwindow/images/search-24x24.png")));
         label.setOpaque(false);
         label.setToolTipText(tt);
 

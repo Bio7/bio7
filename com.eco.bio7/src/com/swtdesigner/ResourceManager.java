@@ -185,8 +185,11 @@ public class ResourceManager extends SWTResourceManager {
                 if (m_URLImageMap.containsKey(url))
                     return m_URLImageMap.get(url);
                 /* With a descriptor *.svg and @2x images are sharp on high resolution displays! */
-                Image image = ImageDescriptor.createFromURL(url).createImage(false);
+                ImageDescriptor descriptor = ImageDescriptor.createFromURL(url);
+                Image image = descriptor.createImage(false);
                 if (image != null) {
+                    /* The source (rendered again in a larger icon size) */
+                    com.eco.bio7.util.IconSources.register(image, descriptor);
                     m_URLImageMap.put(url, image);
                     return image;
                 }
