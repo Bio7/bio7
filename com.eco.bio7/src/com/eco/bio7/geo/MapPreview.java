@@ -12,6 +12,8 @@
  *******************************************************************************/
 package com.eco.bio7.geo;
 
+import java.util.List;
+
 import java.util.Locale;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -114,8 +116,9 @@ public final class MapPreview {
 		zoomAt(size.x / 2, size.y / 2, factor);
 	}
 
-	/** Buttons below the preview: zoom in, zoom out, the whole world. */
+	/** Buttons below the preview: a search for places, zoom in, zoom out, the whole world. */
 	void buttons(Composite parent) {
+		search(parent);
 		Composite bar = new Composite(parent, SWT.NONE);
 		bar.setLayoutData(new org.eclipse.swt.layout.GridData(SWT.FILL, SWT.CENTER, true, false));
 		org.eclipse.swt.layout.GridLayout l = new org.eclipse.swt.layout.GridLayout(4, false);
@@ -134,6 +137,91 @@ public final class MapPreview {
 		org.eclipse.swt.widgets.Label hint = new org.eclipse.swt.widgets.Label(bar, SWT.NONE);
 		hint.setText("Drag to move, mouse wheel or double-click to zoom");
 		hint.setLayoutData(new org.eclipse.swt.layout.GridData(SWT.END, SWT.CENTER, true, false));
+	}
+
+	/* A field to search a place by its name (Enter): the results in a menu, the chosen one is shown in the preview */
+	private void search(Composite parent) {
+		Composite row = new Composite(parent, SWT.NONE);
+		row.setLayoutData(new org.eclipse.swt.layout.GridData(SWT.FILL, SWT.CENTER, true, false));
+		org.eclipse.swt.layout.GridLayout l = new org.eclipse.swt.layout.GridLayout(3, false);
+		l.marginWidth = 0;
+		l.marginHeight = 0;
+		row.setLayout(l);
+		new org.eclipse.swt.widgets.Label(row, SWT.NONE).setText("Place:");
+		org.eclipse.swt.widgets.Text text = new org.eclipse.swt.widgets.Text(row, SWT.BORDER | SWT.SEARCH | SWT.ICON_SEARCH | SWT.ICON_CANCEL);
+		text.setLayoutData(new org.eclipse.swt.layout.GridData(SWT.FILL, SWT.CENTER, true, false));
+		text.setMessage("Town, address, mountain, lake ... (Enter)");
+		text.setToolTipText("Searches the place and shows it in the preview (needs an internet connection). " + PlaceSearch.ATTRIBUTION);
+		org.eclipse.swt.widgets.Button go = new org.eclipse.swt.widgets.Button(row, SWT.PUSH);
+		go.setText("Search");
+		go.setToolTipText(text.getToolTipText());
+		Runnable run = () -> {
+			String q = text.getText().strip();
+			if (q.isEmpty() || !go.getEnabled()) {
+				return;
+			}
+			go.setEnabled(false);
+			/* Places near the shown area first (when zoomed in) */
+			double[] v = visibleLonLat();
+			double[] near = v[2] - v[0] < 30 ? new double[] { (v[0] + v[2]) / 2, (v[1] + v[3]) / 2 } : null;
+			Thread t = new Thread(() -> {
+				List<PlaceSearch.Place> found;
+				String error = null;
+				try {
+					found = PlaceSearch.search(q, near);
+				} catch (Exception ex) {
+					found = List.of();
+					error = ex.getMessage() == null ? ex.toString() : ex.getMessage();
+				}
+				List<PlaceSearch.Place> places = found;
+				String err = error;
+				text.getDisplay().asyncExec(() -> {
+					if (text.isDisposed()) {
+						return;
+					}
+					go.setEnabled(true);
+					org.eclipse.swt.widgets.Menu menu = new org.eclipse.swt.widgets.Menu(text.getShell(), SWT.POP_UP);
+					if (places.isEmpty()) {
+						org.eclipse.swt.widgets.MenuItem none = new org.eclipse.swt.widgets.MenuItem(menu, SWT.PUSH);
+						none.setText(err != null ? "The search failed (an internet connection is needed): " + err : "No place found for \"" + q + "\"");
+						none.setEnabled(false);
+					} else if (places.size() == 1) {
+						menu.dispose();
+						show(places.get(0));
+						return;
+					}
+					for (PlaceSearch.Place p : places) {
+						org.eclipse.swt.widgets.MenuItem it = new org.eclipse.swt.widgets.MenuItem(menu, SWT.PUSH);
+						it.setText(p.label().replace("&", "&&"));
+						it.addListener(SWT.Selection, _ -> show(p));
+					}
+					new org.eclipse.swt.widgets.MenuItem(menu, SWT.SEPARATOR);
+					org.eclipse.swt.widgets.MenuItem credit = new org.eclipse.swt.widgets.MenuItem(menu, SWT.PUSH);
+					credit.setText(PlaceSearch.ATTRIBUTION);
+					credit.setEnabled(false);
+					org.eclipse.swt.graphics.Point p = text.toDisplay(0, text.getSize().y);
+					menu.setLocation(p);
+					menu.addListener(SWT.Hide, _ -> text.getDisplay().asyncExec(menu::dispose));
+					menu.setVisible(true);
+				});
+			}, "Place search");
+			t.setDaemon(true);
+			t.start();
+		};
+		text.addListener(SWT.DefaultSelection, e -> {
+			if (e.detail != SWT.ICON_CANCEL) {
+				run.run();
+			}
+		});
+		go.addListener(SWT.Selection, _ -> run.run());
+	}
+
+	/* Shows a found place (at least about 300 m wide) */
+	private void show(PlaceSearch.Place p) {
+		double[] a = p.lonLat();
+		double cxl = (a[0] + a[2]) / 2, cyl = (a[1] + a[3]) / 2;
+		double hw = Math.max((a[2] - a[0]) / 2, 0.0015 / Math.max(0.1, Math.cos(Math.toRadians(cyl)))), hh = Math.max((a[3] - a[1]) / 2, 0.0015);
+		showLonLat(Math.max(-180, cxl - hw), Math.max(-85, cyl - hh), Math.min(180, cxl + hw), Math.min(85, cyl + hh));
 	}
 
 	Canvas control() {

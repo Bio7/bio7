@@ -114,6 +114,8 @@ final class GeoNewImage {
 						+ "OpenTopoMap (CC-BY-SA), OpenStreetMap (ODbL), Sentinel-2 cloudless 2016 by EOX (CC BY 4.0). "
 						+ "More web maps can be defined in the GDAL preferences (Additional web maps). "
 						+ "The enabled layers of the WorldWind view with an open licence are offered too when the view is open (not Bing imagery)");
+		/* A search for the maps (many web maps of the preferences, e.g., of the catalog) */
+		d.searchable(map);
 		int detail = d.choice("Map detail:", DETAILS, DETAIL_SCREEN,
 				"Like the screen: as many pixels as the preview (or the WorldWind view) shows; fine: the tiles of the zoom level matching the pixel size "
 						+ "(empty pixel size: the finest zoom level of the map: OpenTopoMap 17, OpenStreetMap 19, Satellite 14); overview: at most 2048 pixels");

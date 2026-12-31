@@ -121,7 +121,8 @@ public class GdalView extends ViewPart {
 					"Extend Canvas (Margin, Coordinates, File)", "icons/geo/extendcanvas.svg", "tool:extend" },
 			{ "Batch", "Batch Processing of a Folder (Drone Photos, Reproject, Convert, Clip, Terrain, Band Math)", "icons/geo/batch.svg", "tool:batch", //
 					"Mosaic of a Folder (Georeference, SIFT Features, Grid; Alignment, Blending)", "icons/geo/mosaic.svg", "tool:mosaic", //
-					"Stitch Tiles (Images, Stacks, Hyperstacks; Grid or SIFT)", "icons/geo/stitch.svg", "tool:stitch" },
+					"Stitch Tiles (Images, Stacks, Hyperstacks; Grid or SIFT)", "icons/geo/stitch.svg", "tool:stitch", //
+					"Drone Orthomosaic (OpenDroneMap: Orthophoto, Surface, Terrain, Canopy Height)", "icons/geo/dronemap.svg", "tool:odm" },
 			{ "R and Python", "Image and ROIs to R", "icons/views/raction.svg", "com.eco.bio7.gdal.toR", //
 					"Image and ROIs to Python", "icons/views/pythonaction.svg", "com.eco.bio7.gdal.toPython", //
 					"Raster from R or Python", "icons/geo/rasterfromscript.svg", "com.eco.bio7.gdal.rasterFromScript", //
@@ -153,6 +154,7 @@ public class GdalView extends ViewPart {
 			"tool:tableattr", "Writes the current sheet to the attributes of the ROIs: a sheet of \"ROI Attributes to the Table\" (all columns), or a table with a column \"name\" (e.g. results of R) by the names of the ROIs", //
 			"tool:batch", "Processes the raster files of a folder and its subfolders: drone photos rectified with the position, view and lens of each photo, RPC orthorectification, reprojection, format conversion, clipping to polygons, terrain, band math or overviews; on several cores with progress, cancel and a log in the Table view", //
 			"tool:mosaic", "Combines the images of a folder to one image: placed by their georeference (e.g., rectified drone photos), by SIFT feature points (overlapping photos without georeference, panoramas) or as a grid of tiles; aligned with SIFT features or phase correlation, the brightness balanced, the overlaps blended (feather, seams nearest to the image centres, first or last on top); as a job with a log in the Table view", //
+			"tool:odm", "Computes an orthophoto, a surface model (DSM), a terrain model (DTM) and the canopy height from overlapping drone photos with OpenDroneMap (photogrammetry: camera positions from the photos, dense point cloud, orthorectification with the surface model); the photos are sent to a NodeODM server, e.g. started with Docker on this computer; with RTK photos or ground control points to about 1-3 cm; as a job, the results opened in ImageJ", //
 			"tool:stitch", "Stitches tiles that are images, stacks or hyperstacks (e.g., microscopy; the open images or the files of a folder): in a grid (columns, overlap, order) or by SIFT feature points; aligned with phase correlation or SIFT on a reference channel (maximum projection of the slices, once or for each frame), the shifts applied to all channels, slices and frames; the overlaps blended, optionally the brightness balanced", //
 			"tool:convert", "Reprojects the current georeferenced image to another coordinate system (EPSG code, WKT, PROJ or the UTM zone) as a new image, and converts points between two coordinate systems (EPSG code, WKT, PROJ or the system of the image): typed or pasted, the points of the selection or the selected cells of the Table view; decimal degrees or degrees, minutes, seconds; the result to copy or as a sheet of the Table view", //
 			"tool:extend", "Extends the current georeferenced image by a margin, to an extent in map coordinates or to the extent of a raster or vector file: the new pixels get no data, the georeference and the ROIs move with the image", //
@@ -461,6 +463,7 @@ public class GdalView extends ViewPart {
 				case "convert" -> GeoConvert.open(shell);
 				case "batch" -> GeoBatch.open(shell);
 				case "mosaic" -> GeoMosaic.open(shell);
+				case "odm" -> GeoDroneMap.open(shell);
 				case "stitch" -> StackStitch.open(shell);
 				case "landscape" -> GeoLandscape.metrics(shell);
 				case "window" -> GeoLandscape.movingWindow(shell);

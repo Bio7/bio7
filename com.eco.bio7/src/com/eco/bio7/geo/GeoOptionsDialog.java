@@ -97,6 +97,14 @@ final class GeoOptionsDialog extends Dialog {
 		buttons.put(field, new TextButton(label, tip, action));
 	}
 
+	/* Choices with a button to search their items (long lists, e.g., the web maps) */
+	private final java.util.Set<Integer> searchable = new java.util.HashSet<>();
+
+	/** A "Search..." button right of a choice: filters its items by the typed words and selects the chosen one. */
+	void searchable(int field) {
+		searchable.add(field);
+	}
+
 	/* The fields which start a new column (a dialog with many options) */
 	private final java.util.Set<Integer> columns = new java.util.HashSet<>();
 
@@ -194,8 +202,18 @@ final class GeoOptionsDialog extends Dialog {
 				combo.setItems(f.items());
 				int i = combo.indexOf(stored);
 				combo.select(i >= 0 ? i : combo.indexOf(f.value()));
-				combo.setLayoutData(new GridData(SWT.FILL, SWT.CENTER, true, false, 2, 1));
+				boolean search = searchable.contains(n);
+				combo.setLayoutData(new GridData(SWT.FILL, SWT.CENTER, true, false, search ? 1 : 2, 1));
 				combo.addListener(SWT.Selection, e -> changed());
+				if (search) {
+					Button b = new Button(c, SWT.PUSH);
+					b.setText("Search...");
+					b.setToolTipText("Search the items by words of their names (e.g., a region or a kind of map)");
+					b.addListener(SWT.Selection, e -> searchItems(combo, b));
+					combo.setData("browse", b);
+					/* Not wider than the other fields with a long list */
+					((GridData) combo.getLayoutData()).widthHint = 260;
+				}
 				control = combo;
 			}
 			case TEXT -> {
@@ -260,6 +278,87 @@ final class GeoOptionsDialog extends Dialog {
 		status.setLayoutData(d);
 		getShell().getDisplay().asyncExec(this::changed);
 		return area;
+	}
+
+	/* A small window below the button: a search field and the items which contain all typed words; Enter, a double click or OK selects */
+	private void searchItems(Combo combo, Button button) {
+		Shell shell = new Shell(getShell(), SWT.DIALOG_TRIM | SWT.RESIZE | SWT.APPLICATION_MODAL);
+		shell.setText("Search");
+		shell.setLayout(new GridLayout(2, false));
+		Text text = new Text(shell, SWT.BORDER | SWT.SEARCH | SWT.ICON_SEARCH | SWT.ICON_CANCEL);
+		text.setMessage("Words of the name");
+		text.setLayoutData(new GridData(SWT.FILL, SWT.CENTER, true, false, 2, 1));
+		org.eclipse.swt.widgets.List list = new org.eclipse.swt.widgets.List(shell, SWT.BORDER | SWT.SINGLE | SWT.V_SCROLL | SWT.H_SCROLL);
+		GridData ld = new GridData(SWT.FILL, SWT.FILL, true, true, 2, 1);
+		ld.heightHint = list.getItemHeight() * 14;
+		ld.widthHint = 420;
+		list.setLayoutData(ld);
+		Label count = new Label(shell, SWT.NONE);
+		count.setLayoutData(new GridData(SWT.FILL, SWT.CENTER, true, false));
+		Button ok = new Button(shell, SWT.PUSH);
+		ok.setText("Select");
+		String[] items = combo.getItems();
+		Runnable filter = () -> {
+			String[] words = text.getText().strip().toLowerCase(java.util.Locale.ROOT).split("\\s+");
+			list.removeAll();
+			for (String item : items) {
+				String low = item.toLowerCase(java.util.Locale.ROOT);
+				boolean all = true;
+				for (String w : words) {
+					if (!w.isEmpty() && !low.contains(w)) {
+						all = false;
+						break;
+					}
+				}
+				if (all) {
+					list.add(item);
+				}
+			}
+			int i = list.indexOf(combo.getText());
+			list.select(i >= 0 ? i : 0);
+			list.showSelection();
+			count.setText(list.getItemCount() + " of " + items.length);
+			ok.setEnabled(list.getItemCount() > 0);
+			count.getParent().layout(true);
+		};
+		Runnable choose = () -> {
+			int i = list.getSelectionIndex();
+			if (i >= 0) {
+				int k = combo.indexOf(list.getItem(i));
+				if (k >= 0 && k != combo.getSelectionIndex()) {
+					combo.select(k);
+					changed();
+				}
+				shell.close();
+			}
+		};
+		text.addListener(SWT.Modify, e -> filter.run());
+		text.addListener(SWT.DefaultSelection, e -> choose.run());
+		text.addListener(SWT.KeyDown, e -> {
+			/* The arrow keys move in the list while typing */
+			int i = list.getSelectionIndex();
+			if (e.keyCode == SWT.ARROW_DOWN && i < list.getItemCount() - 1) {
+				list.select(i + 1);
+				list.showSelection();
+				e.doit = false;
+			} else if (e.keyCode == SWT.ARROW_UP && i > 0) {
+				list.select(i - 1);
+				list.showSelection();
+				e.doit = false;
+			}
+		});
+		list.addListener(SWT.DefaultSelection, e -> choose.run());
+		ok.addListener(SWT.Selection, e -> choose.run());
+		shell.setDefaultButton(ok);
+		filter.run();
+		shell.pack();
+		org.eclipse.swt.graphics.Point p = button.toDisplay(0, button.getSize().y);
+		org.eclipse.swt.graphics.Rectangle screen = button.getMonitor().getClientArea();
+		org.eclipse.swt.graphics.Point size = shell.getSize();
+		shell.setLocation(Math.max(screen.x, Math.min(p.x + button.getSize().x - size.x, screen.x + screen.width - size.x)),
+				Math.max(screen.y, Math.min(p.y, screen.y + screen.height - size.y)));
+		shell.open();
+		text.setFocus();
 	}
 
 	/* A column of fields (label, field, button) */
