@@ -62,13 +62,9 @@ final class GeoLargeRaster {
 		long free = IJ.maxMemory() - IJ.currentMemory();
 		int n = p.levelCount();
 		String[] labels = new String[n];
-		int suggested = n - 1;
+		int suggested = suggestedLevel(p, free);
 		for (int l = n - 1; l >= 0; l--) {
 			labels[l] = "Level " + l + ": " + p.width(l) + " x " + p.height(l) + " (" + mb(p.imageBytes(l)) + (l > p.overviews ? ", computed" : l == 0 ? ", full resolution" : "") + ")";
-			/* The finest level of at most 16 million pixels which fits into a quarter of the free memory */
-			if ((long) p.width(l) * p.height(l) <= 16_000_000L && p.imageBytes(l) < free / 4) {
-				suggested = l;
-			}
 		}
 		String type = p.rgb ? "RGB" : p.bitDepth + " bit" + (p.bands > 1 ? ", " + p.bands + " bands" : "");
 		String overviews = p.overviews == 0
@@ -123,6 +119,45 @@ final class GeoLargeRaster {
 			System.out.println("Geo: " + file.getFileName() + ": level " + l + " (" + p.width(l) + " x " + p.height(l) + ") of " + p.width + " x " + p.height
 					+ (view && l > 0 ? ", pyramid view" : ""));
 		});
+	}
+
+	/* The finest level of at most 16 million pixels which fits into a quarter of the free memory */
+	private static int suggestedLevel(GeoPyramid p, long free) {
+		int suggested = p.levelCount() - 1;
+		for (int l = p.levelCount() - 1; l >= 0; l--) {
+			if ((long) p.width(l) * p.height(l) <= 16_000_000L && p.imageBytes(l) < free / 4) {
+				suggested = l;
+			}
+		}
+		return suggested;
+	}
+
+	/**
+	 * Opens a large raster without asking (e.g. the results of a job): the
+	 * suggested level in memory with the pyramid view. Not in the UI thread.
+	 */
+	static ImagePlus openWithPyramid(Path file, String title) {
+		GeoPyramid p = GeoPyramid.open(file.toString());
+		int l = suggestedLevel(p, IJ.maxMemory() - IJ.currentMemory());
+		ImagePlus imp;
+		try {
+			imp = p.image(title + (l > 0 ? " (pyramid)" : ""), l);
+		} catch (RuntimeException e) {
+			p.close();
+			throw e;
+		}
+		Display.getDefault().syncExec(() -> {
+			if (l > 0) {
+				GeoPyramidView.attach(p, l, imp);
+			} else {
+				p.close();
+			}
+			imp.show();
+		});
+		GeoView.showFor(imp);
+		System.out.println("Geo: " + file.getFileName() + ": level " + l + " (" + p.width(l) + " x " + p.height(l) + ") of " + p.width + " x " + p.height
+				+ (l > 0 ? ", pyramid view" : ""));
+		return imp;
 	}
 
 	/**

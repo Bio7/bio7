@@ -130,7 +130,7 @@ final class GeoDroneMap {
 		int cloud = d.check("Download the point cloud (LAZ)", false, "The dense point cloud (open it with Open Point Cloud as Raster)");
 		int extra = d.text("More options:", "",
 				"Options of OpenDroneMap as name=value separated by ; (e.g. pc-quality=ultra; min-num-features=15000; use-3dmesh=true)");
-		int open = d.check("Open the results in ImageJ", true, "Large results (more than 100 megapixels) are not opened: use Open a Large Raster");
+		int open = d.check("Open the results in ImageJ", true, "Large results are opened as a level in memory with the pyramid view (the full resolution when zoomed in)");
 		d.onChange(x -> {
 			boolean fast = x.live(quality).equals(QUALITY[FAST]);
 			x.enable(dtm, !fast);
@@ -434,14 +434,14 @@ final class GeoDroneMap {
 							if (!n.endsWith(".tif")) {
 								continue;
 							}
-							try (GdalDataset ds = Gdal.open(f)) {
-								if ((double) ds.width() * ds.height() > 1e8) {
-									continue;
-								}
+							if (GeoLargeRaster.isLarge(f)) {
+								/* A level in memory, the full resolution in the pyramid view when zoomed in */
+								GeoLargeRaster.openWithPyramid(f, n);
+							} else {
+								ImagePlus imp = GdalImageJ.open(f);
+								imp.setTitle(n);
+								GeoAnalysis.show(imp);
 							}
-							ImagePlus imp = GdalImageJ.open(f);
-							imp.setTitle(n);
-							GeoAnalysis.show(imp);
 						}
 					}
 					return Status.OK_STATUS;
@@ -564,7 +564,7 @@ final class GeoDroneMap {
 					assets.add("georeferenced_model.laz");
 				}
 			}
-			p.phase("Downloading the results", 120, assets.size());
+			p.phase("Downloading the results", 100, assets.size());
 			List<Path> files = new ArrayList<>();
 			for (String a : assets) {
 				if (p.cancelled()) {
@@ -593,6 +593,19 @@ final class GeoDroneMap {
 				files.add(chm);
 			}
 			p.worked(1, null);
+
+			/* Overviews for large rasters without them: fast zooming out in the pyramid view */
+			p.phase("Overviews", 20, files.size());
+			for (Path f : files) {
+				if (p.cancelled()) {
+					throw new CancelledException();
+				}
+				if (f.getFileName().toString().endsWith(".tif") && overviews(f)) {
+					p.worked(1, "Overviews of " + f.getFileName());
+				} else {
+					p.worked(1, null);
+				}
+			}
 			return new Result(uuid, files, log.toString(), (System.nanoTime() - t0) / 1e9);
 		} finally {
 			/* The task is removed from the server (its files are in the output folder) */
@@ -601,6 +614,26 @@ final class GeoDroneMap {
 			} catch (IOException | RuntimeException e) {
 				/* The server keeps it until it cleans up */
 			}
+		}
+	}
+
+	/**
+	 * Builds the overviews of a raster larger than 4096 pixels on a side that has
+	 * none (factors 2, 4, 8, ... down to about 512 pixels; average). An existing
+	 * file gets them as .ovr next to it. True if they were built.
+	 */
+	static boolean overviews(Path file) {
+		try (GdalDataset ds = Gdal.open(file)) {
+			int size = Math.max(ds.width(), ds.height());
+			if (size <= 4096 || ds.band(1).overviewCount() > 0) {
+				return false;
+			}
+			List<Integer> f = new ArrayList<>();
+			for (int k = 2; size / k >= 512; k *= 2) {
+				f.add(k);
+			}
+			ds.buildOverviews("AVERAGE", f.stream().mapToInt(Integer::intValue).toArray(), null);
+			return true;
 		}
 	}
 
