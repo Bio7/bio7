@@ -82,7 +82,8 @@ public class GdalPreferencePage extends FieldEditorPreferencePage implements IWo
 		separator.setLayoutData(new GridData(SWT.FILL, SWT.TOP, true, false, 3, 1));
 		Label title = new Label(parent, SWT.WRAP);
 		title.setText("Additional web maps (XYZ tiles of 256 pixels in Web Mercator, a WMS or a WMTS, e.g., of a map server of your institution or an open service): "
-				+ "offered in New Georeferenced Image, as layers of WorldWind (XYZ and WMS) and in the simulation API by their name. Use a map only by the terms of its provider.");
+				+ "offered in New Georeferenced Image, as layers of WorldWind (XYZ and WMS) and in the simulation API by their name. Use a map only by the terms of its provider. "
+				+ "Catalog: free maps with an open license (e.g., the orthophotos of the German states) to add.");
 		GridData td = new GridData(SWT.FILL, SWT.TOP, true, false, 3, 1);
 		td.widthHint = 300;
 		title.setLayoutData(td);
@@ -108,6 +109,16 @@ public class GdalPreferencePage extends FieldEditorPreferencePage implements IWo
 		bl.marginHeight = 0;
 		mb.setLayout(bl);
 		mapButton(mb, "Add...", () -> editMap(-1));
+		mapButton(mb, "Catalog...", () -> {
+			List<String> names = new ArrayList<>();
+			for (String[] m : webMaps) {
+				names.add(m[0]);
+			}
+			WebMapCatalog.open(getShell(), names, chosen -> {
+				webMaps.addAll(chosen);
+				fillWebTable();
+			});
+		});
 		mapButton(mb, "Edit...", () -> editMap(webTable.getSelectionIndex()));
 		mapButton(mb, "Test...", () -> {
 			int k = webTable.getSelectionIndex();

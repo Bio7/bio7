@@ -43,6 +43,8 @@ public final class GdalPreferences {
 	 * address, attribution and finest zoom level separated by tabs
 	 */
 	public static final String WEBMAPS = "GDAL_WEBMAPS";
+	/* The address of the catalog of web maps (empty: the default of the GitHub repository Bio7/webmaps) */
+	public static final String WEBMAP_CATALOG = "GDAL_WEBMAP_CATALOG";
 
 	private static ScopedPreferenceStore store;
 
@@ -57,6 +59,7 @@ public final class GdalPreferences {
 			store.setDefault(LIBRARY, "");
 			store.setDefault(TESTED, "");
 			store.setDefault(WEBMAPS, "");
+			store.setDefault(WEBMAP_CATALOG, "");
 		}
 		return store;
 	}
