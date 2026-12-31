@@ -189,6 +189,81 @@ public final class SpatialReference implements AutoCloseable {
 		}
 	}
 
+	/**
+	 * Sets the coordinate epoch (decimal year, e.g. 2026.5) of the coordinates of
+	 * a dynamic system (e.g. ITRF2020, EPSG:9990): used by transformations
+	 * between frames that move against each other (GDAL 3.4 and later; false
+	 * before).
+	 */
+	public boolean setCoordinateEpoch(double year) {
+		try {
+			if (Gdal.native_().OSRSetCoordinateEpoch == null) {
+				return false;
+			}
+			Gdal.native_().OSRSetCoordinateEpoch.invokeExact(handle(), year);
+			return true;
+		} catch (Throwable t) {
+			throw Gdal.wrap(t);
+		}
+	}
+
+	/** The geographic system (longitude/latitude) of this system with its datum, null if it has none (e.g. a local system). */
+	public SpatialReference geographic() {
+		try {
+			if (Gdal.native_().OSRCloneGeogCS == null) {
+				return null;
+			}
+			MemorySegment g = (MemorySegment) Gdal.native_().OSRCloneGeogCS.invokeExact(handle());
+			return GdalNative.isNull(g) ? null : new SpatialReference(g);
+		} catch (Throwable t) {
+			throw Gdal.wrap(t);
+		}
+	}
+
+	/** The name of the datum (e.g. "European_Terrestrial_Reference_System_1989"), "" if unknown. */
+	public String datum() {
+		try (Arena a = Arena.ofConfined()) {
+			String s = GdalNative.string((MemorySegment) Gdal.native_().OSRGetAttrValue.invokeExact(handle(), GdalNative.cstring(a, "DATUM"), 0));
+			return s == null ? "" : s;
+		} catch (Throwable t) {
+			throw Gdal.wrap(t);
+		}
+	}
+
+	/**
+	 * The transformation into the target system with options (GDAL 3.4 and later;
+	 * else as {@link #transformTo(SpatialReference)}).
+	 *
+	 * @param ballpark false: only transformations that know the datums (no
+	 *                 "ballpark" transformation, which ignores a datum shift)
+	 * @param accuracy the worst accuracy (metres) of the transformation, 0 for
+	 *                 any (transformations of unknown accuracy are excluded)
+	 * @return null if there is no such transformation
+	 */
+	public CoordinateTransform transformTo(SpatialReference target, boolean ballpark, double accuracy) {
+		GdalNative g = Gdal.native_();
+		if (g.OCTNewCoordinateTransformationEx == null || g.OCTNewCoordinateTransformationOptions == null) {
+			return transformTo(target);
+		}
+		try {
+			MemorySegment opts = (MemorySegment) g.OCTNewCoordinateTransformationOptions.invokeExact();
+			try {
+				if (!ballpark && g.OCTCoordinateTransformationOptionsSetBallparkAllowed != null) {
+					int unused = (int) g.OCTCoordinateTransformationOptionsSetBallparkAllowed.invokeExact(opts, 0);
+				}
+				if (accuracy > 0 && g.OCTCoordinateTransformationOptionsSetDesiredAccuracy != null) {
+					int unused = (int) g.OCTCoordinateTransformationOptionsSetDesiredAccuracy.invokeExact(opts, accuracy);
+				}
+				MemorySegment ct = (MemorySegment) g.OCTNewCoordinateTransformationEx.invokeExact(handle(), target.handle(), opts);
+				return GdalNative.isNull(ct) ? null : new CoordinateTransform(ct);
+			} finally {
+				g.OCTDestroyCoordinateTransformationOptions.invokeExact(opts);
+			}
+		} catch (Throwable t) {
+			throw Gdal.wrap(t);
+		}
+	}
+
 	/** The transformation of coordinates of this system into the target system. Close it after use. */
 	public CoordinateTransform transformTo(SpatialReference target) {
 		try {

@@ -120,6 +120,9 @@ public final class GdalActivation {
 		}
 		try {
 			Gdal.load(lib);
+			if (GdalPreferences.projNetwork()) {
+				Gdal.setProjNetwork(true);
+			}
 			return null;
 		} catch (GdalException e) {
 			return e.getMessage();

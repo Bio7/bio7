@@ -34,6 +34,7 @@ import org.eclipse.swt.widgets.Shell;
 import com.eco.bio7.gdal.FieldType;
 import com.eco.bio7.gdal.Gdal;
 import com.eco.bio7.gdal.GdalDataset;
+import com.eco.bio7.gdal.GdalException;
 import com.eco.bio7.gdal.GeometryType;
 import com.eco.bio7.gdal.SpatialReference;
 import com.eco.bio7.gdal.VectorLayer;
@@ -530,6 +531,9 @@ public final class GeoAnalysis {
 				}
 				Gdal.warp(src.toString(), out.toString(), o.toArray(String[]::new));
 				show(composite(GdalImageJ.open(out), imp));
+				if (!target.isEmpty()) {
+					warnDatum(shell, title, src, target);
+				}
 			} finally {
 				delete(dir);
 			}
@@ -1372,6 +1376,24 @@ public final class GeoAnalysis {
 			Files.deleteIfExists(dir);
 		} catch (java.io.IOException e) {
 			/* Temporary files */
+		}
+	}
+
+	/*
+	 * A warning if the datum transformation of a reprojection of a raster to the
+	 * target system is not exact (a missing datum grid of PROJ, or no datum
+	 * transformation known)
+	 */
+	static void warnDatum(Shell shell, String title, Path raster, String target) {
+		String w;
+		try (GdalDataset ds = Gdal.open(raster.toString())) {
+			w = com.eco.bio7.gdal.DatumShift.warning(ds.projection(), target, com.eco.bio7.gdal.DatumShift.lonLatBox(ds),
+					com.eco.bio7.gdal.GdalLibraryFinder.userProjData().toString());
+		} catch (GdalException e) {
+			return;
+		}
+		if (w != null) {
+			Display.getDefault().asyncExec(() -> MessageDialog.openWarning(shell != null && !shell.isDisposed() ? shell : Display.getDefault().getActiveShell(), title, w));
 		}
 	}
 

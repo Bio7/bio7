@@ -128,6 +128,7 @@ public final class Gdal {
 					}
 					paths.add(proj.toString());
 					g.OSRSetPROJSearchPaths.invokeExact(GdalNative.stringList(a, paths));
+					projPaths = List.copyOf(paths);
 				} else {
 					g.CPLSetConfigOption.invokeExact(GdalNative.cstring(a, "PROJ_LIB"), GdalNative.cstring(a, proj.toString()));
 				}
@@ -150,10 +151,36 @@ public final class Gdal {
 		return version;
 	}
 
+	/* The search paths of PROJ set at loading (null: the ones of PROJ), and its network */
+	static volatile List<String> projPaths;
+	static volatile boolean projNetwork;
+
 	/** The version of the loaded GDAL (e.g., "3.10.2"). */
 	public static String version() {
 		native_();
 		return version;
+	}
+
+	/**
+	 * Lets PROJ download missing datum grids from its server (cdn.proj.org) when a
+	 * transformation needs them (they are cached in the folder of the user). Off
+	 * by default: without the grids PROJ uses less exact transformations.
+	 *
+	 * @return false if not supported (PROJ before 7 or GDAL before 3.4)
+	 */
+	public static boolean setProjNetwork(boolean on) {
+		GdalNative g = native_();
+		try (Arena a = Arena.ofConfined()) {
+			g.CPLSetConfigOption.invokeExact(GdalNative.cstring(a, "PROJ_NETWORK"), GdalNative.cstring(a, on ? "ON" : "OFF"));
+			projNetwork = on;
+			if (g.OSRSetPROJEnableNetwork == null) {
+				return false;
+			}
+			g.OSRSetPROJEnableNetwork.invokeExact(on ? 1 : 0);
+			return g.OSRGetPROJEnableNetwork == null || ((int) g.OSRGetPROJEnableNetwork.invokeExact() != 0) == on;
+		} catch (Throwable t) {
+			throw wrap(t);
+		}
 	}
 
 	/** A value of GDALVersionInfo (e.g., "--version", "BUILD_INFO", "LICENSE"). */

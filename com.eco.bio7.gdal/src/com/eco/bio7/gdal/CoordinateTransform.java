@@ -33,6 +33,35 @@ public final class CoordinateTransform implements AutoCloseable {
 		return new double[] { xs[0], ys[0] };
 	}
 
+	/**
+	 * Transforms one point measured at a time (decimal year, e.g. 2026.5): for
+	 * frames that move against each other, as ETRS89 and ITRF2020 (GDAL 3.0 and
+	 * later; else without the time).
+	 *
+	 * @return {x, y} in the target system
+	 */
+	public double[] transform(double x, double y, double year) {
+		if (Gdal.native_().OCTTransform4D == null) {
+			return transform(x, y);
+		}
+		if (handle == null) {
+			throw new GdalException("The transformation is closed");
+		}
+		try (Arena a = Arena.ofConfined()) {
+			MemorySegment xs = a.allocateFrom(JAVA_DOUBLE, x), ys = a.allocateFrom(JAVA_DOUBLE, y), zs = a.allocateFrom(JAVA_DOUBLE, 0),
+					ts = a.allocateFrom(JAVA_DOUBLE, year);
+			int ok = (int) Gdal.native_().OCTTransform4D.invokeExact(handle, 1, xs, ys, zs, ts, MemorySegment.NULL);
+			if (ok == 0) {
+				throw Gdal.error("The coordinates could not be transformed");
+			}
+			return new double[] { xs.get(JAVA_DOUBLE, 0), ys.get(JAVA_DOUBLE, 0) };
+		} catch (GdalException e) {
+			throw e;
+		} catch (Throwable t) {
+			throw Gdal.wrap(t);
+		}
+	}
+
 	/** Transforms the points in place (x and y of the same length). */
 	public void transform(double[] x, double[] y) {
 		if (x.length != y.length) {

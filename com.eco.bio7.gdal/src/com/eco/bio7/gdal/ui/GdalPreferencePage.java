@@ -63,6 +63,15 @@ public class GdalPreferencePage extends FieldEditorPreferencePage implements IWo
 		Composite parent = getFieldEditorParent();
 		addField(new BooleanFieldEditor(GdalPreferences.ENABLED, "Activate GDAL (loaded when it is used)", parent));
 		addField(new BooleanFieldEditor(GdalPreferences.LOAD_AT_STARTUP, "Load GDAL at startup (in the background)", parent));
+		BooleanFieldEditor plate = new BooleanFieldEditor(GdalPreferences.PLATE_MOTION,
+				"WorldWind: correct the plate motion of regional frames (ETRS89, NAD83, GDA2020, NZGD2000, ...; about 0.5 to 2 m)", parent);
+		plate.getDescriptionControl(parent).setToolTipText("Regional frames move with their tectonic plate, WGS84 (ITRF2020) not. By default they are taken as equal to WGS84; "
+				+ "with this, rasters and vectors are moved to their position at the current date (the transformation of PROJ to ITRF2020, about 1 cm accurate).");
+		addField(plate);
+		BooleanFieldEditor network = new BooleanFieldEditor(GdalPreferences.PROJ_NETWORK, "Download missing datum grids of PROJ when needed (cdn.proj.org, internet)", parent);
+		network.getDescriptionControl(parent).setToolTipText("Exact datum transformations (e.g. DHDN, NAD27, OSGB36 to WGS84) need datum grids. Missing ones are downloaded "
+				+ "from the server of PROJ when used and kept in " + GdalLibraryFinder.userProjData() + ". Without them PROJ uses less exact transformations (a warning is shown).");
+		addField(network);
 		libraryField = new FileFieldEditor(GdalPreferences.LIBRARY, "GDAL library (empty: automatic search):", parent);
 		addField(libraryField);
 
@@ -538,6 +547,9 @@ public class GdalPreferencePage extends FieldEditorPreferencePage implements IWo
 			GdalPreferences.store().setValue(GdalPreferences.WEBMAPS, GdalPreferences.formatWebMaps(webMaps));
 		}
 		GdalPreferences.save();
+		if (Gdal.isLoaded()) {
+			Gdal.setProjNetwork(GdalPreferences.projNetwork());
+		}
 		String after = GdalPreferences.store().getString(GdalPreferences.LIBRARY);
 		if (Gdal.isLoaded() && !before.equals(after)) {
 			MessageDialog.openInformation(getShell(), "GDAL", "GDAL is loaded (" + Gdal.library() + ").\n\nThe selected library is used after a restart.");

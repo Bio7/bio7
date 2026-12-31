@@ -45,6 +45,10 @@ public final class GdalPreferences {
 	public static final String WEBMAPS = "GDAL_WEBMAPS";
 	/* The address of the catalog of web maps (empty: the default of the GitHub repository Bio7/webmaps) */
 	public static final String WEBMAP_CATALOG = "GDAL_WEBMAP_CATALOG";
+	/* WorldWind: data of regional frames (ETRS89, NAD83, GDA2020, ...) moved exactly to WGS84 with the plate motion (to ITRF2020 at the current date) */
+	public static final String PLATE_MOTION = "GDAL_PLATE_MOTION";
+	/* PROJ may download missing datum grids (cdn.proj.org) */
+	public static final String PROJ_NETWORK = "GDAL_PROJ_NETWORK";
 
 	private static ScopedPreferenceStore store;
 
@@ -60,8 +64,20 @@ public final class GdalPreferences {
 			store.setDefault(TESTED, "");
 			store.setDefault(WEBMAPS, "");
 			store.setDefault(WEBMAP_CATALOG, "");
+			store.setDefault(PLATE_MOTION, true);
+			store.setDefault(PROJ_NETWORK, false);
 		}
 		return store;
+	}
+
+	/** True if data of regional frames are moved exactly to WGS84 in WorldWind (the plate motion at the current date). */
+	public static boolean plateMotion() {
+		return store().getBoolean(PLATE_MOTION);
+	}
+
+	/** True if PROJ may download missing datum grids (cdn.proj.org). */
+	public static boolean projNetwork() {
+		return store().getBoolean(PROJ_NETWORK);
 	}
 
 	public static boolean isEnabled() {

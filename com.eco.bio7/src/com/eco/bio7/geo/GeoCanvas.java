@@ -84,6 +84,11 @@ final class GeoCanvas {
 			}
 		};
 		PaintListener paint = e -> {
+			/*
+			 * The font of the canvas: ImageJ leaves the font of the last text overlay
+			 * on the GC (e.g., the map attribution), scaled with the magnification
+			 */
+			e.gc.setFont(c.getFont());
 			try {
 				/* The labels of the layers (Layers view) */
 				GeoLayersView.paintLabels(imp, viewport(c), e.gc);
@@ -92,6 +97,8 @@ final class GeoCanvas {
 			}
 			if (active && (grid != Grid.NONE || scaleBar || northArrow)) {
 				try {
+					/* Again: the labels of the layers set their own fonts */
+					e.gc.setFont(c.getFont());
 					paint(imp, viewport(c), e.gc);
 					if (northArrow) {
 						syncWindow(imp, c);

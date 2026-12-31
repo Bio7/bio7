@@ -21,6 +21,7 @@ import org.eclipse.swt.SWT;
 import org.eclipse.swt.widgets.Display;
 
 import com.eco.bio7.gdal.CoordinateTransform;
+import com.eco.bio7.gdal.DatumShift;
 import com.eco.bio7.gdal.Feature;
 import com.eco.bio7.gdal.Gdal;
 import com.eco.bio7.gdal.GdalBand;
@@ -77,6 +78,11 @@ public final class GdalWorldWind {
 	 * (minimum to maximum); no data and the area outside transparent.
 	 */
 	public static Raster raster(Path file) {
+		return raster(file, com.eco.bio7.gdal.ui.GdalPreferences.plateMotion());
+	}
+
+	/* As raster(Path); plate: regional frames moved to WGS84 with the plate motion */
+	static Raster raster(Path file, boolean plate) {
 		try (GdalDataset src = Gdal.open(file.toString())) {
 			if (src.bandCount() == 0) {
 				throw new GdalException("The file has no raster (a vector file?): " + file);
@@ -96,9 +102,43 @@ public final class GdalWorldWind {
 			}
 			try (GdalDataset ds = Gdal.warp(src, "", opts.toArray(String[]::new))) {
 				double[] b = ds.bounds();
+				double[] shift = plate ? plateMotion(src) : null;
+				if (shift != null) {
+					b = new double[] { b[0] + shift[0], b[1] + shift[1], b[2] + shift[0], b[3] + shift[1] };
+				}
 				Sector sector = Sector.fromDegrees(b[1], b[3], b[0], b[2]);
 				return new Raster(image(ds, src), sector);
 			}
+		}
+	}
+
+	/* The plate motion of the frame of a raster at its centre (degrees), null without */
+	private static double[] plateMotion(GdalDataset src) {
+		double[] gt = src.geoTransform();
+		String wkt = src.projection();
+		if (gt == null || wkt == null || wkt.isBlank()) {
+			return null;
+		}
+		double cx = gt[0] + src.width() / 2.0 * gt[1] + src.height() / 2.0 * gt[2], cy = gt[3] + src.width() / 2.0 * gt[4] + src.height() / 2.0 * gt[5];
+		try (SpatialReference srs = SpatialReference.fromWkt(wkt)) {
+			return DatumShift.plateMotion(srs, cx, cy);
+		} catch (GdalException e) {
+			return null;
+		}
+	}
+
+	/**
+	 * Shows a warning if the transformation of a system (WKT) to WGS84 in the
+	 * area (west, south, east, north in degrees) is not exact (a missing datum
+	 * grid, or no datum transformation known).
+	 */
+	static void warnDatum(String wkt, double[] box, String name) {
+		if (wkt == null || wkt.isBlank()) {
+			return;
+		}
+		String w = DatumShift.warning(wkt, "EPSG:4326", box, com.eco.bio7.gdal.GdalLibraryFinder.userProjData().toString());
+		if (w != null) {
+			Display.getDefault().asyncExec(() -> org.eclipse.jface.dialogs.MessageDialog.openWarning(Display.getDefault().getActiveShell(), "WorldWind: " + name, w));
 		}
 	}
 
@@ -153,6 +193,12 @@ public final class GdalWorldWind {
 	/** As {@link #addRaster(Path)} with the name of the layer. */
 	public static void addRaster(Path file, String name) {
 		Raster r = raster(file);
+		try (GdalDataset src = Gdal.open(file.toString())) {
+			double[] b = { r.sector().getMinLongitude().degrees, r.sector().getMinLatitude().degrees, r.sector().getMaxLongitude().degrees, r.sector().getMaxLatitude().degrees };
+			warnDatum(src.projection(), b, name);
+		} catch (GdalException e) {
+			/* No check */
+		}
 		SurfaceImage si = new SurfaceImage(r.image(), r.sector());
 		RenderableLayer layer = new RenderableLayer();
 		layer.setName(name);
@@ -200,6 +246,23 @@ public final class GdalWorldWind {
 				}
 				try (SpatialReference srs = vl.spatialReference(); CoordinateTransform ct = srs == null ? null : srs.transformTo(wgs84)) {
 					List<Feature> features = vl.features();
+					/* The plate motion at the place of the first feature (constant over a layer) */
+					double[] shift = null;
+					if (srs != null) {
+						for (Feature f : features) {
+							Geometry g0 = f.geometry();
+							double[] p0 = g0 == null ? null : firstPoint(g0);
+							if (p0 != null) {
+								if (com.eco.bio7.gdal.ui.GdalPreferences.plateMotion()) {
+									shift = DatumShift.plateMotion(srs, p0[0], p0[1]);
+								}
+								double[] ll = ct.transform(p0[0], p0[1]);
+								warnDatum(srs.toWkt(), new double[] { ll[0] - 0.05, ll[1] - 0.05, ll[0] + 0.05, ll[1] + 0.05 }, name);
+								break;
+							}
+						}
+					}
+					SHIFT.set(shift);
 					for (Feature f : features) {
 						if (count >= MAX_FEATURES) {
 							break;
@@ -215,6 +278,7 @@ public final class GdalWorldWind {
 				}
 			}
 		}
+		SHIFT.remove();
 		Sector sector = extent[0] <= extent[2] ? Sector.fromDegrees(extent[1], extent[3], extent[0], extent[2]) : null;
 		add(layer, null, sector);
 		return count;
@@ -279,6 +343,13 @@ public final class GdalWorldWind {
 		if (ct != null) {
 			ct.transform(x, y);
 		}
+		double[] shift = SHIFT.get();
+		if (shift != null) {
+			for (int i = 0; i < x.length; i++) {
+				x[i] += shift[0];
+				y[i] += shift[1];
+			}
+		}
 		LatLon[] out = new LatLon[path.length];
 		for (int i = 0; i < path.length; i++) {
 			out[i] = LatLon.fromDegrees(y[i], x[i]);
@@ -287,6 +358,28 @@ public final class GdalWorldWind {
 			}
 		}
 		return out;
+	}
+
+	/* The plate motion of the layer being added (degrees), null without */
+	private static final ThreadLocal<double[]> SHIFT = new ThreadLocal<>();
+
+	/* The first coordinate of a geometry, null if empty */
+	private static double[] firstPoint(Geometry g) {
+		if ("COLLECTION".equals(g.type())) {
+			for (Geometry m : g.members()) {
+				double[] p = firstPoint(m);
+				if (p != null) {
+					return p;
+				}
+			}
+			return null;
+		}
+		for (List<double[][]> part : g.parts()) {
+			if (!part.isEmpty() && part.get(0).length > 0) {
+				return part.get(0)[0];
+			}
+		}
+		return null;
 	}
 
 	private static void grow(double[] e, LatLon p) {

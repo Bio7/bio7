@@ -94,6 +94,10 @@ public final class GdalNative {
 			OSRExportToWkt, OSRExportToPrettyWkt, OSRExportToProj4, OSRGetAuthorityName, OSRGetAuthorityCode, OSRGetName, OSRIsGeographic,
 			OSRIsProjected, OSRSetAxisMappingStrategy, OSRSetPROJSearchPaths, OCTNewCoordinateTransformation, OCTDestroyCoordinateTransformation,
 			OCTTransform;
+	/* GDAL 3.4+ (null before): coordinate epochs, transformations with options, the network of PROJ (grids of cdn.proj.org) */
+	public final MethodHandle OSRSetCoordinateEpoch, OSRCloneGeogCS, OCTNewCoordinateTransformationOptions, OCTDestroyCoordinateTransformationOptions,
+			OCTCoordinateTransformationOptionsSetBallparkAllowed, OCTCoordinateTransformationOptionsSetDesiredAccuracy, OCTNewCoordinateTransformationEx,
+			OSRSetPROJEnableNetwork, OSRGetPROJEnableNetwork, OCTTransform4D;
 
 	/** Loads the library (and its dependencies from its folder on Windows). */
 	public GdalNative(Path library) {
@@ -216,6 +220,16 @@ public final class GdalNative {
 		OCTNewCoordinateTransformation = need("OCTNewCoordinateTransformation", FunctionDescriptor.of(ADDRESS, ADDRESS, ADDRESS));
 		OCTDestroyCoordinateTransformation = need("OCTDestroyCoordinateTransformation", pv);
 		OCTTransform = need("OCTTransform", FunctionDescriptor.of(JAVA_INT, ADDRESS, JAVA_INT, ADDRESS, ADDRESS, ADDRESS));
+		OSRSetCoordinateEpoch = optional("OSRSetCoordinateEpoch", FunctionDescriptor.ofVoid(ADDRESS, JAVA_DOUBLE));
+		OSRCloneGeogCS = optional("OSRCloneGeogCS", FunctionDescriptor.of(ADDRESS, ADDRESS));
+		OCTNewCoordinateTransformationOptions = optional("OCTNewCoordinateTransformationOptions", FunctionDescriptor.of(ADDRESS));
+		OCTDestroyCoordinateTransformationOptions = optional("OCTDestroyCoordinateTransformationOptions", pv);
+		OCTCoordinateTransformationOptionsSetBallparkAllowed = optional("OCTCoordinateTransformationOptionsSetBallparkAllowed", FunctionDescriptor.of(JAVA_INT, ADDRESS, JAVA_INT));
+		OCTCoordinateTransformationOptionsSetDesiredAccuracy = optional("OCTCoordinateTransformationOptionsSetDesiredAccuracy", FunctionDescriptor.of(JAVA_INT, ADDRESS, JAVA_DOUBLE));
+		OCTNewCoordinateTransformationEx = optional("OCTNewCoordinateTransformationEx", FunctionDescriptor.of(ADDRESS, ADDRESS, ADDRESS, ADDRESS));
+		OCTTransform4D = optional("OCTTransform4D", FunctionDescriptor.of(JAVA_INT, ADDRESS, JAVA_INT, ADDRESS, ADDRESS, ADDRESS, ADDRESS, ADDRESS));
+		OSRSetPROJEnableNetwork = optional("OSRSetPROJEnableNetwork", FunctionDescriptor.ofVoid(JAVA_INT));
+		OSRGetPROJEnableNetwork = optional("OSRGetPROJEnableNetwork", FunctionDescriptor.of(JAVA_INT));
 
 		GDALReprojectImage = need("GDALReprojectImage", FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS, ADDRESS, ADDRESS, JAVA_INT, JAVA_DOUBLE,
 				JAVA_DOUBLE, ADDRESS, ADDRESS, ADDRESS));
@@ -313,6 +327,31 @@ public final class GdalNative {
 			throw new UnsatisfiedLinkError("The function " + name + " is missing in " + library + " (not a GDAL library?)");
 		}
 		return LINKER.downcallHandle(s.get(), fd);
+	}
+
+	private SymbolLookup projLookup;
+
+	/**
+	 * A function of PROJ, the library of coordinate systems of GDAL (found
+	 * through GDAL on Linux and macOS, the proj*.dll beside it on Windows), null
+	 * if not found.
+	 */
+	public synchronized MethodHandle proj(String name, FunctionDescriptor fd) {
+		MethodHandle h = optional(name, fd);
+		if (h != null) {
+			return h;
+		}
+		if (projLookup == null && library.getParent() != null) {
+			try (var files = java.nio.file.Files.list(library.getParent())) {
+				Path dll = files.filter(p -> p.getFileName().toString().toLowerCase(java.util.Locale.ROOT).matches("(lib)?proj(_[0-9_]+)?\\.dll")).findFirst().orElse(null);
+				if (dll != null) {
+					projLookup = SymbolLookup.libraryLookup(dll, Arena.global());
+				}
+			} catch (java.io.IOException | RuntimeException e) {
+				/* Not found */
+			}
+		}
+		return projLookup == null ? null : projLookup.find(name).map(s -> LINKER.downcallHandle(s, fd)).orElse(null);
 	}
 
 	private MethodHandle optional(String name, FunctionDescriptor fd) {
