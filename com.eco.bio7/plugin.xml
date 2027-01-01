@@ -111,6 +111,14 @@
       <view
             allowMultiple="false"
             category="com.eco.bio7.image"
+            class="com.eco.bio7.geo.GeoGeometryView"
+            icon="icons/geo/geomlayer.svg"
+            id="com.eco.bio7.geo.GeoGeometryView"
+            name="Geometry"
+            restorable="true"/>
+      <view
+            allowMultiple="false"
+            category="com.eco.bio7.image"
             class="com.eco.bio7.geo.GdalView"
             icon="icons/views/gdalview.svg"
             id="com.eco.bio7.geo.GdalView"

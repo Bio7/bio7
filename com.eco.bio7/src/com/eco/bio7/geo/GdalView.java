@@ -101,6 +101,10 @@ public class GdalView extends ViewPart {
 					"ROIs to a Vector Layer (Particles, Wand, ...)", "icons/geo/roislayer.svg", "tool:roislayer", //
 					"Vector to Raster", "icons/geo/rasterize.svg", "tool:rasterize", //
 					"Distance to Features", "icons/geo/distance.svg", "tool:distance" },
+			{ "Geometry", "Geometry of a Layer (Buffer, Dissolve, Simplify, Hulls, Points, Repair, Measurements)", "icons/geo/geomlayer.svg", "tool:geomlayer", //
+					"Overlay of Two Layers (Intersection, Union, Difference, Clip)", "icons/geo/geomoverlay.svg", "tool:geomoverlay", //
+					"Spatial Relations (Select by Location, Spatial Join, Nearest Neighbour, Overlap and Distance)", "icons/geo/geomrelations.svg", "tool:geomrelations", //
+					"Construct Geometries (Voronoi, Delaunay, Grid, Random Points, Points along Lines)", "icons/geo/geomconstruct.svg", "tool:geomconstruct" },
 			{ "ROI Attributes", "ROI Attributes to the Table (Edit, Measurements)", "icons/geo/attributestotable.svg", "tool:attrtable", //
 					"Table to ROI Attributes", "icons/geo/tabletoattributes.svg", "tool:tableattr" },
 			{ "Analysis", "Profile along a Line", "icons/geo/profile.svg", "tool:profile", //
@@ -152,6 +156,10 @@ public class GdalView extends ViewPart {
 			"tool:dbconnections", "Adds, edits, tests and deletes the connections to databases (PostGIS server, SpatiaLite, GeoPackage, File Geodatabase or DuckDB file); a password is kept in the secure storage of Eclipse or for the session", //
 			"tool:savelayer", "Saves the layer being digitized as GeoPackage with the declared field types (again to the same file; open it with \"Vector as ROIs\" to continue)", //
 			"tool:tableattr", "Writes the current sheet to the attributes of the ROIs: a sheet of \"ROI Attributes to the Table\" (all columns), or a table with a column \"name\" (e.g. results of R) by the names of the ROIs", //
+			"tool:geomlayer", "Operations on each feature of a layer (ROIs of the current image or a vector file) with JTS: buffer, dissolve by attribute, simplify (also shared borders without gaps), convex and concave hull, centroid, point inside or pole of inaccessibility, bounding box, rotated rectangle or circle, repair of invalid geometries, multipart to single parts, area, perimeter and length, shape measurements (solidity, minimum width, maximum diameter, elongation, core area, holes, centroid, vertices, sinuosity, orientation) as attributes; with a live preview in the Geometry view", //
+			"tool:geomoverlay", "Overlays two layers (ROI groups or vector files) with JTS: intersection and union with the attributes of both, difference (erase), clip and symmetric difference; as a new ROI layer or a vector file", //
+			"tool:geomrelations", "Relations between two layers with JTS: select by location (intersects, within, contains, touches, within a distance, ...; selected in the ROI Manager), spatial join of the attributes with the number of matches and statistics of an attribute (e.g., trees per plot and their mean height), the nearest neighbour distance (also within one layer), overlap and distance (covered share, distance and number of features within a distance, Hausdorff and Fr\u00e9chet distance of outlines)", //
+			"tool:geomconstruct", "New geometries with JTS: Voronoi (Thiessen) polygons of points, Delaunay triangles, square or hexagon grids over the features or the image, random sampling points in polygons (number or density, minimum distance, seed) and points along lines", //
 			"tool:batch", "Processes the raster files of a folder and its subfolders: drone photos rectified with the position, view and lens of each photo, RPC orthorectification, reprojection, format conversion, clipping to polygons, terrain, band math or overviews; on several cores with progress, cancel and a log in the Table view", //
 			"tool:mosaic", "Combines the images of a folder to one image: placed by their georeference (e.g., rectified drone photos), by SIFT feature points (overlapping photos without georeference, panoramas) or as a grid of tiles; aligned with SIFT features or phase correlation, the brightness balanced, the overlaps blended (feather, seams nearest to the image centres, first or last on top); as a job with a log in the Table view", //
 			"tool:odm", "Computes an orthophoto, a surface model (DSM), a terrain model (DTM) and the canopy height from overlapping drone photos with OpenDroneMap (photogrammetry: camera positions from the photos, dense point cloud, orthorectification with the surface model); the photos are sent to a NodeODM server, e.g. started with Docker on this computer; with RTK photos or ground control points to about 1-3 cm; as a job, the results opened in ImageJ", //
@@ -445,6 +453,10 @@ public class GdalView extends ViewPart {
 				}
 				case "rasterize" -> GeoAnalysis.rasterize(shell);
 				case "distance" -> GeoRasterTools.distance(shell);
+				case "geomlayer" -> GeoGeometryView.show(GeoGeometry.LAYER);
+				case "geomoverlay" -> GeoGeometryView.show(GeoGeometry.OVERLAY);
+				case "geomrelations" -> GeoGeometryView.show(GeoGeometry.RELATION);
+				case "geomconstruct" -> GeoGeometryView.show(GeoGeometry.BUILD);
 				case "sieve" -> GeoRasterTools.sieve(shell);
 				case "fill" -> GeoRasterTools.fillGaps(shell);
 				case "stackbands" -> {

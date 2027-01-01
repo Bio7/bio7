@@ -67,7 +67,7 @@ final class GeoAttributes {
 	static final String ID = "geo_id";
 	private static final String ROI = "ROI", NAME = "name", GROUP = "group", TYPE = "type";
 	/* The properties of the measurements (the order of the columns) */
-	private static final List<String> MEASURES = List.of("area_m2", "area", "perimeter_m", "perimeter", "length_m", "length", "mean", "min", "max");
+	static final List<String> MEASURES = List.of("area_m2", "area", "perimeter_m", "perimeter", "length_m", "length", "mean", "min", "max");
 	private static long nextId = System.currentTimeMillis();
 	/* The id of the ROI marked last (follow) */
 	private static String followed;
@@ -438,6 +438,14 @@ final class GeoAttributes {
 	 */
 	static void measureGeometry(List<Roi> rois, ImagePlus imp) {
 		measure(rois, imp, GeoReference.of(imp), false);
+	}
+
+	/**
+	 * Like {@link #measureGeometry(List, ImagePlus)}, also the mean, minimum and
+	 * maximum of the image (current slice) in the areas or along the lines.
+	 */
+	static void measureWithValues(List<Roi> rois, ImagePlus imp) {
+		measure(rois, imp, GeoReference.of(imp), true);
 	}
 
 	/** The names of the measurements (properties) of a ROI. */

@@ -95,6 +95,12 @@ final class GeoCanvas {
 			} catch (RuntimeException ex) {
 				/* Optional */
 			}
+			try {
+				/* The preview of the Geometry view */
+				GeoGeometryView.paintPreview(imp, viewport(c), e.gc);
+			} catch (RuntimeException ex) {
+				/* Optional */
+			}
 			if (active && (grid != Grid.NONE || scaleBar || northArrow)) {
 				try {
 					/* Again: the labels of the layers set their own fonts */
