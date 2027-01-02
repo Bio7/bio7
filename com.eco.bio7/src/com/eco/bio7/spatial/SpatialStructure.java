@@ -962,7 +962,8 @@ public class SpatialStructure implements KeyListener, MouseListener {
 			 * the current scale of the display (also after a move of the window to a
 			 * display with another resolution)!
 			 */
-			if (showAxisGizmo) {
+			/* Not in the image of the view (see Plot3D.viewImage, e.g., for a map) */
+			if (showAxisGizmo && !Plot3D.capturePending()) {
 				axisGizmo.render(gl, width, height, overlayPixelScale());
 			}
 			/* The texts are created again for a display with another resolution */
@@ -985,6 +986,8 @@ public class SpatialStructure implements KeyListener, MouseListener {
 				scene.setFonts(plotFonts);
 				scene.drawLegends(gl, legend, colorBar, width, height, canvasPixelScale, plotFontScales[3]);
 			}
+			/* The image of the frame if requested (see Plot3D.viewImage) */
+			Plot3D.captureFrame(drawable);
 
 		}
 

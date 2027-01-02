@@ -113,6 +113,14 @@ public class GdalView extends ViewPart {
 					"Terrain and Contour Lines", "icons/geo/terrain.svg", "tool:terrain", //
 					"Values of Rasters at Points", "icons/geo/pointvalues.svg", "tool:points", //
 					"Reproject or Convert Coordinates (Raster, Points: EPSG, WKT)", "icons/geo/convertcoords.svg", "tool:convert" },
+			{ "Plots", "3D Terrain (Surface, Draped Image, Contours, Wireframe)", "icons/geo/plot3dterrain.svg", "tool:plot3dterrain", //
+					"3D Terrain with ROIs (Points, Lines, Profile Walls)", "icons/geo/plot3drois.svg", "tool:plot3drois", //
+					"3D Stack (Isosurfaces, Slices as Planes or Surfaces)", "icons/geo/plot3dstack.svg", "tool:plot3dstack", //
+					"3D Animation of a Time Series (Surface, 4D/5D Stack; HTML, Blender)", "icons/geo/plot3danim.svg", "tool:plot3danim", //
+					"2D Charts (Histogram, Scatter, Spectral Signature, Time Series, Zones, Class Areas)", "icons/geo/charts2d.svg", "tool:charts2d", //
+					"Elevation Distribution (Hypsometric Curve, Histogram)", "icons/geo/hypsometry.svg", "tool:hypsometry", //
+					"3D View as Image (for Map Layouts)", "icons/geo/plot3dimage.svg", "tool:plot3dimage", //
+					"Export 3D Plot (HTML with WebGL, Blender)", "icons/geo/plot3dexport.svg", "tool:plot3dexport" },
 			{ "Interpolation", "Interpolate Points to a Raster", "icons/geo/interpolate.svg", "tool:interpolate", //
 					"Kriging (R: gstat)", "icons/geo/kriging.svg", "tool:kriging" },
 			{ "Landscape", "Landscape Metrics (Classes, Landscape, Patches)", "icons/geo/landscape.svg", "tool:landscape", //
@@ -148,7 +156,7 @@ public class GdalView extends ViewPart {
 			"tool:addfeature", "Adds the selection of the image (e.g., a rectangle, an oval or points) to the layer being digitized, with the fields of the layer", //
 			"tool:roislayer", "The ROIs of the ROI Manager without a layer (e.g., of Analyze Particles, the Wand tool, a segmentation or ROI Manager operations) or the selected ones as a new vector layer: measured, with the columns of the Results table as fields, the attributes in the table", //
 			"tool:maplayout", "A printable map of the current image as PDF, SVG or PNG (or a preview): modern or classic styles with a title, a description, a grid (longitude/latitude or map coordinates), a north arrow or compass rose, a scale bar with the map scale, a legend (vector layers, raster classes or values), a calibration bar, an overview map, a text box, a logo and the credits with the coordinate system and the attribution of a background map; in the preview the elements can be moved and resized (double-click, drag), then Map Layout exports the preview", //
-			"tool:mapplot", "Adds the current plot of R or figure of Python (transferred as SVG: vectors in the SVG export), an image of ImageJ or a file to the map preview, to move and resize it; texts, arrows and shapes added to the preview overlay are exported too", //
+			"tool:mapplot", "Adds the current plot of R or figure of Python (transferred as SVG: vectors in the SVG export), an image of ImageJ, the 3D view as displayed (e.g., a 3D terrain plot) or a file to the map preview, to move and resize it; texts, arrows and shapes added to the preview overlay are exported too", //
 			"tool:maplayoutagain", "Writes the last map layout again with the same options (e.g., after editing the ROIs or the display range)", //
 			"tool:dbload", "Loads tables of a database (PostGIS, SpatiaLite, GeoPackage, File Geodatabase, DuckDB) or the result of an SQL query as map or as ROIs of the current image, rasters of PostGIS and GeoPackage as images: optionally only the area of the image and the features or tiles of a filter (WHERE)", //
 			"tool:dbsave", "Saves the ROIs of the current image, the vector layer being digitized or a vector file as tables of a database (PostGIS, SpatiaLite, GeoPackage, File Geodatabase, DuckDB), the pixels of the image as raster table (PostGIS in tiles with overviews, GeoPackage): new, overwritten or appended, optionally reprojected", //
@@ -156,6 +164,14 @@ public class GdalView extends ViewPart {
 			"tool:dbconnections", "Adds, edits, tests and deletes the connections to databases (PostGIS server, SpatiaLite, GeoPackage, File Geodatabase or DuckDB file); a password is kept in the secure storage of Eclipse or for the session", //
 			"tool:savelayer", "Saves the layer being digitized as GeoPackage with the declared field types (again to the same file; open it with \"Vector as ROIs\" to continue)", //
 			"tool:tableattr", "Writes the current sheet to the attributes of the ROIs: a sheet of \"ROI Attributes to the Table\" (all columns), or a table with a column \"name\" (e.g. results of R) by the names of the ROIs", //
+			"tool:plot3dterrain", "An elevation model as a 3D plot in the 3D view: a surface colored by height, with an image draped over it (e.g., an orthophoto or land cover) or colored by the values of another raster (e.g., canopy height, slope) with a color bar, grid lines, contour lines (3D or on the floor) or a wireframe; vertical exaggeration, resolution, only inside the selection; export as HTML, glTF, Blender or as an image for a map layout", //
+			"tool:plot3drois", "The terrain with the ROIs of the ROI Manager or the selection: points as spheres (colored by an attribute), lines and polygon outlines on the surface or as walls down to the floor (profiles along the lines)", //
+			"tool:plot3dstack", "A stack in one 3D plot (slices, or the bands or frames): isosurfaces of the volume (one or several values, e.g., a voxel model of the subsurface), the slices as planes colored by value (e.g., layers of an earth profile) or as surfaces with the values as heights (e.g., horizons or groundwater levels), downwards as depth", //
+			"tool:charts2d", "2D charts of rasters and ROIs: the histogram of a raster with the area of each value range, a scatter plot of two rasters (correlation, regression line), the spectral signature of ROIs across the bands of a stack, time series of ROIs across frames (mean and SD), the values per zone as box plots (ROIs or the classes of a raster) and the areas of the classes of a classified raster or of ROIs by an attribute; as a plot window, added to the map preview or to a new map", //
+			"tool:hypsometry", "The distribution of the heights of an elevation model (or inside the selection): the hypsometric curve (the share of the area above each height) with the hypsometric integral and a histogram of the areas of the heights (geodesic areas for longitude/latitude)", //
+			"tool:plot3danim", "A time series as an animated 3D plot with the same axes and colors in each frame: a raster with frames as a surface (e.g., elevation models of several years, water levels, temperatures) or a hyperstack with slices and frames as isosurfaces, planes or surfaces (4D, e.g., a voxel model of a concentration over time; 5D: an isosurface for each channel); exported as an HTML page with WebGL (Play, timeline, speed, rotate the view while it plays) or as a Blender animation", //
+			"tool:plot3dexport", "The displayed 3D plot as an HTML page with WebGL (one file, rotate and zoom it in a web browser, e.g., for a report or a web site) or for Blender (a glTF file with an object for each layer and a Python script which adds the texts, a camera and the lights, e.g., for renderings and animations)", //
+			"tool:plot3dimage", "The 3D view as displayed (e.g., a 3D plot with its labels, legend and color bar) as an image in ImageJ: add it to a map preview (Add a Plot or Image to the Map Preview), save or print it", //
 			"tool:geomlayer", "Operations on each feature of a layer (ROIs of the current image or a vector file) with JTS: buffer, dissolve by attribute, simplify (also shared borders without gaps), convex and concave hull, centroid, point inside or pole of inaccessibility, bounding box, rotated rectangle or circle, repair of invalid geometries, multipart to single parts, area, perimeter and length, shape measurements (solidity, minimum width, maximum diameter, elongation, core area, holes, centroid, vertices, sinuosity, orientation) as attributes; with a live preview in the Geometry view", //
 			"tool:geomoverlay", "Overlays two layers (ROI groups or vector files) with JTS: intersection and union with the attributes of both, difference (erase), clip and symmetric difference; as a new ROI layer or a vector file", //
 			"tool:geomrelations", "Relations between two layers with JTS: select by location (intersects, within, contains, touches, within a distance, ...; selected in the ROI Manager), spatial join of the attributes with the number of matches and statistics of an attribute (e.g., trees per plot and their mean height), the nearest neighbour distance (also within one layer), overlap and distance (covered share, distance and number of features within a distance, Hausdorff and Fr\u00e9chet distance of outlines)", //
@@ -453,6 +469,14 @@ public class GdalView extends ViewPart {
 				}
 				case "rasterize" -> GeoAnalysis.rasterize(shell);
 				case "distance" -> GeoRasterTools.distance(shell);
+				case "plot3dterrain" -> GeoPlot3D.terrain(shell, false);
+				case "plot3drois" -> GeoPlot3D.terrain(shell, true);
+				case "plot3dstack" -> GeoPlot3D.stack(shell);
+				case "hypsometry" -> GeoPlot3D.distribution(shell);
+				case "charts2d" -> GeoCharts.open(shell);
+				case "plot3dimage" -> GeoPlot3D.viewImage(shell);
+				case "plot3danim" -> GeoAnimation.open(shell);
+				case "plot3dexport" -> com.eco.bio7.spatial.SpatialView.exportPlot(shell);
 				case "geomlayer" -> GeoGeometryView.show(GeoGeometry.LAYER);
 				case "geomoverlay" -> GeoGeometryView.show(GeoGeometry.OVERLAY);
 				case "geomrelations" -> GeoGeometryView.show(GeoGeometry.RELATION);

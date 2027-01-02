@@ -1,0 +1,100 @@
+{
+  "name": "Java libraries",
+  "description": "Popular Java libraries from Maven Central to download in Bio7 (Preferences Java Dynamic Compilation > Preferences Libraries, Maven...). Without a version Bio7 takes the latest release.",
+  "version": 1,
+  "libraries": [
+    {
+      "id": "javacv",
+      "name": "JavaCV",
+      "category": "Image analysis and computer vision",
+      "description": "Java interface to OpenCV, FFmpeg and other computer vision libraries, with the native libraries for the platform.",
+      "groupId": "org.bytedeco",
+      "artifactId": "javacv-platform",
+      "license": "Apache-2.0 or GPL-2.0 with the Classpath exception",
+      "homepage": "https://github.com/bytedeco/javacv",
+      "natives": true
+    },
+    {
+      "id": "deeplearning4j",
+      "name": "Deeplearning4j",
+      "category": "Machine learning",
+      "description": "Deep learning for Java: neural networks, training and import of Keras models.",
+      "groupId": "org.deeplearning4j",
+      "artifactId": "deeplearning4j-core",
+      "license": "Apache-2.0",
+      "homepage": "https://deeplearning4j.konduit.ai",
+      "natives": true
+    },
+    {
+      "id": "nd4j",
+      "name": "ND4J (native)",
+      "category": "Machine learning",
+      "description": "N-dimensional arrays and linear algebra for the JVM (the numerical backend of Deeplearning4j) with the native libraries for the platform.",
+      "groupId": "org.nd4j",
+      "artifactId": "nd4j-native-platform",
+      "license": "Apache-2.0",
+      "homepage": "https://deeplearning4j.konduit.ai",
+      "natives": true
+    },
+    {
+      "id": "jfreechart",
+      "name": "JFreeChart",
+      "category": "Charts",
+      "description": "Charts for Java: line, bar, pie, scatter, time series and many more, as images or in a window.",
+      "groupId": "org.jfree",
+      "artifactId": "jfreechart",
+      "license": "LGPL-2.1",
+      "homepage": "https://www.jfree.org/jfreechart"
+    },
+    {
+      "id": "sqlite-jdbc",
+      "name": "SQLite JDBC",
+      "category": "Databases",
+      "description": "JDBC driver for SQLite, a database in a single file (native library included).",
+      "groupId": "org.xerial",
+      "artifactId": "sqlite-jdbc",
+      "license": "Apache-2.0",
+      "homepage": "https://github.com/xerial/sqlite-jdbc"
+    },
+    {
+      "id": "h2",
+      "name": "H2 Database",
+      "category": "Databases",
+      "description": "A fast SQL database written in Java, embedded or as a server, in memory or in a file.",
+      "groupId": "com.h2database",
+      "artifactId": "h2",
+      "license": "MPL-2.0 or EPL-1.0",
+      "homepage": "https://h2database.com"
+    },
+    {
+      "id": "postgresql",
+      "name": "PostgreSQL JDBC",
+      "category": "Databases",
+      "description": "JDBC driver to connect to PostgreSQL databases (also PostGIS).",
+      "groupId": "org.postgresql",
+      "artifactId": "postgresql",
+      "license": "BSD-2-Clause",
+      "homepage": "https://jdbc.postgresql.org"
+    },
+    {
+      "id": "mysql",
+      "name": "MySQL Connector/J",
+      "category": "Databases",
+      "description": "JDBC driver to connect to MySQL databases.",
+      "groupId": "com.mysql",
+      "artifactId": "mysql-connector-j",
+      "license": "GPL-2.0 with the Universal FOSS Exception",
+      "homepage": "https://dev.mysql.com/doc/connector-j/en/"
+    },
+    {
+      "id": "pi4j",
+      "name": "Pi4J",
+      "category": "Hardware",
+      "description": "Access to the GPIO, I2C, SPI and serial interfaces of the Raspberry Pi from Java.",
+      "groupId": "com.pi4j",
+      "artifactId": "pi4j-core",
+      "license": "Apache-2.0",
+      "homepage": "https://pi4j.com"
+    }
+  ]
+}

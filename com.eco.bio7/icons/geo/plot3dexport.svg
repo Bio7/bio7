@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Bio7 icon: export of a 3D plot (a 3D box with an arrow out) -->
+<svg xmlns="http://www.w3.org/2000/svg" version="1.1" width="16" height="16" viewBox="0 0 16 16">
+<path d="M1.5 6 L5.5 4 L9.5 6 L9.5 11 L5.5 13 L1.5 11 Z" fill="#638d43" fill-opacity="0.85"/><path d="M1.5 6 L5.5 8 L9.5 6 M5.5 8 V13" fill="none" stroke="#fff" stroke-width="0.7"/><path d="M9 3.5 H14.5 M12 1 L14.5 3.5 L12 6" fill="none" stroke="#638d43" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

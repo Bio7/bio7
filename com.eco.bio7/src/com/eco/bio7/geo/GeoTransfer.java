@@ -206,7 +206,7 @@ final class GeoTransfer {
 		 * (copied and updated by ImageJ when the image is cropped or scaled): only the
 		 * coordinate system is missing. The source: the same unit, the target inside.
 		 */
-		double[] t = calibrated(target);
+		double[] t = calibrated(target, source);
 		if (t != null) {
 			if (sc.scaled() && Objects.equals(tc.getUnit(), sc.getUnit()) && inside(t, tw, th, g, w, h)) {
 				return new Match(source, t, "position of the calibration");
@@ -246,13 +246,25 @@ final class GeoTransfer {
 		return GdalExport.projection(imp) != null || imp.getProperty(GdalImageJ.GEOTRANSFORM) != null;
 	}
 
-	/* The geotransform of the calibration of a north-up image in map units, else null */
-	private static double[] calibrated(ImagePlus imp) {
+	/*
+	 * The geotransform of the calibration of a north-up image in map units, else
+	 * null; a measurement unit of the source (e.g. mm) converted to its map units
+	 */
+	private static double[] calibrated(ImagePlus imp, ImagePlus source) {
 		Calibration c = imp.getCalibration();
 		if (!c.scaled() || c.getUnit() == null || "pixel".equalsIgnoreCase(c.getUnit()) || "pixels".equalsIgnoreCase(c.getUnit())) {
 			return null;
 		}
-		return GdalExport.geoTransform(imp);
+		double[] t = GdalExport.geoTransform(imp);
+		if (t != null && GdalExport.projection(imp) == null && source != null) {
+			double f = GdalImageJ.unitSize(source, c.getUnit());
+			if (f != 1) {
+				for (int i = 0; i < t.length; i++) {
+					t[i] *= f;
+				}
+			}
+		}
+		return t;
 	}
 
 	/* The extent of the target lies inside of the extent of the source (half a pixel of the source tolerance) */
@@ -293,7 +305,13 @@ final class GeoTransfer {
 				nd = null;
 			}
 		}
+		/* The measurement unit of the image (e.g. mm, copied by ImageJ with the calibration) stays */
+		String unit = target.getCalibration().getUnit();
 		GdalImageJ.georeference(target, m.gt(), GdalExport.projection(s), nd);
+		String[] units = GdalImageJ.measurementUnits(target);
+		if (units != null && unit != null && !unit.equals(units[0]) && java.util.Arrays.asList(units).contains(unit)) {
+			GdalImageJ.setMeasurementUnit(target, unit);
+		}
 		System.out.println("Geo: georeference of " + s.getTitle() + " passed to " + target.getTitle() + " (" + m.how() + ")");
 		if (target.getWindow() != null) {
 			target.repaintWindow();

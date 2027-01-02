@@ -1,0 +1,3 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Bio7 icon (drawn in typical colors) for com.eco.bio7/icons/geo/plot3dimage.svg -->
+<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16"><rect x="1" y="2" width="14" height="12" rx="1" fill="#eef3f8" stroke="#5b6b7a" stroke-width="1"/><path d="M5 6.5 L8 5 L11 6.5 L8 8 Z" fill="#9cc3e6"/><path d="M5 6.5 L8 8 V12 L5 10.5 Z" fill="#3a7fc1"/><path d="M8 8 L11 6.5 V10.5 L8 12 Z" fill="#1f5a94"/></svg>

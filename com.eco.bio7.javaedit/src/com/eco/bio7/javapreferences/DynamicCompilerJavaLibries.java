@@ -81,18 +81,17 @@ public class DynamicCompilerJavaLibries extends PreferencePage implements IWorkb
 
     /**
      * Repository base URLs to try, in order, for the download currently in
-     * progress -- set from {@link MavenDownloadDialog#getSelectedRepositories()}
-     * right before each download Job is scheduled. Defaults to Maven Central
-     * only. Some artifacts (e.g. {@code net.imglib2:imglib2-algorithm}) were
-     * never published to Maven Central and only exist on the SciJava/Fiji Nexus
-     * repository, which the user can opt into via a checkbox in the dialog.
+     * progress -- set by the Add Libraries window right before each download
+     * Job is scheduled (Maven Central, then the SciJava/Fiji Nexus repository for
+     * artifacts which were never published to Maven Central, e.g.
+     * {@code net.imglib2:imglib2-algorithm}).
      */
     private String[] activeRepositories = { MAVEN_CENTRAL_URL };
 
     private Path mavenCacheDir;
 
     // Cache for POM properties to avoid repeated fetches
-    private final java.util.Map<String, java.util.Map<String, String>> pomPropertiesCache = new java.util.HashMap<>();
+    private final java.util.Map<String, java.util.Map<String, String>> pomPropertiesCache = java.util.Collections.synchronizedMap(new java.util.HashMap<>());
 
     // Font for path display
     private Font pathFont;
@@ -431,7 +430,7 @@ public class DynamicCompilerJavaLibries extends PreferencePage implements IWorkb
         browseCustomPathBtn.addSelectionListener(new SelectionAdapter() {
             @Override
             public void widgetSelected(SelectionEvent e) {
-                DirectoryDialog dialog = new DirectoryDialog(getShell());
+                DirectoryDialog dialog = new DirectoryDialog(owner());
                 dialog.setText("Select Data Folder");
                 dialog.setMessage("Choose a folder for Bio7 data storage (Maven cache, fragments, etc.)");
                 String selected = dialog.open();
@@ -554,11 +553,11 @@ public class DynamicCompilerJavaLibries extends PreferencePage implements IWorkb
 
         Button mavenBtn = new Button(buttonGroup, SWT.PUSH);
         mavenBtn.setText("Maven...");
-        mavenBtn.setToolTipText("Download JAR from Maven Central repository");
+        mavenBtn.setToolTipText("Add libraries: search Maven Central and the SciJava repository, popular libraries, or paste coordinates, Gradle lines or a pom.xml");
         mavenBtn.setLayoutData(new GridData(GridData.FILL_HORIZONTAL));
         mavenBtn.addSelectionListener(new SelectionAdapter() {
             public void widgetSelected(SelectionEvent e) {
-                downloadFromMaven(compilerLibsList);
+                openLibraryCatalog(compilerLibsList, null);
             }
         });
 
@@ -679,11 +678,11 @@ public class DynamicCompilerJavaLibries extends PreferencePage implements IWorkb
 
         mavenFragmentBtn = new Button(buttonGroup, SWT.PUSH);
         mavenFragmentBtn.setText("Maven...");
-        mavenFragmentBtn.setToolTipText("Download JAR from Maven Central repository");
+        mavenFragmentBtn.setToolTipText("Add libraries: search Maven Central and the SciJava repository, popular libraries, or paste coordinates, Gradle lines or a pom.xml");
         mavenFragmentBtn.setLayoutData(new GridData(GridData.FILL_HORIZONTAL));
         mavenFragmentBtn.addSelectionListener(new SelectionAdapter() {
             public void widgetSelected(SelectionEvent e) {
-                downloadFromMaven(fragmentLibsList);
+                openLibraryCatalog(fragmentLibsList, null);
             }
         });
 
@@ -866,7 +865,7 @@ public class DynamicCompilerJavaLibries extends PreferencePage implements IWorkb
         if (!newLocation.equals(oldLocation)) {
             initializeDataDirectory();
 
-            com.eco.bio7.util.ThemedMessageBox messageBox = new com.eco.bio7.util.ThemedMessageBox(getShell(), SWT.ICON_INFORMATION | SWT.OK);
+            com.eco.bio7.util.ThemedMessageBox messageBox = new com.eco.bio7.util.ThemedMessageBox(owner(), SWT.ICON_INFORMATION | SWT.OK);
             messageBox.setText("Restart Required");
             messageBox.setMessage("The data storage location has been changed.\n\n"
                     + "Please restart Bio7 for the change to take full effect.\n\n" + "New location: "
@@ -1186,55 +1185,14 @@ public class DynamicCompilerJavaLibries extends PreferencePage implements IWorkb
     }
 
     /**
-     * Check if artifacts already exist with the SAME version in the list.
-     */
-    private java.util.List<String> findAlreadyUpToDate(List targetList,
-            java.util.List<MavenDownloadDialog.SimpleDep> deps) {
-        java.util.List<String> upToDate = new ArrayList<>();
-        String[] items = targetList.getItems();
-
-        for (MavenDownloadDialog.SimpleDep dep : deps) {
-            String groupPath = dep.groupId.replace('.', '/');
-            String pattern = "/" + groupPath + "/" + dep.artifactId + "/" + dep.version + "/";
-
-            for (String item : items) {
-                String normalizedItem = item.replace("\\", "/");
-                if (normalizedItem.contains(pattern)) {
-                    upToDate.add(dep.groupId + ":" + dep.artifactId + ":" + dep.version);
-                    break;
-                }
-            }
-        }
-
-        return upToDate;
-    }
-
-    /**
-     * Check if a single artifact already exists with the SAME version.
-     */
-    private boolean isAlreadyUpToDate(List targetList, String groupId, String artifactId, String version) {
-        String[] items = targetList.getItems();
-        String groupPath = groupId.replace('.', '/');
-        String pattern = "/" + groupPath + "/" + artifactId + "/" + version + "/";
-
-        for (String item : items) {
-            String normalizedItem = item.replace("\\", "/");
-            if (normalizedItem.contains(pattern)) {
-                return true;
-            }
-        }
-        return false;
-    }
-
-    /**
      * Find version replacements for batch dependencies.
      */
     private java.util.List<VersionReplacement> findVersionReplacementsForDeps(List targetList,
-            java.util.List<MavenDownloadDialog.SimpleDep> deps) {
+            java.util.List<MavenPom.SimpleDep> deps) {
         java.util.List<VersionReplacement> replacements = new ArrayList<>();
         String[] items = targetList.getItems();
 
-        for (MavenDownloadDialog.SimpleDep dep : deps) {
+        for (MavenPom.SimpleDep dep : deps) {
             String groupPath = dep.groupId.replace('.', '/');
             String pattern = "/" + groupPath + "/" + dep.artifactId + "/";
 
@@ -1251,31 +1209,6 @@ public class DynamicCompilerJavaLibries extends PreferencePage implements IWorkb
                     }
                     break;
                 }
-            }
-        }
-
-        return replacements;
-    }
-
-    /**
-     * Find version replacements for a single artifact.
-     */
-    private java.util.List<VersionReplacement> findVersionReplacementsForArtifact(List targetList,
-            String groupId, String artifactId, String newVersion) {
-        java.util.List<VersionReplacement> replacements = new ArrayList<>();
-        String[] items = targetList.getItems();
-
-        String groupPath = groupId.replace('.', '/');
-        String pattern = "/" + groupPath + "/" + artifactId + "/";
-
-        for (String item : items) {
-            String normalizedItem = item.replace("\\", "/");
-            if (normalizedItem.contains(pattern)) {
-                String oldVersion = extractVersionFromPath(normalizedItem, groupPath, artifactId);
-                if (oldVersion != null && !oldVersion.equals(newVersion)) {
-                    replacements.add(new VersionReplacement(groupId, artifactId, oldVersion, newVersion));
-                }
-                break;
             }
         }
 
@@ -1339,106 +1272,17 @@ public class DynamicCompilerJavaLibries extends PreferencePage implements IWorkb
         }
     }
 
-    private void downloadFromMaven(List targetList) {
-        pomPropertiesCache.clear();
-
-        MavenDownloadDialog dialog = new MavenDownloadDialog(
-                getShell(),
-                detectPlatformClassifier(),
-                mavenCacheDir.getParent().getFileName().toString()
-        );
-
-        if (dialog.open() == Dialog.OK) {
-            activeRepositories = dialog.getSelectedRepositories();
-            java.util.List<MavenDownloadDialog.SimpleDep> batchDeps = dialog.getBatchDependencies();
-            boolean downloadDependencies = dialog.isDownloadDependencies();
-            boolean downloadNatives = dialog.isDownloadNatives();
-
-            if (batchDeps != null && !batchDeps.isEmpty()) {
-                // Check for version conflicts BEFORE downloading
-                java.util.List<VersionReplacement> replacements = findVersionReplacementsForDeps(targetList, batchDeps);
-
-                // Check for already up-to-date
-                java.util.List<String> upToDate = findAlreadyUpToDate(targetList, batchDeps);
-
-                if (!replacements.isEmpty()) {
-                    VersionReplacementDialog confirmDialog = new VersionReplacementDialog(getShell(), replacements);
-                    confirmDialog.open();
-                    if (!confirmDialog.isConfirmed()) {
-                        showInfoMessage("Download Cancelled", "Download was cancelled. No changes were made.");
-                        return;
-                    }
-                } else if (upToDate.size() == batchDeps.size() && !downloadDependencies) {
-                    showInfoMessage("Already Up-to-Date",
-                            "All " + upToDate.size() + " requested libraries are already in the list with the same version.\n\n" +
-                            "Enable 'Download dependencies' if you want to fetch transitive dependencies.");
-                    return;
-                }
-
-                downloadBatchDependencies(targetList, batchDeps, downloadDependencies, downloadNatives, !replacements.isEmpty());
-            } else {
-                String groupId = dialog.getGroupId();
-                String artifactId = dialog.getArtifactId();
-                String version = dialog.getVersion();
-                boolean downloadAllModules = dialog.isDownloadAllModules();
-
-                if (groupId.isEmpty()) {
-                    showErrorMessage("Invalid Input", "Please provide at least a Group ID.");
-                    return;
-                }
-
-                if (downloadAllModules) {
-                    if (version.isEmpty()) {
-                        showErrorMessage("Invalid Input", "Please provide a version when downloading all modules.");
-                        return;
-                    }
-                    java.util.List<VersionReplacement> replacements = findVersionReplacementsForGroup(targetList, groupId, version);
-
-                    if (!replacements.isEmpty()) {
-                        VersionReplacementDialog confirmDialog = new VersionReplacementDialog(getShell(), replacements);
-                        confirmDialog.open();
-                        if (!confirmDialog.isConfirmed()) {
-                            showInfoMessage("Download Cancelled", "Download was cancelled. No changes were made.");
-                            return;
-                        }
-                    }
-                    downloadAllModulesFromGroup(targetList, groupId, version, downloadDependencies, downloadNatives, !replacements.isEmpty());
-                } else {
-                    if (artifactId.isEmpty() || version.isEmpty()) {
-                        showErrorMessage("Invalid Input", "Please provide groupId, artifactId, and version.");
-                        return;
-                    }
-
-                    // Check for version conflicts
-                    java.util.List<VersionReplacement> replacements = findVersionReplacementsForArtifact(targetList, groupId, artifactId, version);
-
-                    // Check if already up-to-date (same version exists)
-                    if (replacements.isEmpty() && isAlreadyUpToDate(targetList, groupId, artifactId, version) && !downloadDependencies) {
-                        showInfoMessage("Already Up-to-Date",
-                                "The library " + artifactId + " version " + version + " is already in the list.\n\n" +
-                                "Enable 'Download dependencies' if you want to fetch transitive dependencies.");
-                        return;
-                    }
-
-                    if (!replacements.isEmpty()) {
-                        VersionReplacementDialog confirmDialog = new VersionReplacementDialog(getShell(), replacements);
-                        confirmDialog.open();
-                        if (!confirmDialog.isConfirmed()) {
-                            showInfoMessage("Download Cancelled", "Download was cancelled. No changes were made.");
-                            return;
-                        }
-                    }
-                    downloadMavenArtifact(targetList, groupId, artifactId, version, downloadDependencies, downloadNatives, !replacements.isEmpty());
-                }
-            }
-        }
+    private void downloadBatchDependencies(List targetList,
+            java.util.List<MavenPom.SimpleDep> batchDeps, boolean downloadDependencies,
+            boolean downloadNatives, boolean replaceOldVersions) {
+        downloadBatchDependencies(targetList, batchDeps, downloadDependencies, downloadNatives, replaceOldVersions, null);
     }
 
     private void downloadBatchDependencies(List targetList,
-            java.util.List<MavenDownloadDialog.SimpleDep> batchDeps, boolean downloadDependencies,
-            boolean downloadNatives, boolean replaceOldVersions) {
+            java.util.List<MavenPom.SimpleDep> batchDeps, boolean downloadDependencies,
+            boolean downloadNatives, boolean replaceOldVersions, java.util.function.Consumer<Boolean> done) {
 
-        final Shell parentShell = getShell();
+        final Shell parentShell = owner();
 
         Job downloadJob = new Job("Batch downloading Maven dependencies") {
             @Override
@@ -1460,7 +1304,7 @@ public class DynamicCompilerJavaLibries extends PreferencePage implements IWorkb
 
                         monitor.beginTask("Downloading batch dependencies", batchDeps.size());
 
-                        for (MavenDownloadDialog.SimpleDep dep : batchDeps) {
+                        for (MavenPom.SimpleDep dep : batchDeps) {
                             if (monitor.isCanceled())
                                 break;
 
@@ -1515,6 +1359,9 @@ public class DynamicCompilerJavaLibries extends PreferencePage implements IWorkb
 
                         Display.getDefault().asyncExec(() -> {
                             addJarsToList(targetList, jarsToAdd, failed, "Batch download complete", replaceOldVersions);
+                            if (done != null) {
+                                done.accept(!jarsToAdd.isEmpty());
+                            }
                         });
 
                         result[0] = Status.OK_STATUS;
@@ -1523,6 +1370,9 @@ public class DynamicCompilerJavaLibries extends PreferencePage implements IWorkb
                         e.printStackTrace();
                         Display.getDefault().asyncExec(() -> {
                             showErrorMessage("Batch Download Error", "Error: " + e.getMessage());
+                            if (done != null) {
+                                done.accept(false);
+                            }
                         });
                         result[0] = new Status(IStatus.ERROR, "com.eco.bio7.javaedit", "Batch download failed", e);
                     }
@@ -1537,7 +1387,13 @@ public class DynamicCompilerJavaLibries extends PreferencePage implements IWorkb
 
     private void downloadAllModulesFromGroup(List targetList, String groupId, String version,
             boolean downloadDependencies, boolean downloadNatives, boolean replaceOldVersions) {
-        final Shell parentShell = getShell();
+        downloadAllModulesFromGroup(targetList, groupId, version, downloadDependencies, downloadNatives, replaceOldVersions, null);
+    }
+
+    private void downloadAllModulesFromGroup(List targetList, String groupId, String version,
+            boolean downloadDependencies, boolean downloadNatives, boolean replaceOldVersions,
+            java.util.function.Consumer<Boolean> done) {
+        final Shell parentShell = owner();
         Job downloadJob = new Job("Downloading all modules from: " + groupId) {
             @Override
             protected IStatus run(IProgressMonitor monitor) {
@@ -1556,12 +1412,15 @@ public class DynamicCompilerJavaLibries extends PreferencePage implements IWorkb
 
                         monitor.beginTask("Searching for modules", IProgressMonitor.UNKNOWN);
 
-                        java.util.List<String[]> allArtifacts = MavenDownloadDialog.searchArtifactsWithVersion(groupId, version);
+                        java.util.List<String[]> allArtifacts = MavenPom.searchArtifactsWithVersion(groupId, version);
 
                         if (allArtifacts.isEmpty()) {
                             Display.getDefault().asyncExec(() -> {
                                 showErrorMessage("No Modules Found",
                                         "No artifacts found in group: " + groupId + " with version " + version);
+                                if (done != null) {
+                                    done.accept(false);
+                                }
                             });
                             return;
                         }
@@ -1623,12 +1482,18 @@ public class DynamicCompilerJavaLibries extends PreferencePage implements IWorkb
 
                         Display.getDefault().asyncExec(() -> {
                             addJarsToList(targetList, jarsToAdd, failed, "Group: " + groupId + "\nVersion: " + version, replaceOldVersions);
+                            if (done != null) {
+                                done.accept(!jarsToAdd.isEmpty());
+                            }
                         });
 
                     } catch (Exception e) {
                         e.printStackTrace();
                         Display.getDefault().asyncExec(() -> {
                             showErrorMessage("Download Error", "Error: " + e.getMessage());
+                            if (done != null) {
+                                done.accept(false);
+                            }
                         });
                         result[0] = new Status(IStatus.ERROR, "com.eco.bio7.javaedit", "Download failed", e);
                     }
@@ -1643,7 +1508,275 @@ public class DynamicCompilerJavaLibries extends PreferencePage implements IWorkb
 
     private void downloadMavenArtifact(List targetList, String groupId, String artifactId, String version,
             boolean downloadDependencies, boolean downloadNatives, boolean replaceOldVersions) {
-        final Shell parentShell = getShell();
+        downloadMavenArtifact(targetList, groupId, artifactId, version, downloadDependencies, downloadNatives, replaceOldVersions, null, null);
+    }
+
+    /*
+     * The catalog window while it is open (the parent of the download log and
+     * the messages, else they would be blocked by it), else the page.
+     */
+    private Shell catalogShell;
+
+    private Shell owner() {
+        return catalogShell != null && !catalogShell.isDisposed() ? catalogShell : getShell();
+    }
+
+    /**
+     * Opens the Add Libraries window for a list (the buttons Maven...): search
+     * of Maven Central, the catalog of popular libraries (Bio7/java-libraries),
+     * pasted coordinates, Gradle lines or a pom.xml; downloads with the
+     * download job of this page.
+     */
+    private void openLibraryCatalog(List targetList, Shell parent) {
+        new LibraryCatalogDialog(parent != null ? parent : owner(), new LibraryCatalogDialog.Host() {
+            @Override
+            public void owner(Shell shell) {
+                catalogShell = shell;
+            }
+
+            @Override
+            public String[] listItems() {
+                return targetList.isDisposed() ? new String[0] : targetList.getItems();
+            }
+
+            @Override
+            public void download(LibraryCatalog.Entry entry, String version, boolean replace, boolean dependencies,
+                    boolean natives, java.util.function.Predicate<String> skip, java.util.function.Consumer<Boolean> done) {
+                pomPropertiesCache.clear();
+                activeRepositories = entry.repositories();
+                downloadMavenArtifact(targetList, entry.groupId(), entry.artifactId(), version, dependencies, natives,
+                        replace, skip, done);
+            }
+
+            @Override
+            public void preview(String groupId, String artifactId, String version, boolean dependencies, boolean natives,
+                    java.util.function.Predicate<String> skip, java.util.function.Consumer<LibraryCatalogDialog.Node> found,
+                    java.util.function.BooleanSupplier cancelled) {
+                previewDownload(groupId, artifactId, version, dependencies, natives, skip, found, cancelled);
+            }
+
+            @Override
+            public java.util.Map<String, java.util.List<String>> records() {
+                return readLibraryRecords();
+            }
+
+            @Override
+            public void downloadAll(java.util.List<MavenPom.SimpleDep> libraries, boolean dependencies,
+                    boolean natives, java.util.function.Consumer<Boolean> done) {
+                pomPropertiesCache.clear();
+                activeRepositories = LibraryCatalog.repositories();
+                java.util.List<VersionReplacement> replacements = findVersionReplacementsForDeps(targetList, libraries);
+                if (!replacements.isEmpty()) {
+                    VersionReplacementDialog confirm = new VersionReplacementDialog(DynamicCompilerJavaLibries.this.owner(), replacements);
+                    confirm.open();
+                    if (!confirm.isConfirmed()) {
+                        done.accept(false);
+                        return;
+                    }
+                }
+                downloadBatchDependencies(targetList, libraries, dependencies, natives, !replacements.isEmpty(), done);
+            }
+
+            @Override
+            public void downloadGroup(String groupId, String version, boolean dependencies, boolean natives,
+                    java.util.function.Consumer<Boolean> done) {
+                pomPropertiesCache.clear();
+                activeRepositories = LibraryCatalog.repositories();
+                java.util.List<VersionReplacement> replacements = findVersionReplacementsForGroup(targetList, groupId, version);
+                if (!replacements.isEmpty()) {
+                    VersionReplacementDialog confirm = new VersionReplacementDialog(DynamicCompilerJavaLibries.this.owner(), replacements);
+                    confirm.open();
+                    if (!confirm.isConfirmed()) {
+                        done.accept(false);
+                        return;
+                    }
+                }
+                downloadAllModulesFromGroup(targetList, groupId, version, dependencies, natives, !replacements.isEmpty(), done);
+            }
+
+            @Override
+            public String platform() {
+                return detectPlatformClassifier();
+            }
+
+            @Override
+            public void remove(java.util.List<String> paths) {
+                for (String p : paths) {
+                    int i = targetList.indexOf(p);
+                    if (i >= 0) {
+                        targetList.remove(i);
+                    }
+                }
+                updateButtonStates();
+            }
+
+            @Override
+            public Path cacheDir() {
+                return mavenCacheDir;
+            }
+        }).open();
+    }
+
+    // =========================================================================
+    // PREVIEW OF A DOWNLOAD AND THE JARS OF A LIBRARY
+    // =========================================================================
+
+    /*
+     * Resolves what a download would fetch (the same steps as the download
+     * without the download): each JAR with its size (HEAD) or the file in the
+     * cache, the native JARs for this platform, POM-only artifacts and the
+     * skipped dependencies. Not in the UI thread.
+     */
+    private void previewDownload(String groupId, String artifactId, String version, boolean dependencies,
+            boolean natives, java.util.function.Predicate<String> skip,
+            java.util.function.Consumer<LibraryCatalogDialog.Node> found, java.util.function.BooleanSupplier cancelled) {
+        activeRepositories = LibraryCatalog.repositories();
+        java.util.Set<String> processed = new java.util.HashSet<>();
+        processed.add(groupId + ":" + artifactId);
+        previewArtifact(groupId, artifactId, version, 0, natives, found);
+        if (dependencies && !cancelled.getAsBoolean()) {
+            previewRecursively(groupId, artifactId, version, 1, natives, skip, processed, found, cancelled);
+        }
+    }
+
+    /* One artifact (and its native JAR); true if it has no JAR (POM only) */
+    private boolean previewArtifact(String groupId, String artifactId, String version, int depth, boolean natives,
+            java.util.function.Consumer<LibraryCatalogDialog.Node> found) {
+        long cached = cachedSize(groupId, artifactId, version, null);
+        boolean pomOnly = cached < 0 && isPomOnlyArtifact(groupId, artifactId, version);
+        long size = cached >= 0 ? cached : pomOnly ? 0 : remoteSize(groupId, artifactId, version, null);
+        found.accept(new LibraryCatalogDialog.Node(groupId, artifactId, version, null, depth, size, pomOnly, cached >= 0,
+                false));
+        if (natives && !pomOnly) {
+            for (String classifier : getPlatformClassifiers()) {
+                long c = cachedSize(groupId, artifactId, version, classifier);
+                long n = c >= 0 ? c : remoteSize(groupId, artifactId, version, classifier);
+                if (n >= 0) {
+                    found.accept(new LibraryCatalogDialog.Node(groupId, artifactId, version, classifier, depth + 1, n,
+                            false, c >= 0, false));
+                    break;
+                }
+            }
+        }
+        return pomOnly;
+    }
+
+    private void previewRecursively(String groupId, String artifactId, String version, int depth, boolean natives,
+            java.util.function.Predicate<String> skip, java.util.Set<String> processed,
+            java.util.function.Consumer<LibraryCatalogDialog.Node> found, java.util.function.BooleanSupplier cancelled) {
+        if (depth > 6 || cancelled.getAsBoolean()) {
+            return;
+        }
+        for (String[] dep : parsePomForDependenciesWithVersions(groupId, artifactId, version)) {
+            if (cancelled.getAsBoolean()) {
+                return;
+            }
+            String key = dep[0] + ":" + dep[1];
+            if (!processed.add(key)) {
+                continue;
+            }
+            if (skip != null && skip.test(key)) {
+                found.accept(new LibraryCatalogDialog.Node(dep[0], dep[1], dep[2], null, depth, 0, false, false, true));
+                continue;
+            }
+            previewArtifact(dep[0], dep[1], dep[2], depth, natives, found);
+            previewRecursively(dep[0], dep[1], dep[2], depth + 1, natives, skip, processed, found, cancelled);
+        }
+    }
+
+    private static String jarName(String artifactId, String version, String classifier) {
+        return artifactId + "-" + version + (classifier != null ? "-" + classifier : "") + ".jar";
+    }
+
+    /* The size of a JAR in the Maven cache, -1 if it is not there */
+    private long cachedSize(String groupId, String artifactId, String version, String classifier) {
+        try {
+            Path p = mavenCacheDir.resolve(groupId.replace('.', '/')).resolve(artifactId).resolve(version)
+                    .resolve(jarName(artifactId, version, classifier));
+            return Files.isRegularFile(p) && Files.size(p) > 0 ? Files.size(p) : -1;
+        } catch (IOException e) {
+            return -1;
+        }
+    }
+
+    /* The size of a JAR in the repositories (HEAD), -1 if it is not there */
+    private long remoteSize(String groupId, String artifactId, String version, String classifier) {
+        String relative = "/" + groupId.replace('.', '/') + "/" + artifactId + "/" + version + "/"
+                + jarName(artifactId, version, classifier);
+        for (String repo : activeRepositories) {
+            try {
+                HttpURLConnection conn = (HttpURLConnection) new URL(repo + relative).openConnection();
+                conn.setRequestMethod("HEAD");
+                conn.setConnectTimeout(5000);
+                conn.setReadTimeout(5000);
+                conn.setInstanceFollowRedirects(true);
+                conn.setRequestProperty("User-Agent", "Bio7/1.0");
+                int code = conn.getResponseCode();
+                long length = conn.getContentLengthLong();
+                conn.disconnect();
+                if (code == 200) {
+                    return Math.max(length, 0);
+                }
+            } catch (Exception e) {
+                // try the next repository
+            }
+        }
+        return -1;
+    }
+
+    /*
+     * The JARs which came with a library (group:artifact:version -> paths), so
+     * that a library can be removed with its dependencies. In the Maven cache.
+     */
+    private Path libraryRecordFile() {
+        return mavenCacheDir.resolve("library-dependencies.properties");
+    }
+
+    private synchronized void recordLibrary(String coordinates, java.util.List<Path> jars) {
+        try {
+            java.util.Properties p = new java.util.Properties();
+            Path file = libraryRecordFile();
+            if (Files.isRegularFile(file)) {
+                try (InputStream in = Files.newInputStream(file)) {
+                    p.load(in);
+                }
+            }
+            StringBuilder b = new StringBuilder();
+            for (Path jar : jars) {
+                b.append(b.length() > 0 ? "\n" : "").append(jar.toAbsolutePath().toString().replace("\\", "/"));
+            }
+            p.setProperty(coordinates, b.toString());
+            Files.createDirectories(file.getParent());
+            try (java.io.OutputStream out = Files.newOutputStream(file)) {
+                p.store(out, "JARs downloaded with a library (Preferences Libraries)");
+            }
+        } catch (IOException e) {
+            System.err.println("[Maven] The record of " + coordinates + " could not be written: " + e.getMessage());
+        }
+    }
+
+    private synchronized java.util.Map<String, java.util.List<String>> readLibraryRecords() {
+        java.util.Map<String, java.util.List<String>> records = new java.util.HashMap<>();
+        Path file = libraryRecordFile();
+        if (!Files.isRegularFile(file)) {
+            return records;
+        }
+        java.util.Properties p = new java.util.Properties();
+        try (InputStream in = Files.newInputStream(file)) {
+            p.load(in);
+        } catch (IOException e) {
+            return records;
+        }
+        for (String key : p.stringPropertyNames()) {
+            records.put(key, java.util.Arrays.asList(p.getProperty(key).split("\n")));
+        }
+        return records;
+    }
+
+    private void downloadMavenArtifact(List targetList, String groupId, String artifactId, String version,
+            boolean downloadDependencies, boolean downloadNatives, boolean replaceOldVersions,
+            java.util.function.Predicate<String> skip, java.util.function.Consumer<Boolean> done) {
+        final Shell parentShell = owner();
         Job downloadJob = new Job("Downloading: " + artifactId) {
             @Override
             protected IStatus run(IProgressMonitor monitor) {
@@ -1662,7 +1795,23 @@ public class DynamicCompilerJavaLibries extends PreferencePage implements IWorkb
 
                         java.util.List<Path> downloadedJars = new ArrayList<>();
                         java.util.List<String> failedDownloads = new ArrayList<>();
-                        java.util.Set<String> processedArtifacts = new java.util.HashSet<>();
+                        /* Dependencies to skip (included in Bio7) count as processed */
+                        java.util.Set<String> processedArtifacts = skip == null ? new java.util.HashSet<>()
+                                : new java.util.HashSet<>() {
+                                    private static final long serialVersionUID = 1L;
+
+                                    @Override
+                                    public boolean contains(Object o) {
+                                        if (super.contains(o)) {
+                                            return true;
+                                        }
+                                        if (o instanceof String key && skip.test(key)) {
+                                            System.out.println("[Maven Download] Skipped (included in Bio7): " + key);
+                                            return true;
+                                        }
+                                        return false;
+                                    }
+                                };
 
                         monitor.beginTask("Downloading", IProgressMonitor.UNKNOWN);
                         monitor.subTask("Downloading main artifact...");
@@ -1698,14 +1847,23 @@ public class DynamicCompilerJavaLibries extends PreferencePage implements IWorkb
                         final java.util.List<String> failed = failedDownloads;
                         final boolean wasPomOnly = isPomOnly;
 
+                        if (!jarsToAdd.isEmpty() && !monitor.isCanceled()) {
+                            recordLibrary(groupId + ":" + artifactId + ":" + version, jarsToAdd);
+                        }
                         Display.getDefault().asyncExec(() -> {
                             addJarsToList(targetList, jarsToAdd, failed, wasPomOnly ? "(POM aggregator) " : "", replaceOldVersions);
+                            if (done != null) {
+                                done.accept(!jarsToAdd.isEmpty());
+                            }
                         });
 
                     } catch (Exception e) {
                         e.printStackTrace();
                         Display.getDefault().asyncExec(() -> {
                             showErrorMessage("Download Error", "Error: " + e.getMessage());
+                            if (done != null) {
+                                done.accept(false);
+                            }
                         });
                         result[0] = new Status(IStatus.ERROR, "com.eco.bio7.javaedit", "Download failed", e);
                     }
@@ -2240,7 +2398,7 @@ public class DynamicCompilerJavaLibries extends PreferencePage implements IWorkb
                 managedVersions.putAll(parentManagedVersions);
             }
 
-            java.util.Map<String, String> currentManagedVersions = extractManagedDependencyVersions(pom, properties);
+            java.util.Map<String, String> currentManagedVersions = extractManagedDependencyVersions(pom, properties, depth);
             managedVersions.putAll(currentManagedVersions);
 
         } catch (Exception e) {
@@ -2296,7 +2454,7 @@ public class DynamicCompilerJavaLibries extends PreferencePage implements IWorkb
 
             extractPropertiesFromPom(pom, properties);
 
-            java.util.Map<String, String> currentManagedVersions = extractManagedDependencyVersions(pom, properties);
+            java.util.Map<String, String> currentManagedVersions = extractManagedDependencyVersions(pom, properties, 0);
             for (java.util.Map.Entry<String, String> entry : currentManagedVersions.entrySet()) {
                 properties.put("managed." + entry.getKey(), entry.getValue());
             }
@@ -2336,16 +2494,16 @@ public class DynamicCompilerJavaLibries extends PreferencePage implements IWorkb
                 String depArtifactId = extractXmlValue(dep, "artifactId");
                 String depVersion = extractXmlValue(dep, "version");
 
-                depGroupId = MavenDownloadDialog.resolveProperties(depGroupId, properties);
-                depArtifactId = MavenDownloadDialog.resolveProperties(depArtifactId, properties);
-                depVersion = MavenDownloadDialog.resolveProperties(depVersion, properties);
+                depGroupId = MavenPom.resolveProperties(depGroupId, properties);
+                depArtifactId = MavenPom.resolveProperties(depArtifactId, properties);
+                depVersion = MavenPom.resolveProperties(depVersion, properties);
 
                 if ((depVersion == null || depVersion.isEmpty() || depVersion.contains("${")) && depGroupId != null
                         && depArtifactId != null) {
                     String managedKey = depGroupId + ":" + depArtifactId;
                     String managedVersion = properties.get("managed." + managedKey);
                     if (managedVersion != null) {
-                        depVersion = MavenDownloadDialog.resolveProperties(managedVersion, properties);
+                        depVersion = MavenPom.resolveProperties(managedVersion, properties);
                         System.out.println("[Maven POM] Using managed version for " + managedKey + ": " + depVersion);
                     }
                 }
@@ -2357,7 +2515,7 @@ public class DynamicCompilerJavaLibries extends PreferencePage implements IWorkb
 
                 if (depVersion != null && depVersion.contains("${")) {
                     System.out.println("[Maven POM] Attempting to resolve: " + depVersion);
-                    depVersion = MavenDownloadDialog.resolveProperties(depVersion, properties);
+                    depVersion = MavenPom.resolveProperties(depVersion, properties);
 
                     if (depVersion.contains("${")) {
                         String latestVersion = lookupLatestVersion(depGroupId, depArtifactId);
@@ -2407,15 +2565,22 @@ public class DynamicCompilerJavaLibries extends PreferencePage implements IWorkb
             while (propMatcher.find()) {
                 String propName = propMatcher.group(1);
                 String propValue = propMatcher.group(2).trim();
-                propValue = MavenDownloadDialog.resolveProperties(propValue, properties);
+                propValue = MavenPom.resolveProperties(propValue, properties);
                 properties.put(propName, propValue);
             }
         }
     }
 
+    /*
+     * The versions of <dependencyManagement> (group:artifact -> version). BOMs
+     * imported there (type pom, scope import, e.g. log4j-bom in the POM of
+     * Apache POI) add their managed versions with their own properties; the
+     * entries of the POM itself win, as in Maven.
+     */
     private java.util.Map<String, String> extractManagedDependencyVersions(String pom,
-            java.util.Map<String, String> properties) {
+            java.util.Map<String, String> properties, int depth) {
         java.util.Map<String, String> managedVersions = new java.util.HashMap<>();
+        java.util.Map<String, String> imported = new java.util.HashMap<>();
 
         int dmStart = pom.indexOf("<dependencyManagement>");
         int dmEnd = pom.indexOf("</dependencyManagement>");
@@ -2442,11 +2607,24 @@ public class DynamicCompilerJavaLibries extends PreferencePage implements IWorkb
             String depArtifactId = extractXmlValue(dep, "artifactId");
             String depVersion = extractXmlValue(dep, "version");
 
-            depGroupId = MavenDownloadDialog.resolveProperties(depGroupId, properties);
-            depArtifactId = MavenDownloadDialog.resolveProperties(depArtifactId, properties);
-            depVersion = MavenDownloadDialog.resolveProperties(depVersion, properties);
+            depGroupId = MavenPom.resolveProperties(depGroupId, properties);
+            depArtifactId = MavenPom.resolveProperties(depArtifactId, properties);
+            depVersion = MavenPom.resolveProperties(depVersion, properties);
 
-            if (depGroupId != null && depArtifactId != null && depVersion != null && !depVersion.contains("${")) {
+            boolean bomImport = "import".equals(extractXmlValue(dep, "scope")) && "pom".equals(extractXmlValue(dep, "type"));
+            if (bomImport) {
+                if (depGroupId != null && depArtifactId != null && depVersion != null && !depVersion.contains("${")
+                        && depth < 10) {
+                    System.out.println("[Maven POM] BOM import: " + depGroupId + ":" + depArtifactId + ":" + depVersion);
+                    java.util.Map<String, String> bomProperties = fetchPomPropertiesRecursively(depGroupId, depArtifactId,
+                            depVersion, 0);
+                    java.util.Map<String, String> bom = fetchManagedDependencyVersionsRecursively(depGroupId,
+                            depArtifactId, depVersion, bomProperties, depth + 1);
+                    for (java.util.Map.Entry<String, String> e : bom.entrySet()) {
+                        imported.putIfAbsent(e.getKey(), e.getValue());
+                    }
+                }
+            } else if (depGroupId != null && depArtifactId != null && depVersion != null && !depVersion.contains("${")) {
                 String key = depGroupId + ":" + depArtifactId;
                 managedVersions.put(key, depVersion);
             }
@@ -2454,6 +2632,9 @@ public class DynamicCompilerJavaLibries extends PreferencePage implements IWorkb
             pos = depEnd;
         }
 
+        for (java.util.Map.Entry<String, String> e : imported.entrySet()) {
+            managedVersions.putIfAbsent(e.getKey(), e.getValue());
+        }
         return managedVersions;
     }
 
@@ -2505,7 +2686,7 @@ public class DynamicCompilerJavaLibries extends PreferencePage implements IWorkb
     }
 
     private String lookupLatestVersion(String groupId, String artifactId) {
-        return MavenDownloadDialog.lookupLatestVersion(groupId, artifactId, activeRepositories);
+        return MavenPom.lookupLatestVersion(groupId, artifactId, activeRepositories);
     }
 
     // =========================================================================
@@ -2542,7 +2723,7 @@ public class DynamicCompilerJavaLibries extends PreferencePage implements IWorkb
                 ? (skipped == 1 ? "Library already exists." : "All " + skipped + " libraries already exist.")
                 : added + " added, " + skipped + " duplicate(s) skipped.";
 
-        com.eco.bio7.util.ThemedMessageBox box = new com.eco.bio7.util.ThemedMessageBox(getShell(), SWT.ICON_INFORMATION | SWT.OK);
+        com.eco.bio7.util.ThemedMessageBox box = new com.eco.bio7.util.ThemedMessageBox(owner(), SWT.ICON_INFORMATION | SWT.OK);
         box.setText("Duplicate Libraries");
         box.setMessage(message);
         box.open();
@@ -2555,21 +2736,21 @@ public class DynamicCompilerJavaLibries extends PreferencePage implements IWorkb
         if (skipped > 0)
             msg.append("Skipped (duplicates): ").append(skipped);
 
-        com.eco.bio7.util.ThemedMessageBox box = new com.eco.bio7.util.ThemedMessageBox(getShell(), SWT.ICON_INFORMATION | SWT.OK);
+        com.eco.bio7.util.ThemedMessageBox box = new com.eco.bio7.util.ThemedMessageBox(owner(), SWT.ICON_INFORMATION | SWT.OK);
         box.setText("Directory Scan Complete");
         box.setMessage(msg.toString());
         box.open();
     }
 
     private void showErrorMessage(String title, String message) {
-        com.eco.bio7.util.ThemedMessageBox box = new com.eco.bio7.util.ThemedMessageBox(getShell(), SWT.ICON_ERROR | SWT.OK);
+        com.eco.bio7.util.ThemedMessageBox box = new com.eco.bio7.util.ThemedMessageBox(owner(), SWT.ICON_ERROR | SWT.OK);
         box.setText(title);
         box.setMessage(message);
         box.open();
     }
 
     private void showInfoMessage(String title, String message) {
-        com.eco.bio7.util.ThemedMessageBox box = new com.eco.bio7.util.ThemedMessageBox(getShell(), SWT.ICON_INFORMATION | SWT.OK);
+        com.eco.bio7.util.ThemedMessageBox box = new com.eco.bio7.util.ThemedMessageBox(owner(), SWT.ICON_INFORMATION | SWT.OK);
         box.setText(title);
         box.setMessage(message);
         box.open();

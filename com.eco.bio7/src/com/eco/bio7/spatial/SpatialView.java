@@ -379,13 +379,21 @@ public class SpatialView extends ViewPart {
 		return exportActionVisible;
 	}
 
-	/* Asks for a file, exports the displayed plot and opens it in the web browser (if confirmed) */
 	private void exportPlot() {
-		org.eclipse.swt.widgets.Shell shell = getSite().getShell();
+		exportPlot(getSite().getShell());
+	}
+
+	/**
+	 * Asks for a file, exports the displayed plot (HTML with WebGL or Blender) and
+	 * opens an HTML page in the web browser (if confirmed).
+	 *
+	 * @param shell the parent of the dialogs
+	 */
+	public static void exportPlot(org.eclipse.swt.widgets.Shell shell) {
 		Plot3D plot = Plot3D.getCurrent();
 		if (plot == null) {
 			org.eclipse.jface.dialogs.MessageDialog.openInformation(shell, "Export Plot",
-					"No plot is displayed. A plot can be created with the plot API (com.eco.bio7.spatial.Plot3D).");
+					"No plot is displayed. A plot can be created with the Plots of the GDAL view (3D Terrain, 3D Stack) or with the plot API (com.eco.bio7.spatial.Plot3D).");
 			return;
 		}
 		org.eclipse.swt.widgets.FileDialog dialog = new org.eclipse.swt.widgets.FileDialog(shell, org.eclipse.swt.SWT.SAVE);
@@ -394,7 +402,8 @@ public class SpatialView extends ViewPart {
 		dialog.setFilterNames(new String[] { "HTML page with WebGL (*.html)", "Blender: glTF and Python script (*.glb, *.py)" });
 		dialog.setOverwrite(true);
 		String title = plot.title();
-		String name = title != null ? title.split("\n")[0].replaceAll("[^A-Za-z0-9_\\- ]", "").trim().replace(' ', '_') : "";
+		/* Without the escapes of the math markup (\_ in a file name) */
+		String name = title != null ? title.split("\n")[0].replace("\\_", "_").replace("\\^", "^").replaceAll("[^A-Za-z0-9_\\- ]", "").trim().replace(' ', '_') : "";
 		dialog.setFileName((name.isEmpty() ? "Plot3D" : name) + ".html");
 		String file = dialog.open();
 		if (file == null) {
@@ -408,24 +417,41 @@ public class SpatialView extends ViewPart {
 		} else if (!blender && !lower.endsWith(".html") && !lower.endsWith(".htm")) {
 			file += ".html";
 		}
-		try {
-			if (blender) {
-				String script = plot.exportBlender(file);
-				org.eclipse.jface.dialogs.MessageDialog.openInformation(shell, "Export Plot for Blender",
-						"The plot has been exported for Blender:\n" + file + "\n" + script
-								+ "\n\nIn Blender run the script (Scripting - Open - Run Script) to import the plot with the texts, the camera and the lights.\n"
-								+ "The glTF file can also be imported alone (File - Import - glTF 2.0).");
-				return;
+		/* A job: the progress in the status bar and the Progress view */
+		String path = file;
+		boolean toBlender = blender;
+		org.eclipse.swt.widgets.Display display = shell.getDisplay();
+		org.eclipse.core.runtime.jobs.Job job = new org.eclipse.core.runtime.jobs.Job(toBlender ? "Export Plot for Blender" : "Export Plot to HTML") {
+			@Override
+			protected org.eclipse.core.runtime.IStatus run(org.eclipse.core.runtime.IProgressMonitor monitor) {
+				monitor.beginTask("Export to " + path, org.eclipse.core.runtime.IProgressMonitor.UNKNOWN);
+				try {
+					if (toBlender) {
+						String script = plot.exportBlender(path);
+						display.asyncExec(() -> org.eclipse.jface.dialogs.MessageDialog.openInformation(shell, "Export Plot for Blender",
+								"The plot has been exported for Blender:\n" + path + "\n" + script
+										+ "\n\nIn Blender run the script (Scripting - Open - Run Script) to import the plot with the texts, the camera and the lights.\n"
+										+ "The glTF file can also be imported alone (File - Import - glTF 2.0)."));
+						return org.eclipse.core.runtime.Status.OK_STATUS;
+					}
+					plot.exportHtml(path);
+				} catch (java.io.IOException | RuntimeException e) {
+					display.asyncExec(() -> org.eclipse.jface.dialogs.MessageDialog.openError(shell, "Export Plot", "The plot could not be exported:\n" + e.getMessage()));
+					return org.eclipse.core.runtime.Status.OK_STATUS;
+				} finally {
+					monitor.done();
+				}
+				display.asyncExec(() -> {
+					if (org.eclipse.jface.dialogs.MessageDialog.openQuestion(shell, "Export Plot to HTML",
+							"The plot has been exported to:\n" + path + "\n\nOpen the page in the web browser?")) {
+						org.eclipse.swt.program.Program.launch(path);
+					}
+				});
+				return org.eclipse.core.runtime.Status.OK_STATUS;
 			}
-			plot.exportHtml(file);
-		} catch (java.io.IOException | RuntimeException e) {
-			org.eclipse.jface.dialogs.MessageDialog.openError(shell, "Export Plot", "The plot could not be exported:\n" + e.getMessage());
-			return;
-		}
-		if (org.eclipse.jface.dialogs.MessageDialog.openQuestion(shell, "Export Plot to HTML",
-				"The plot has been exported to:\n" + file + "\n\nOpen the page in the web browser?")) {
-			org.eclipse.swt.program.Program.launch(file);
-		}
+		};
+		job.setUser(true);
+		job.schedule();
 	}
 
 	/* Resets the 3D view and the stored display settings and creates the options view again! */

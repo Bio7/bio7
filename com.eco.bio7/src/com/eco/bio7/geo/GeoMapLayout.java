@@ -355,6 +355,8 @@ final class GeoMapLayout {
 
 	/* The property of an image overlay with the SVG file it shows (exported as vectors in SVG) */
 	private static final String SVG_FILE = "map_svg";
+	/* The full image of a large bitmap element (PNG) for the export; the element shows a smaller copy */
+	private static final String IMAGE_FILE = "map_image";
 	/* the plot with its white transparent (also when drawn again from the SVG) */
 	private static final String WHITE = "map_white";
 
@@ -375,15 +377,66 @@ final class GeoMapLayout {
 
 	/** The dialog of the layout, then the export. */
 	static void export(Shell shell) {
+		exportMap(shell, null);
+	}
+
+	/**
+	 * A new map preview of a raster (the Map Layout dialog with the format
+	 * "Preview in ImageJ"), e.g., to add a chart of the raster; null if canceled.
+	 */
+	static ImagePlus newPreview(Shell shell, ImagePlus raster) {
+		java.util.Set<ImagePlus> before = new java.util.HashSet<>(PREVIEWS.keySet());
+		exportMap(shell, raster);
+		for (Map.Entry<ImagePlus, Preview> e : PREVIEWS.entrySet()) {
+			if (!before.contains(e.getKey()) && e.getValue().source == raster) {
+				return e.getKey();
+			}
+		}
+		return null;
+	}
+
+	/** An open map preview of a raster (or the current map preview), null without. */
+	static ImagePlus previewOf(ImagePlus raster) {
 		ImagePlus current = ij.WindowManager.getCurrentImage();
-		Preview preview = current == null ? null : PREVIEWS.get(current);
-		if (preview != null) {
-			exportPreview(shell, current, preview);
+		if (current != null && PREVIEWS.containsKey(current)) {
+			return current;
+		}
+		ImagePlus found = null;
+		for (Map.Entry<ImagePlus, Preview> e : PREVIEWS.entrySet()) {
+			ImagePlus key = e.getKey();
+			if (key != null && ij.WindowManager.getImage(key.getID()) != null && (raster == null || e.getValue().source == raster)) {
+				found = key;
+			}
+		}
+		return found;
+	}
+
+	/** Adds an image (e.g., a chart) to a map preview (width in % of the page), to move and resize it there. */
+	static void addToPreview(Shell shell, ImagePlus preview, java.awt.image.BufferedImage image, String name, double percent) {
+		Preview p = preview == null ? null : PREVIEWS.get(preview);
+		if (p == null) {
+			GeoAnalysis.info(shell, "Map Preview", "The map preview was closed.");
 			return;
 		}
-		ImagePlus imp = GeoAnalysis.image(shell, TITLE);
-		if (imp == null) {
-			return;
+		place(shell, preview, p, null, image, name, percent, false);
+	}
+
+	/* The Map Layout dialog of the current image, or of a raster as a preview (raster not null) */
+	private static void exportMap(Shell shell, ImagePlus raster) {
+		ImagePlus imp;
+		if (raster == null) {
+			ImagePlus current = ij.WindowManager.getCurrentImage();
+			Preview preview = current == null ? null : PREVIEWS.get(current);
+			if (preview != null) {
+				exportPreview(shell, current, preview);
+				return;
+			}
+			imp = GeoAnalysis.image(shell, TITLE);
+			if (imp == null) {
+				return;
+			}
+		} else {
+			imp = raster;
 		}
 		GeoOptionsDialog d = new GeoOptionsDialog(shell, TITLE, "A map of " + imp.getTitle()
 				+ " as vector graphics: the raster, the ROIs and vector layers as vectors, with a title, a grid, a north arrow, a scale bar, a legend and the credits "
@@ -408,7 +461,10 @@ final class GeoMapLayout {
 		int rois = d.check("ROIs and vector layers of the ROI Manager", true, null);
 		int overlay = d.check("Overlay of the image (not the map attribution)", true, null);
 		int resolution = d.choice("Raster resolution:", RESOLUTIONS, 1, "The pixels of the raster in the file (fewer for a large image)");
-		int format = d.choice("Format:", FORMATS, 0, null);
+		int format = d.choice("Format:", FORMATS, raster != null ? 4 : 0, null);
+		if (raster != null) {
+			d.fix(format);
+		}
 		int open = d.check("Open the file afterwards", true, null);
 		int keep = d.check("Keep the elements moved in the preview", true,
 				"The title, legend, north arrow, scale bar and credits where they were moved or resized in the preview (Preview in ImageJ: double-click an element, drag it or its handles, then Map Layout exports the preview)");
@@ -2770,6 +2826,18 @@ final class GeoMapLayout {
 					java.awt.geom.Rectangle2D b = ir.getFloatBounds();
 					String svg = ir.getProperty(SVG_FILE);
 					ImageProcessor ip = ir.getProcessor();
+					/* The full image of a large bitmap (the element shows a smaller copy) */
+					String full = ir.getProperty(IMAGE_FILE);
+					if (full != null && svg == null) {
+						try {
+							java.awt.image.BufferedImage fi = javax.imageio.ImageIO.read(new java.io.File(full));
+							if (fi != null) {
+								ip = new ColorProcessor(fi.getWidth(), fi.getHeight(), fi.getRGB(0, 0, fi.getWidth(), fi.getHeight(), null, 0, fi.getWidth()));
+							}
+						} catch (IOException e) {
+							/* The pixels of the element */
+						}
+					}
 					int[] px = ((int[]) (ip instanceof ColorProcessor ? ip : ip.convertToColorProcessor()).getPixels()).clone();
 					boolean anyAlpha = false;
 					for (int v : px) {
@@ -3662,6 +3730,7 @@ final class GeoMapLayout {
 		items.add("R: the current plot (as SVG)");
 		items.add("Python: the current figure of matplotlib (as SVG)");
 		items.add("An image or SVG file (below)");
+		items.add("The 3D view as displayed (e.g., a 3D plot of the terrain)");
 		GeoOptionsDialog d = new GeoOptionsDialog(shell, title, "A plot of R or Python (transferred as SVG: vectors in the SVG export), an image or an SVG file "
 				+ "or an image as an overlay of the preview: double-click it to move and resize it; Map Layout exports it with the map.", "Add");
 		int source = d.choice("Plot or image:", items.toArray(new String[0]), 0, null);
@@ -3675,6 +3744,18 @@ final class GeoMapLayout {
 		int index = d.index(source);
 		double percent = Math.max(1, Math.min(100, d.number(width, 35)));
 		boolean transparent = d.bool(white);
+		if (index == rIndex + 3) {
+			/* The image of the 3D view (a frame drawn now) */
+			java.awt.image.BufferedImage bi;
+			try {
+				bi = com.eco.bio7.spatial.Plot3D.viewImage(5000);
+			} catch (IllegalStateException e) {
+				GeoAnalysis.info(shell, title, e.getMessage());
+				return;
+			}
+			place(shell, cur, p, null, bi, "3D view", percent, transparent);
+			return;
+		}
 		if (index == rIndex || index == rIndex + 1) {
 			boolean r = index == rIndex;
 			/* R or Python writes the SVG (not in the UI thread: they may be busy) */
@@ -3816,6 +3897,40 @@ final class GeoMapLayout {
 			}
 		}
 		double rw = w * scale, rh = rw * argb.getHeight() / argb.getWidth();
+		/*
+		 * A large bitmap (e.g., the 3D view of a Retina display): the preview draws a
+		 * copy of twice its displayed size (fast), the export the full image of a file
+		 */
+		String imageFile = null;
+		int dw = (int) Math.max(1, Math.round(rw * 2)), dh = (int) Math.max(1, Math.round(rh * 2));
+		if (svgFile == null && argb.getWidth() > dw * 1.25) {
+			try {
+				java.io.File file = java.io.File.createTempFile("map_image", ".png");
+				file.deleteOnExit();
+				javax.imageio.ImageIO.write(argb, "png", file);
+				imageFile = file.getAbsolutePath();
+				java.awt.image.BufferedImage small = new java.awt.image.BufferedImage(dw, dh, java.awt.image.BufferedImage.TYPE_INT_ARGB);
+				java.awt.Graphics2D sg = small.createGraphics();
+				sg.setRenderingHint(java.awt.RenderingHints.KEY_INTERPOLATION, java.awt.RenderingHints.VALUE_INTERPOLATION_BICUBIC);
+				sg.setRenderingHint(java.awt.RenderingHints.KEY_RENDERING, java.awt.RenderingHints.VALUE_RENDER_QUALITY);
+				/* In steps of halves (a sharp copy, not only the nearest pixels of a bicubic step) */
+				java.awt.image.BufferedImage src = argb;
+				while (src.getWidth() / 2 >= dw) {
+					java.awt.image.BufferedImage half = new java.awt.image.BufferedImage(src.getWidth() / 2, Math.max(1, src.getHeight() / 2), java.awt.image.BufferedImage.TYPE_INT_ARGB);
+					java.awt.Graphics2D hg = half.createGraphics();
+					hg.setRenderingHint(java.awt.RenderingHints.KEY_INTERPOLATION, java.awt.RenderingHints.VALUE_INTERPOLATION_BILINEAR);
+					hg.drawImage(src, 0, 0, half.getWidth(), half.getHeight(), null);
+					hg.dispose();
+					src = half;
+				}
+				sg.drawImage(src, 0, 0, dw, dh, null);
+				sg.dispose();
+				argb = small;
+			} catch (IOException e) {
+				/* The full image in the element */
+				imageFile = null;
+			}
+		}
 		Overlay ov = cur.getOverlay();
 		if (ov == null) {
 			ov = new Overlay();
@@ -3835,6 +3950,9 @@ final class GeoMapLayout {
 		roi.setName("Plot: " + name);
 		if (svgFile != null) {
 			roi.setProperty(SVG_FILE, svgFile);
+		}
+		if (imageFile != null) {
+			roi.setProperty(IMAGE_FILE, imageFile);
 		}
 		if (transparent) {
 			roi.setProperty(WHITE, "true");
@@ -3861,7 +3979,7 @@ final class GeoMapLayout {
 		c.setBounds(new java.awt.geom.Rectangle2D.Double(b.getX(), b.getY(), b.getWidth(), b.getHeight()));
 		c.setOpacity(ir.getOpacity());
 		c.setName(ir.getName());
-		for (String key : new String[] { SVG_FILE, WHITE }) {
+		for (String key : new String[] { SVG_FILE, IMAGE_FILE, WHITE }) {
 			if (ir.getProperty(key) != null) {
 				c.setProperty(key, ir.getProperty(key));
 			}

@@ -60,6 +60,8 @@ public class GeoView extends ViewPart {
 	private static final Preferences PREFS = Preferences.userNodeForPackage(GeoView.class).node("geo");
 
 	private Label image, crs, pixel, map, lonLat, dms, value;
+	/* The unit of the ImageJ measurements (m, cm, mm, km; ft, in, yd, mi) */
+	private Combo unit;
 	private StyledText selection;
 	private Button copyText, copyWktMap, copyWktLonLat, area, roisToImage, copyPosition;
 	private Combo grid;
@@ -172,6 +174,19 @@ public class GeoView extends ViewPart {
 		image.setLayoutData(wrap());
 		crs = new Label(c, SWT.WRAP);
 		crs.setLayoutData(wrap());
+		Composite unitRow = new Composite(c, SWT.NONE);
+		GridLayout ul = new GridLayout(2, false);
+		ul.marginWidth = 0;
+		ul.marginHeight = 0;
+		unitRow.setLayout(ul);
+		unitRow.setLayoutData(new GridData(SWT.FILL, SWT.CENTER, true, false));
+		new Label(unitRow, SWT.NONE).setText("Measurement unit:");
+		unit = new Combo(unitRow, SWT.READ_ONLY);
+		GeoOptionsDialog.systemListColors(unit);
+		unit.setToolTipText("The unit of the ImageJ measurements of this image (Measure, Analyze Particles, scale bar, profiles), e.g. mm for an "
+				+ "orthophoto with millimetre pixels. The position on the map stays; map coordinates stay in the unit of the coordinate system. "
+				+ "Only for projected coordinate systems (metres or feet).");
+		unit.addListener(SWT.Selection, e -> setUnit());
 
 		Group cur = group(c, "Cursor", 2);
 		pixel = row(cur, "Pixel:");
@@ -365,6 +380,7 @@ public class GeoView extends ViewPart {
 						+ (g.gt[2] != 0 || g.gt[4] != 0 ? " (rotated)" : ""));
 			}
 		}
+		updateUnit();
 		pixel.setText("");
 		map.setText("");
 		lonLat.setText("");
@@ -376,6 +392,39 @@ public class GeoView extends ViewPart {
 		copyPosition.setEnabled(false);
 		updateSelection();
 		relayout.run();
+	}
+
+	/* The units of the current image (the calibration unit selected) */
+	private void updateUnit() {
+		if (unit == null || unit.isDisposed()) {
+			return;
+		}
+		String[] units = current != null ? GdalImageJ.measurementUnits(current) : null;
+		if (units == null) {
+			String u = current != null ? current.getCalibration().getUnit() : "";
+			unit.setItems(u == null || u.isBlank() ? new String[] { "-" } : new String[] { u });
+			unit.select(0);
+			unit.setEnabled(false);
+			return;
+		}
+		unit.setItems(units);
+		int i = java.util.Arrays.asList(units).indexOf(current.getCalibration().getUnit());
+		unit.select(Math.max(0, i));
+		unit.setEnabled(true);
+	}
+
+	/* Sets the measurement unit of the current image */
+	private void setUnit() {
+		if (current == null || !unit.isEnabled() || unit.getSelectionIndex() < 0) {
+			return;
+		}
+		try {
+			GdalImageJ.setMeasurementUnit(current, unit.getItem(unit.getSelectionIndex()));
+			current.updateAndDraw();
+		} catch (IllegalArgumentException e) {
+			GeoAnalysis.info(unit.getShell(), "Measurement Unit", e.getMessage());
+		}
+		updateImage();
 	}
 
 	private void scheduleSelection() {

@@ -153,6 +153,36 @@ final class GeoOptionsDialog extends Dialog {
 		s.setText(title);
 	}
 
+	/**
+	 * macOS: the list of a read-only combo (a native pop-up menu) with the colors
+	 * of the system. A theme color of the combo (e.g., the light gray text of a
+	 * dark theme) would be used for the items of the menu, which dims them (they
+	 * look disabled). The color is removed after the theme styled the widget.
+	 */
+	static void systemListColors(Combo combo) {
+		if (!"cocoa".equals(SWT.getPlatform()) || (combo.getStyle() & SWT.READ_ONLY) == 0) {
+			return;
+		}
+		Runnable reset = () -> {
+			if (!combo.isDisposed()) {
+				combo.setForeground(null);
+			}
+		};
+		/* After the styling (the theme is applied before the asynchronous runnables of the event loop) */
+		combo.getDisplay().asyncExec(reset);
+		org.eclipse.swt.widgets.Shell shell = combo.getShell();
+		org.eclipse.swt.widgets.Listener shown = e -> combo.getDisplay().asyncExec(reset);
+		shell.addListener(SWT.Show, shown);
+		combo.addListener(SWT.Dispose, e -> {
+			if (!shell.isDisposed()) {
+				shell.removeListener(SWT.Show, shown);
+			}
+		});
+		/* Before the menu opens (a later styling, e.g., a theme change) */
+		combo.addListener(SWT.MouseDown, e -> reset.run());
+		combo.addListener(SWT.FocusIn, e -> reset.run());
+	}
+
 	@Override
 	protected Control createDialogArea(Composite parent) {
 		Composite area = (Composite) super.createDialogArea(parent);
@@ -199,6 +229,7 @@ final class GeoOptionsDialog extends Dialog {
 			case CHOICE -> {
 				new Label(c, SWT.NONE).setText(f.label());
 				Combo combo = new Combo(c, SWT.READ_ONLY);
+				systemListColors(combo);
 				combo.setItems(f.items());
 				int i = combo.indexOf(stored);
 				combo.select(i >= 0 ? i : combo.indexOf(f.value()));

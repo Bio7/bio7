@@ -146,17 +146,21 @@ public class GeoGeometryView extends ViewPart {
 		op.setLayout(ol);
 		op.setLayoutData(new GridData(SWT.FILL, SWT.CENTER, true, false));
 		category = new Combo(op, SWT.READ_ONLY);
+		GeoOptionsDialog.systemListColors(category);
 		category.setItems(GeoGeometry.CATEGORIES);
 		category.setToolTipText("Layer: one layer; Overlay: two layers; Relations: select, join, nearest; Construct: new geometries");
 		operation = new Combo(op, SWT.READ_ONLY);
+		GeoOptionsDialog.systemListColors(operation);
 		operation.setLayoutData(new GridData(SWT.FILL, SWT.CENTER, true, false));
 
 		label(content, "Input:");
 		inputA = new Combo(content, SWT.READ_ONLY);
+		GeoOptionsDialog.systemListColors(inputA);
 		inputA.setLayoutData(new GridData(SWT.FILL, SWT.CENTER, true, false));
 		inputA.setToolTipText("The selection (of the ROI Manager, else of the image), a layer of the ROI Manager (Layers view) or a vector file");
 		labelB = label(content, "Second:");
 		inputB = new Combo(content, SWT.READ_ONLY);
+		GeoOptionsDialog.systemListColors(inputB);
 		inputB.setLayoutData(new GridData(SWT.FILL, SWT.CENTER, true, false));
 
 		params = new Composite(content, SWT.NONE);
@@ -185,6 +189,7 @@ public class GeoGeometryView extends ViewPart {
 
 		label(content, "Result:");
 		result = new Combo(content, SWT.READ_ONLY);
+		GeoOptionsDialog.systemListColors(result);
 		result.setItems("New ROI layer", "Vector file", "ROI layer and vector file");
 		result.setLayoutData(new GridData(SWT.FILL, SWT.CENTER, true, false));
 		result.select(Math.max(0, Math.min(2, prefs.getInt("result", 0))));
@@ -414,6 +419,7 @@ public class GeoGeometryView extends ViewPart {
 		switch (p.kind()) {
 		case CHOICE -> {
 			Combo c = new Combo(params, SWT.READ_ONLY);
+			GeoOptionsDialog.systemListColors(c);
 			c.setItems(p.items());
 			c.select(Math.max(0, Math.min(p.items().length - 1, parseInt(v))));
 			c.setToolTipText(p.tip());

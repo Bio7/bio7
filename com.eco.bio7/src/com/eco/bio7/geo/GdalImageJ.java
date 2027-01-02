@@ -302,6 +302,102 @@ public final class GdalImageJ {
 		}
 	}
 
+	/* The measurement units of the map units (metres, feet) and their size in map units */
+	private static final String[] METRIC = { "m", "cm", "mm", "km" };
+	private static final double[] METRIC_SIZE = { 1, 0.01, 0.001, 1000 };
+	private static final String[] IMPERIAL = { "ft", "in", "yd", "mi" };
+	private static final double[] IMPERIAL_SIZE = { 1, 1 / 12.0, 3, 5280 };
+	/* The unit of the coordinate systems (a cache: parsing a WKT is slow) */
+	private static final java.util.Map<String, String> CRS_UNITS = new java.util.concurrent.ConcurrentHashMap<>();
+
+	/**
+	 * The measurement units of a georeferenced image in a projected coordinate
+	 * system: m, cm, mm, km (metres) or ft, in, yd, mi (feet), the first is the
+	 * unit of the coordinate system.
+	 *
+	 * @param imp the image
+	 * @return the units or null (not georeferenced, longitude/latitude, no
+	 *         coordinate system)
+	 */
+	public static String[] measurementUnits(ImagePlus imp) {
+		String base = crsUnit(imp);
+		return "m".equals(base) ? METRIC.clone() : "ft".equals(base) ? IMPERIAL.clone() : null;
+	}
+
+	/**
+	 * Sets the unit of the ImageJ measurements of a georeferenced image (e.g., mm
+	 * for an orthophoto of a few millimetres per pixel): the calibration (pixel
+	 * size, unit) of ImageJ in this unit, so Measure, Analyze Particles, the scale
+	 * bar and profiles use it; the georeference stays (the map coordinates are
+	 * still in the unit of the coordinate system, e.g. m). The default is the unit
+	 * of the coordinate system.
+	 *
+	 * @param imp  the image (projected coordinate system)
+	 * @param unit a unit of measurementUnits, e.g. "mm"
+	 */
+	public static void setMeasurementUnit(ImagePlus imp, String unit) {
+		String[] units = measurementUnits(imp);
+		if (units == null) {
+			throw new IllegalArgumentException("The image is not georeferenced in a projected coordinate system (metres or feet)");
+		}
+		int k = java.util.Arrays.asList(units).indexOf(unit);
+		if (k < 0) {
+			throw new IllegalArgumentException("Unknown unit: " + unit + " (" + String.join(", ", units) + ")");
+		}
+		double[] gt = GdalExport.geoTransform(imp);
+		if (gt == null || gt[2] != 0 || gt[4] != 0) {
+			throw new IllegalArgumentException("The image has no calibration in map units (e.g. a rotated raster)");
+		}
+		double size = "m".equals(units[0]) ? METRIC_SIZE[k] : IMPERIAL_SIZE[k];
+		Calibration cal = imp.getCalibration();
+		/* The pixel size in the new unit; the origin (in pixels) stays */
+		cal.pixelWidth = Math.abs(gt[1]) / size;
+		cal.pixelHeight = Math.abs(gt[5]) / size;
+		cal.setUnit(unit);
+		imp.setCalibration(cal);
+	}
+
+	/*
+	 * The size of a calibration unit in the unit of the coordinate system (e.g.
+	 * 0.001 for mm in a metric system), 1 if it is that unit or not convertible
+	 */
+	static double unitSize(ImagePlus imp, String calUnit) {
+		if (calUnit == null) {
+			return 1;
+		}
+		String u = calUnit.trim();
+		int km = java.util.Arrays.asList(METRIC).indexOf(u), ki = java.util.Arrays.asList(IMPERIAL).indexOf(u);
+		/* The unit of the coordinate system (the default) or not a length unit */
+		if (km <= 0 && ki <= 0) {
+			return 1;
+		}
+		String base = crsUnit(imp);
+		if (km > 0 && "m".equals(base)) {
+			return METRIC_SIZE[km];
+		}
+		if (ki > 0 && "ft".equals(base)) {
+			return IMPERIAL_SIZE[ki];
+		}
+		return 1;
+	}
+
+	/* The unit of the coordinate system of an image (m, ft, degree) or null */
+	static String crsUnit(ImagePlus imp) {
+		String wkt = GdalExport.projection(imp);
+		if (wkt == null) {
+			return null;
+		}
+		String u = CRS_UNITS.get(wkt);
+		if (u == null) {
+			u = unit(wkt);
+			if (CRS_UNITS.size() > 200) {
+				CRS_UNITS.clear();
+			}
+			CRS_UNITS.put(wkt, u);
+		}
+		return u;
+	}
+
 	private static String unit(String wkt) {
 		if (wkt == null || wkt.isBlank()) {
 			return "pixel";

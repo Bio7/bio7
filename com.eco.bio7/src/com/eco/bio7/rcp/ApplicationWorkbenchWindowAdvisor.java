@@ -723,6 +723,8 @@ public class ApplicationWorkbenchWindowAdvisor extends WorkbenchWindowAdvisor {
 		store.setDefault("TRANSFER_METHOD", false);
 
 		store.setDefault("STARTUP_SCRIPTS", false);
+		/* The perspectives opened at the startup */
+		StartupPerspectives.setDefaults(store);
 		/* The embedded Python is the default (in the process of Bio7: data transfer, plots) */
 		store.setDefault("python_embedded", true);
 		/* The modules of the user are reloaded before a script runs (as Spyder) */
@@ -1451,31 +1453,32 @@ public class ApplicationWorkbenchWindowAdvisor extends WorkbenchWindowAdvisor {
 			// configurer.getWorkbenchConfigurer().getWorkbench().showPerspective("com.eco.bio7.perspective_image",
 			// configurer.getWindow());
 
-			configurer.getWorkbenchConfigurer().getWorkbench().showPerspective("com.eco.bio7.rbridge.RPerspective",
-					configurer.getWindow());
-			/* The Python perspective (in the perspective bar beside R) */
-			configurer.getWorkbenchConfigurer().getWorkbench().showPerspective("com.eco.bio7.pybridge.PythonPerspective",
-					configurer.getWindow());
-			/* Disable for HighDPI bug if necessary! */
-			// boolean isLinux = getOS().equals("Linux");
+			/*
+			 * The perspectives of the startup preferences in the order of the perspective
+			 * bar (R, Python, Document, ImageJ Edit, Resource, Image Analysis, Geo at the
+			 * end)
+			 */
+			for (String id : StartupPerspectives.opened()) {
+				try {
+					configurer.getWorkbenchConfigurer().getWorkbench().showPerspective(id, configurer.getWindow());
+				} catch (WorkbenchException e) {
+					e.printStackTrace();
+				}
+			}
 
-			configurer.getWorkbenchConfigurer().getWorkbench()
-					.showPerspective("com.eco.bio7.document.DocumentPerspective", configurer.getWindow());
-
-			configurer.getWorkbenchConfigurer().getWorkbench().showPerspective(
-					"com.eco.bio7.ijmacro.editor.perspectives.ImageJEditPerspective", configurer.getWindow());
-
-			configurer.getWorkbenchConfigurer().getWorkbench().showPerspective("com.eco.bio7.bio7resource",
-					configurer.getWindow());
-
-			configurer.getWorkbenchConfigurer().getWorkbench().showPerspective("com.eco.bio7.rbridge.RImagePerspective",
-					configurer.getWindow());
-
-			/* Select the R perspective after all perspectives have been set! */
+			/* Select the perspective of the preferences after all perspectives have been set! */
 			// IWorkbenchWindow window = getViewSite().getWorkbenchWindow();
 			IPerspectiveRegistry registry = configurer.getWorkbenchConfigurer().getWorkbench().getPerspectiveRegistry();
 			IWorkbenchPage page = configurer.getWindow().getActivePage();
-			page.setPerspective(registry.findPerspectiveWithId("com.eco.bio7.rbridge.RPerspective"));
+			// page.setPerspective(registry.findPerspectiveWithId("com.eco.bio7.rbridge.RPerspective"));
+			String selected = StartupPerspectives.selected();
+			page.setPerspective(registry.findPerspectiveWithId(selected));
+			/* The GDAL view in front and active (not the Project Explorer of the same folder) */
+			if (com.eco.bio7.geo.GeoPerspective.ID.equals(selected)) try {
+				page.showView(com.eco.bio7.geo.GdalView.ID, null, IWorkbenchPage.VIEW_ACTIVATE);
+			} catch (org.eclipse.ui.PartInitException e) {
+				e.printStackTrace();
+			}
 
 			/*
 			 * We use a black style if the CSS is the dark theme or the darkest dark theme!
@@ -1494,7 +1497,8 @@ public class ApplicationWorkbenchWindowAdvisor extends WorkbenchWindowAdvisor {
 			/*
 			 */
 
-		} catch (WorkbenchException e) {
+		} catch (RuntimeException e) {
+			/* The perspectives are opened one by one above (an error there is printed) */
 			e.printStackTrace();
 		}
 

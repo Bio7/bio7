@@ -161,7 +161,9 @@ public final class GdalExport {
 		}
 		Calibration cal = imp.getCalibration();
 		if (cal.scaled() && !"pixel".equalsIgnoreCase(cal.getUnit())) {
-			double pw = cal.pixelWidth, ph = cal.pixelHeight;
+			/* A measurement unit other than the one of the coordinate system (e.g. mm): in map units */
+			double size = GdalImageJ.unitSize(imp, cal.getUnit());
+			double pw = cal.pixelWidth * size, ph = cal.pixelHeight * size;
 			if (cal.getInvertY()) {
 				return new double[] { -cal.xOrigin * pw, pw, 0, cal.yOrigin * ph, 0, -ph };
 			}

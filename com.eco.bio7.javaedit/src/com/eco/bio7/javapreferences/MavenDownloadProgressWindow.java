@@ -12,8 +12,7 @@ import org.eclipse.swt.widgets.Shell;
 
 /**
  * Small non-modal window that streams live Maven download log lines. Unlike
- * {@link MavenDownloadDialog} (which is modal and closes before the actual
- * download starts), this window stays open and visible for the whole
+ * the modal Add Libraries window ({@link LibraryCatalogDialog}), this window stays open and visible for the whole
  * download even while a modal PreferenceDialog is on top, so the user does
  * not need to switch to the (possibly hidden) Console view.
  */

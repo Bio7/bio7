@@ -86,6 +86,10 @@ final class GeoReference {
 		crsName = name;
 		geographic = geo;
 		String u = imp.getCalibration().getUnit();
+		/* The map unit (not a measurement unit of the calibration, e.g. mm) */
+		if (GdalImageJ.unitSize(imp, u) != 1) {
+			u = GdalImageJ.crsUnit(imp);
+		}
 		unit = geo ? "°" : u != null && !u.equalsIgnoreCase("pixel") && !u.equalsIgnoreCase("pixels") ? u : "";
 	}
 

@@ -147,6 +147,21 @@ public class Plot3D {
 		return range(2, min, max);
 	}
 
+	/* The z values of the colors of the color maps (null: the range of the z axis) */
+	private double[] colorRange;
+
+	/**
+	 * The z values of the ends of the color maps and of the color bar (instead of
+	 * the range of the z axis), e.g., the heights of a terrain in a higher box.
+	 */
+	public Plot3D colorRange(double min, double max) {
+		if (!(max > min)) {
+			throw new IllegalArgumentException("The maximum of the range must be larger than the minimum");
+		}
+		colorRange = new double[] { min, max };
+		return this;
+	}
+
 	private Plot3D range(int axis, double min, double max) {
 		if (!(max > min)) {
 			throw new IllegalArgumentException("The maximum of the range must be larger than the minimum");
@@ -334,6 +349,22 @@ public class Plot3D {
 		return new Contour(x, y, z);
 	}
 
+	/**
+	 * The isosurface of a volume at a level (the surface between the values below
+	 * and above the level, closed at the borders of the volume), e.g., of a stack
+	 * of slices.
+	 *
+	 * @param x      the x of the columns (the voxel centers, w values)
+	 * @param y      the y of the rows (h values)
+	 * @param z      the z of the slices (d values)
+	 * @param values the values of the volume: values[(k * h + j) * w + i] at x[i],
+	 *               y[j], z[k] (NaN = no data, outside)
+	 * @param level  the value of the surface
+	 */
+	public static Isosurface isosurface(double[] x, double[] y, double[] z, float[] values, double level) {
+		return new Isosurface(x, y, z, values, level);
+	}
+
 	/** A 3D pie chart of the values (the labels are displayed in the legend). */
 	public static Pie pie(double[] values, String[] labels) {
 		return new Pie(values, labels);
@@ -514,6 +545,194 @@ public class Plot3D {
 	/** Returns the displayed plot or null. */
 	public static Plot3D getCurrent() {
 		return current;
+	}
+
+	/* A requested image of the next frame (see viewImage and captureFrame) */
+	private static volatile java.util.concurrent.CompletableFuture<java.awt.image.BufferedImage> captureRequest;
+	/* The number of the frames of the 3D view (to see if it draws) */
+	private static volatile long frames;
+
+	/* True if the next frame is read (e.g., without the axis gizmo) */
+	static boolean capturePending() {
+		return captureRequest != null;
+	}
+
+	/*
+	 * Called at the end of a frame of the 3D view (in its OpenGL thread, after the
+	 * scene, the texts and the legends): reads the pixels if requested
+	 */
+	static void captureFrame(com.jogamp.opengl.GLAutoDrawable drawable) {
+		frames++;
+		java.util.concurrent.CompletableFuture<java.awt.image.BufferedImage> request = captureRequest;
+		if (request == null) {
+			return;
+		}
+		captureRequest = null;
+		/* Nothing may escape: an exception would stop the animator of the view */
+		try {
+			com.jogamp.opengl.util.awt.AWTGLReadBufferUtil util = new com.jogamp.opengl.util.awt.AWTGLReadBufferUtil(drawable.getGLProfile(), false);
+			request.complete(util.readPixelsToBufferedImage(drawable.getGL(), true));
+		} catch (Throwable t) {
+			request.completeExceptionally(t);
+		}
+	}
+
+	/* Events processed (in the thread of the user interface) or a short wait */
+	private static void pause(org.eclipse.swt.widgets.Display display) {
+		if (display != null && display.readAndDispatch()) {
+			return;
+		}
+		try {
+			Thread.sleep(10);
+		} catch (InterruptedException e) {
+			Thread.currentThread().interrupt();
+		}
+	}
+
+	/*
+	 * Shows the 3D view if it is not visible (the 3D perspective); returns the
+	 * switch back to the former perspective or null (visible, no workbench)
+	 */
+	private static Runnable showView(org.eclipse.swt.widgets.Display current) {
+		Runnable[] restore = new Runnable[1];
+		Runnable show = () -> {
+			try {
+				org.eclipse.ui.IWorkbenchWindow window = org.eclipse.ui.PlatformUI.getWorkbench().getActiveWorkbenchWindow();
+				org.eclipse.ui.IWorkbenchPage page = window != null ? window.getActivePage() : null;
+				if (page == null) {
+					return;
+				}
+				org.eclipse.ui.IViewPart view = page.findView(SpatialView.ID);
+				if (view != null && page.isPartVisible(view)) {
+					return;
+				}
+				org.eclipse.ui.IPerspectiveDescriptor former = page.getPerspective();
+				org.eclipse.ui.IPerspectiveDescriptor spatial = org.eclipse.ui.PlatformUI.getWorkbench().getPerspectiveRegistry().findPerspectiveWithId("com.eco.bio7.perspective_3d");
+				if (spatial != null && (former == null || !spatial.getId().equals(former.getId()))) {
+					page.setPerspective(spatial);
+				}
+				view = page.findView(SpatialView.ID);
+				if (view == null || !page.isPartVisible(view)) {
+					page.showView(SpatialView.ID, null, org.eclipse.ui.IWorkbenchPage.VIEW_VISIBLE);
+				}
+				org.eclipse.ui.IWorkbenchPage p = page;
+				restore[0] = () -> {
+					if (former != null && p.getPerspective() != null && !former.getId().equals(p.getPerspective().getId())) {
+						p.setPerspective(former);
+					}
+				};
+			} catch (RuntimeException | org.eclipse.ui.PartInitException e) {
+				e.printStackTrace();
+			}
+		};
+		try {
+			if (current != null) {
+				show.run();
+			} else {
+				org.eclipse.swt.widgets.Display.getDefault().syncExec(show);
+			}
+		} catch (IllegalStateException e) {
+			/* No workbench (e.g., a test) */
+		}
+		return restore[0];
+	}
+
+	/**
+	 * The image of the 3D view as displayed (the plot with its title, labels,
+	 * legend and color bar, the camera of the view; without the axis gizmo), e.g.,
+	 * for a map layout or a report: the pixels of the next frame. In the thread of
+	 * the user interface the events are processed while waiting (the frames may be
+	 * drawn in it).
+	 *
+	 * @param timeoutMillis the longest wait for the frame
+	 * @return the image
+	 * @throws IllegalStateException with the reason if there is no image (no 3D
+	 *                               view, no frame, the reading failed)
+	 */
+	public static java.awt.image.BufferedImage viewImage(long timeoutMillis) {
+		SpatialStructure struc = SpatialStructure.getSpatialStructureInstance();
+		com.jogamp.newt.opengl.GLWindow window = struc != null ? struc.glWindow : null;
+		if (window == null) {
+			throw new IllegalStateException("The 3D view is not open (open it in the 3D perspective and show a plot).");
+		}
+		org.eclipse.swt.widgets.Display display = org.eclipse.swt.widgets.Display.getCurrent();
+		/*
+		 * A hidden view draws no frames (e.g., the 3D perspective is not the current
+		 * one): the 3D perspective for the image, then the perspective again
+		 */
+		Runnable restore = showView(display);
+		java.util.concurrent.CompletableFuture<java.awt.image.BufferedImage> request = new java.util.concurrent.CompletableFuture<>();
+		long framesBefore = frames;
+		if (restore != null) {
+			/* The frames in the new size of the view */
+			long settle = System.currentTimeMillis() + 600;
+			while (System.currentTimeMillis() < settle || frames < framesBefore + 3 && System.currentTimeMillis() < settle + timeoutMillis) {
+				pause(display);
+			}
+			framesBefore = frames;
+		}
+		captureRequest = request;
+		com.eco.bio7.spatial.FPSAnimator animator = struc.getAnimator();
+		boolean animated = animator != null && animator.isAnimating() && !animator.isPaused();
+		try {
+			if (!animated) {
+				/* A frame now (the view is not animated) */
+				try {
+					window.display();
+				} catch (RuntimeException e) {
+					/* The wait below reports it */
+				}
+			}
+			long end = System.currentTimeMillis() + timeoutMillis;
+			while (!request.isDone() && System.currentTimeMillis() < end) {
+				if (display != null) {
+					/* The frames of the view may be drawn in this thread (e.g., macOS on Apple silicon) */
+					if (!display.readAndDispatch()) {
+						try {
+							Thread.sleep(5);
+						} catch (InterruptedException e) {
+							Thread.currentThread().interrupt();
+							break;
+						}
+					}
+				} else {
+					try {
+						request.get(50, java.util.concurrent.TimeUnit.MILLISECONDS);
+					} catch (java.util.concurrent.TimeoutException e) {
+						/* Again */
+					} catch (InterruptedException e) {
+						Thread.currentThread().interrupt();
+						break;
+					} catch (java.util.concurrent.ExecutionException e) {
+						break;
+					}
+				}
+			}
+		} finally {
+			captureRequest = null;
+			if (restore != null) {
+				if (display != null) {
+					restore.run();
+				} else {
+					org.eclipse.swt.widgets.Display.getDefault().syncExec(restore);
+				}
+			}
+		}
+		if (!request.isDone()) {
+			if (frames == framesBefore) {
+				throw new IllegalStateException("The 3D view drew no frame in " + timeoutMillis / 1000 + " s (is its animation paused or stopped? Click into the view and try again).");
+			}
+			throw new IllegalStateException("The 3D view drew frames, but the image was not read.");
+		}
+		try {
+			return request.get();
+		} catch (InterruptedException e) {
+			Thread.currentThread().interrupt();
+			throw new IllegalStateException("Interrupted.");
+		} catch (java.util.concurrent.ExecutionException e) {
+			e.getCause().printStackTrace();
+			throw new IllegalStateException("The image of the 3D view could not be read: " + e.getCause());
+		}
 	}
 
 	/**
@@ -789,6 +1008,7 @@ public class Plot3D {
 		System.arraycopy(textColors, 0, p.textColors, 0, 4);
 		System.arraycopy(fonts, 0, p.fonts, 0, 4);
 		p.colorBarTitle = colorBarTitle;
+		p.colorRange = colorRange;
 		p.legend = legend;
 		p.aspectSet = aspectSet;
 		p.layers.addAll(layers);
@@ -859,7 +1079,8 @@ public class Plot3D {
 
 	/* The color of a transformed z value of a color map (the range of the z axis) */
 	float[] zColor(Layer<?> layer, double tz) {
-		return PlotGeometry.rgba(PlotLegend.rampColor(layer.colorMap, ranges[2][0], ranges[2][1], tz), layer.alpha);
+		double lo = colorRange != null ? value(2, colorRange[0]) : ranges[2][0], hi = colorRange != null ? value(2, colorRange[1]) : ranges[2][1];
+		return PlotGeometry.rgba(PlotLegend.rampColor(layer.colorMap, lo, hi, tz), layer.alpha);
 	}
 
 	/* ----------------------------- Legends ----------------------------- */
@@ -888,6 +1109,9 @@ public class Plot3D {
 				String barTitle = colorBarTitle != null ? colorBarTitle : axisTitles[2] != null ? axisTitles[2] : "z";
 				if (values != null) {
 					return new ColorBarData(barTitle, values[0], values[1], layer.colorMap, false, null);
+				}
+				if (colorRange != null) {
+					return new ColorBarData(barTitle, value(2, colorRange[0]), value(2, colorRange[1]), layer.colorMap, logAxes[2], numberFormats[2]);
 				}
 				return new ColorBarData(barTitle, ranges[2][0], ranges[2][1], layer.colorMap, logAxes[2], numberFormats[2]);
 			}
@@ -1276,6 +1500,10 @@ public class Plot3D {
 	public static final class Surface extends GridLayer<Surface> {
 		boolean mesh = true;
 		int meshStep = 0;
+		/* A color (0xRRGGBB) or a value for each point of the grid instead of the z colors, null without */
+		int[][] colors;
+		double[][] values;
+		double[] valueRange;
 
 		Surface(double[] x, double[] y, double[][] z) {
 			super(x, y, z);
@@ -1294,10 +1522,85 @@ public class Plot3D {
 			return this;
 		}
 
+		/**
+		 * A color (0xRRGGBB) for each point of the grid (colors[i][j] at x[i], y[j]),
+		 * e.g., an image draped over a terrain; no color bar.
+		 */
+		public Surface colors(int[][] colors) {
+			if (colors.length != x.length || Arrays.stream(colors).anyMatch(r -> r == null || r.length != y.length)) {
+				throw new IllegalArgumentException("A color for each point of the grid is needed");
+			}
+			this.colors = new int[colors.length][];
+			for (int i = 0; i < colors.length; i++) {
+				this.colors[i] = colors[i].clone();
+			}
+			this.values = null;
+			this.colorMap = null;
+			return this;
+		}
+
+		/**
+		 * The colors of the points by values (values[i][j] at x[i], y[j]) with the
+		 * color map instead of z (e.g., a slice of a stack as a plane or a second
+		 * raster on a terrain), with a color bar of the values; NaN: not drawn.
+		 */
+		public Surface values(double[][] values) {
+			if (values.length != x.length || Arrays.stream(values).anyMatch(r -> r == null || r.length != y.length)) {
+				throw new IllegalArgumentException("A value for each point of the grid is needed");
+			}
+			this.values = new double[values.length][];
+			for (int i = 0; i < values.length; i++) {
+				this.values[i] = values[i].clone();
+			}
+			this.colors = null;
+			if (colorMap == null) {
+				colorMap = PlotLegend.VIRIDIS;
+			}
+			return this;
+		}
+
+		/** The range of the values of the colors (e.g., the same for several slices; default: of the values). */
+		public Surface valueRange(double min, double max) {
+			this.valueRange = new double[] { min, max };
+			return this;
+		}
+
+		@Override
+		double[] colorValueRange() {
+			if (values == null) {
+				return null;
+			}
+			if (valueRange != null) {
+				return valueRange.clone();
+			}
+			double min = Double.MAX_VALUE, max = -Double.MAX_VALUE;
+			for (double[] row : values) {
+				for (double v : row) {
+					if (Double.isFinite(v)) {
+						min = Math.min(min, v);
+						max = Math.max(max, v);
+					}
+				}
+			}
+			if (min > max) {
+				return new double[] { 0, 1 };
+			}
+			return max > min ? new double[] { min, max } : new double[] { min, min + 1 };
+		}
+
+		@Override
+		void legend(Plot3D plot, int index, List<String> labels, List<Integer> colors) {
+			if (label != null && (colorMap == null || this.colors != null)) {
+				labels.add(label);
+				colors.add(plot.layerColor(this, index));
+			}
+		}
+
 		@Override
 		void build(PlotGeometry g, Plot3D plot, int index) {
 			double[][][] p = positions(plot);
 			int nx = x.length, ny = y.length;
+			double[] range = values != null ? colorValueRange() : null;
 			/* The normals of the vertices from the neighbors */
 			double[][][] n = new double[nx][ny][];
 			float[][][] c = new float[nx][ny][];
@@ -1310,13 +1613,22 @@ public class Plot3D {
 					double[] dy = difference(p[i][Math.min(ny - 1, j + 1)], p[i][Math.max(0, j - 1)]);
 					double[] nn = dx != null && dy != null ? cross(dx, dy) : new double[] { 0, 0, 1 };
 					n[i][j] = nn;
-					c[i][j] = color(plot, index, plot.value(2, z[i][j]));
+					if (colors != null) {
+						c[i][j] = PlotGeometry.rgba(colors[i][j], alpha);
+					} else if (values != null) {
+						c[i][j] = Double.isFinite(values[i][j]) && colorMap != null
+								? PlotGeometry.rgba(PlotLegend.rampColor(colorMap, range[0], range[1], values[i][j]), alpha)
+								: null;
+					} else {
+						c[i][j] = color(plot, index, plot.value(2, z[i][j]));
+					}
 				}
 			}
 			for (int i = 0; i < nx - 1; i++) {
 				for (int j = 0; j < ny - 1; j++) {
 					double[] a = p[i][j], b = p[i + 1][j], d = p[i + 1][j + 1], e = p[i][j + 1];
-					if (a == null || b == null || d == null || e == null) {
+					if (a == null || b == null || d == null || e == null || c[i][j] == null || c[i + 1][j] == null
+							|| c[i + 1][j + 1] == null || c[i][j + 1] == null) {
 						continue;
 					}
 					g.triangle(a, n[i][j], c[i][j], b, n[i + 1][j], c[i + 1][j], d, n[i + 1][j + 1], c[i + 1][j + 1]);
@@ -1605,6 +1917,124 @@ public class Plot3D {
 			}
 			double f = (level - va) / (vb - va);
 			return new double[] { xa + f * (xb - xa), ya + f * (yb - ya), height };
+		}
+	}
+
+	/**
+	 * The isosurface of a volume (Surface Nets with a smoothing of the mesh, see
+	 * IsoSurface), colored with the color of the layer or by z with a color map.
+	 */
+	public static final class Isosurface extends Layer<Isosurface> {
+		final double[] x, y, z;
+		final float[] values;
+		final double level;
+		int smoothing = 4;
+
+		Isosurface(double[] x, double[] y, double[] z, float[] values, double level) {
+			if (x == null || y == null || z == null || values == null || x.length < 2 || y.length < 2 || z.length < 2
+					|| (long) x.length * y.length * z.length != values.length) {
+				throw new IllegalArgumentException("The volume needs at least 2 values in x, y and z and a value for each voxel");
+			}
+			this.x = x.clone();
+			this.y = y.clone();
+			this.z = z.clone();
+			this.values = values.clone();
+			this.level = level;
+		}
+
+		/** The iterations of the smoothing of the mesh (0 = none, default 4). */
+		public Isosurface smoothing(int iterations) {
+			this.smoothing = Math.max(0, iterations);
+			return this;
+		}
+
+		@Override
+		void extent(Plot3D plot, double[][] extent) {
+			for (double v : x) {
+				add(plot, extent, 0, v);
+			}
+			for (double v : y) {
+				add(plot, extent, 1, v);
+			}
+			for (double v : z) {
+				add(plot, extent, 2, v);
+			}
+		}
+
+		/* The data coordinate of a voxel coordinate (linear, clamped to the volume: the caps on its borders) */
+		private static double coordinate(double[] c, double t) {
+			t = Math.max(0, Math.min(c.length - 1, t));
+			int k = Math.min(c.length - 2, (int) Math.floor(t));
+			return c[k] + (t - k) * (c[k + 1] - c[k]);
+		}
+
+		@Override
+		void build(PlotGeometry g, Plot3D plot, int index) {
+			int w = x.length, h = y.length, d = z.length;
+			float[] f = values.clone();
+			float min = Float.MAX_VALUE;
+			for (float v : f) {
+				if (!Float.isNaN(v)) {
+					min = Math.min(min, v);
+				}
+			}
+			if (min == Float.MAX_VALUE) {
+				return;
+			}
+			/* No data below every value (outside of the surface) */
+			float outside = Math.min(min, (float) level) - 1;
+			for (int k = 0; k < f.length; k++) {
+				if (Float.isNaN(f[k])) {
+					f[k] = outside;
+				}
+			}
+			IsoSurface.Mesh mesh = IsoSurface.surfaceNets(f, w, h, d, (float) level);
+			IsoSurface.taubinSmoothing(mesh, smoothing);
+			int n = mesh.vertices.length / 3;
+			double[][] p = new double[n][];
+			for (int k = 0; k < n; k++) {
+				p[k] = plot.position(coordinate(x, mesh.vertices[3 * k]), coordinate(y, mesh.vertices[3 * k + 1]),
+						coordinate(z, mesh.vertices[3 * k + 2]));
+			}
+			/* The normals of the vertices (the sum of the normals of the faces, weighted by their area) */
+			double[][] normals = new double[n][3];
+			int[] t = mesh.triangles;
+			for (int k = 0; k + 2 < t.length; k += 3) {
+				double[] a = p[t[k]], b = p[t[k + 1]], c = p[t[k + 2]];
+				if (a == null || b == null || c == null) {
+					continue;
+				}
+				double ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2], vx = c[0] - a[0], vy = c[1] - a[1], vz = c[2] - a[2];
+				double nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
+				for (int q = 0; q < 3; q++) {
+					double[] nn = normals[t[k + q]];
+					nn[0] += nx;
+					nn[1] += ny;
+					nn[2] += nz;
+				}
+			}
+			float[][] colors = new float[n][];
+			for (int k = 0; k < n; k++) {
+				double[] nn = normals[k];
+				double l = Math.sqrt(nn[0] * nn[0] + nn[1] * nn[1] + nn[2] * nn[2]);
+				if (l > 0) {
+					nn[0] /= l;
+					nn[1] /= l;
+					nn[2] /= l;
+				} else {
+					nn[2] = 1;
+				}
+				if (p[k] != null) {
+					colors[k] = color(plot, index, plot.value(2, coordinate(z, mesh.vertices[3 * k + 2])));
+				}
+			}
+			for (int k = 0; k + 2 < t.length; k += 3) {
+				int a = t[k], b = t[k + 1], c = t[k + 2];
+				if (p[a] == null || p[b] == null || p[c] == null) {
+					continue;
+				}
+				g.triangle(p[a], normals[a], colors[a], p[b], normals[b], colors[b], p[c], normals[c], colors[c]);
+			}
 		}
 	}
 

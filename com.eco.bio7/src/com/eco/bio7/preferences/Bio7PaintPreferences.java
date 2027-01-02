@@ -24,6 +24,8 @@ public class Bio7PaintPreferences extends FieldEditorPreferencePage
 		implements IWorkbenchPreferencePage {
 
 	private MultiLineTextFieldEditor mult;
+	/* The perspectives opened at the startup */
+	private final java.util.List<BooleanFieldEditor> perspectives = new java.util.ArrayList<>();
 
 	public Bio7PaintPreferences() {
 		super(GRID);
@@ -51,6 +53,27 @@ public class Bio7PaintPreferences extends FieldEditorPreferencePage
 		mult=new MultiLineTextFieldEditor("BIO7_STARTUP_COMMANDS", "Startup Commands (Groovy Script)", -1, StringFieldEditor.VALIDATE_ON_KEY_STROKE, getFieldEditorParent());
 		addField(mult);
 		addField(new SpacerFieldEditor(getFieldEditorParent()));
+		/* The perspectives of the perspective bar (at least one is opened) */
+		addField(new LabelFieldEditor("Perspectives opened at the startup (Restart to apply):", getFieldEditorParent()));
+		perspectives.clear();
+		String[][] choices = new String[com.eco.bio7.rcp.StartupPerspectives.IDS.length][];
+		for (int i = 0; i < com.eco.bio7.rcp.StartupPerspectives.IDS.length; i++) {
+			String id = com.eco.bio7.rcp.StartupPerspectives.IDS[i];
+			String name = com.eco.bio7.rcp.StartupPerspectives.NAMES[i];
+			BooleanFieldEditor e = new BooleanFieldEditor(com.eco.bio7.rcp.StartupPerspectives.key(id), name, getFieldEditorParent()) {
+				@Override
+				protected void valueChanged(boolean oldValue, boolean newValue) {
+					super.valueChanged(oldValue, newValue);
+					checkPerspectives();
+				}
+			};
+			perspectives.add(e);
+			addField(e);
+			choices[i] = new String[] { name, id };
+		}
+		addField(new org.eclipse.jface.preference.ComboFieldEditor(com.eco.bio7.rcp.StartupPerspectives.SELECTED, "Selected at the startup:", choices,
+				getFieldEditorParent()));
+		addField(new SpacerFieldEditor(getFieldEditorParent()));
 		addField(new LabelFieldEditor("JDT:", getFieldEditorParent()));
 		addField(new BooleanFieldEditor("SHOW_JDT_GUI", "Enable JDT Gui elements", getFieldEditorParent()));
 		//addField(new SpacerFieldEditor(getFieldEditorParent()));
@@ -62,7 +85,36 @@ public class Bio7PaintPreferences extends FieldEditorPreferencePage
 		
 	}
 
+	/* At least one perspective must be opened at the startup */
+	private void checkPerspectives() {
+		boolean any = perspectives.stream().anyMatch(BooleanFieldEditor::getBooleanValue);
+		setErrorMessage(any ? null : "At least one perspective must be opened at the startup.");
+		setValid(any);
+	}
+
+	@Override
+	protected void initialize() {
+		super.initialize();
+		checkPerspectives();
+	}
+
+	@Override
+	protected void performDefaults() {
+		super.performDefaults();
+		checkPerspectives();
+	}
+
+	@Override
+	public void propertyChange(org.eclipse.jface.util.PropertyChangeEvent event) {
+		super.propertyChange(event);
+		/* The validity of the other fields (e.g., the commands) must not hide the rule of the perspectives */
+		if (event.getProperty().equals(org.eclipse.jface.preference.FieldEditor.IS_VALID) && isValid()) {
+			checkPerspectives();
+		}
+	}
+
 	public void init(IWorkbench workbench) {
+		com.eco.bio7.rcp.StartupPerspectives.setDefaults(Bio7Plugin.getDefault().getPreferenceStore());
 		
 
 		

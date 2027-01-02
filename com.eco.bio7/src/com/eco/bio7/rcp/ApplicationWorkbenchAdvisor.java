@@ -30,7 +30,9 @@ import com.eco.bio7.worldwind.WorldWindView;
 public class ApplicationWorkbenchAdvisor extends WorkbenchAdvisor {
 
 	//private static final String PERSPECTIVE_ID = "com.eco.bio7.perspective_2d";
-	private static final String PERSPECTIVE_ID = "com.eco.bio7.rbridge.RPerspective";
+	//private static final String PERSPECTIVE_ID = "com.eco.bio7.rbridge.RPerspective";
+	/* The Geo perspective at startup */
+	private static final String PERSPECTIVE_ID = com.eco.bio7.geo.GeoPerspective.ID;
 	
 	public WorkbenchWindowAdvisor createWorkbenchWindowAdvisor(IWorkbenchWindowConfigurer configurer) {
 		return new ApplicationWorkbenchWindowAdvisor(configurer);
@@ -50,7 +52,12 @@ public class ApplicationWorkbenchAdvisor extends WorkbenchAdvisor {
 	}
 
 	public String getInitialWindowPerspectiveId() {
-		return PERSPECTIVE_ID;
+		/* The first perspective of the startup preferences (the order of the perspective bar) */
+		try {
+			return StartupPerspectives.opened().get(0);
+		} catch (RuntimeException e) {
+			return PERSPECTIVE_ID;
+		}
 	}
 
 	public String getMainPreferencePageId() {
